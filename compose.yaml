@@ -1,0 +1,18 @@
+# Deco Panel on server. Host networking is required: TDP discovery is UDP
+# broadcast. Set HOST in .env to the LAN IP so the panel is not bound to every
+# interface, and PORT if 8080 is taken.
+services:
+  deco-panel:
+    build: .
+    image: deco-panel:local
+    network_mode: host
+    env_file: .env
+    environment:
+      # Fixed to the image's paths so a copied .env.example (DATA_DIR=./data)
+      # cannot point the panel outside the volume.
+      DATA_DIR: /data
+      MIGRATIONS_DIR: /app/drizzle
+      CLIENT_DIR: /app/dist/client
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
