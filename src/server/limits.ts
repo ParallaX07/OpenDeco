@@ -47,6 +47,8 @@ export const limits = {
   // Events (client join/leave, node up/down) are small; 90 days covers a
   // quarter of history for the activity views.
   eventRetentionMs: 90 * DAY,
+  // How often the retention sweep runs (also once at start).
+  retentionSweepMs: 6 * 60 * MINUTE,
 } as const;
 
 export type Limits = typeof limits;

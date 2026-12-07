@@ -1,13 +1,29 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { openDb } from "./db/client.ts";
 import { loadDotEnv, parseEnv } from "./env.ts";
+import { limits } from "./limits.ts";
 import { log, registerSecrets } from "./log.ts";
+import { retentionRepo } from "./repos/retentionRepo.ts";
 
 loadDotEnv();
 const env = parseEnv();
 registerSecrets(env);
 
-const app = createApp(env, { clientDir: env.CLIENT_DIR });
+const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
+
+function sweep(): void {
+  try {
+    const removed = retentionRepo.sweep(db, Date.now());
+    log.info("retention sweep", `snapshots=${removed.snapshots}`, `events=${removed.events}`);
+  } catch (err) {
+    log.error("retention sweep failed", err);
+  }
+}
+sweep();
+setInterval(sweep, limits.retentionSweepMs).unref();
+
+const app = createApp(env, { clientDir: env.CLIENT_DIR, db });
 
 serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   log.info(

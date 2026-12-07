@@ -1,0 +1,38 @@
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { makeTempDb } from "../db/testDb.ts";
+import { loginLockRepo } from "./loginLockRepo.ts";
+import { settingsRepo } from "./settingsRepo.ts";
+
+let cleanup: (() => void) | undefined;
+afterEach(() => cleanup?.());
+
+describe("loginLockRepo", () => {
+  it("is unlocked by default, persists a lock across reopening, and clears", () => {
+    const t = makeTempDb();
+    expect(loginLockRepo.get(t.db)).toEqual({ locked: false, reason: null, lockedAt: null });
+
+    loginLockRepo.set(t.db, "login failed", 1234);
+    loginLockRepo.set(t.db, "login failed again", 5678); // upsert, still one row
+    const reopened = t.reopen();
+    cleanup = () => t.cleanup(reopened);
+    expect(loginLockRepo.get(reopened)).toEqual({
+      locked: true,
+      reason: "login failed again",
+      lockedAt: 5678,
+    });
+
+    loginLockRepo.clear(reopened);
+    expect(loginLockRepo.get(reopened).locked).toBe(false);
+  });
+});
+
+describe("settingsRepo", () => {
+  it("round-trips JSON values and overwrites", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    expect(settingsRepo.get(t.db, "theme")).toBeUndefined();
+    settingsRepo.set(t.db, "theme", { mode: "dark" }, 1);
+    settingsRepo.set(t.db, "theme", { mode: "light" }, 2);
+    expect(settingsRepo.get(t.db, "theme")).toEqual({ mode: "light" });
+  });
+});
