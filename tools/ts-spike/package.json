@@ -1,0 +1,8 @@
+{
+  "name": "deco-ts-spike",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0 read-only spike: can Node + ssh2 reach the Deco's TMP channel?",
+  "scripts": { "spike": "node spike.mjs" },
+  "dependencies": { "ssh2": "^1.17.0" }
+}

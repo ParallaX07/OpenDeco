@@ -1,0 +1,15 @@
+Deco Panel
+Unofficial; not affiliated with, endorsed by or supported by TP-Link.
+
+This project ports or adapts code and protocol knowledge from:
+
+- averagenative/deco-local — MIT License — https://github.com/averagenative/deco-local
+- t0mer/Atlantis — Apache License 2.0 — https://github.com/t0mer/Atlantis
+- PedroGrilo/tplink-deco-dashboard — MIT License — https://github.com/PedroGrilo/tplink-deco-dashboard
+- ukbodypilot/deco-local — MIT License — https://github.com/ukbodypilot/deco-local
+- mthsg/pydeco-tmp — MIT License — https://github.com/mthsg/pydeco-tmp
+- Zoogara/deco-network-optimize — MIT License — https://github.com/Zoogara/deco-network-optimize
+- roquerodrigo/tplink-deco-api — MIT License — https://github.com/roquerodrigo/tplink-deco-api
+
+Ported files keep their original copyright and licence notice at the top. See docs/reuse.md for
+what each project contributes.

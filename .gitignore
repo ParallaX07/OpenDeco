@@ -1,0 +1,19 @@
+node_modules/
+dist/
+data/
+.env
+*.db
+*.db-*
+tools/probe/probe-out/
+tools/ts-spike/spike-out/
+tools/ts-spike/node_modules/
+design/reference/
+research/
+deco.env
+
+# local agent config (kept out of the repo)
+the project rules
+the plan
+.claude/
+.agents/
+skills-lock.json
