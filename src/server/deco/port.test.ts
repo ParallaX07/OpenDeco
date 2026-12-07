@@ -1,0 +1,115 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { GUARDED } from "./denylist.ts";
+import { createLivePort, PortRefusedError, type WriteBody } from "./port.ts";
+import { mintGateTicket, type GateTicket } from "./ticket.ts";
+import { REGISTRY } from "./registry.ts";
+
+const BODY: WriteBody = { operation: "write", params: { enable: false } };
+
+function fakeSession() {
+  const reply = async () => ({ error_code: 0, result: { sent: true } });
+  return {
+    read: vi.fn(async (_opcode: number) => reply()),
+    write: vi.fn(async (_opcode: number, _body: Record<string, unknown>, _ticket: GateTicket) =>
+      reply(),
+    ),
+  };
+}
+
+const ticket = () => mintGateTicket({ area: "led", jobId: 1 });
+const refusal = async (p: Promise<unknown>) =>
+  (await p.catch((e: unknown) => e)) as PortRefusedError;
+
+describe("read", () => {
+  it("sends registry reads by name and returns the result", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    expect(await port.read("CLIENT_LIST_GET")).toEqual({ sent: true });
+    expect(s.read).toHaveBeenCalledWith(0x4012);
+  });
+
+  it("refuses unknown names and writes", async () => {
+    const port = createLivePort(fakeSession());
+    expect((await refusal(port.read("FW_UPDATE"))).reason).toBe("unknown_name");
+    expect((await refusal(port.read("AUTO_LED_SET"))).reason).toBe("wrong_kind");
+  });
+});
+
+describe("write", () => {
+  it("throws without a gate ticket, whatever else is passed", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    const unticketed = [
+      undefined,
+      {},
+      { allowUnverified: true },
+      { ticket: { area: "led", jobId: 1 }, allowUnverified: true }, // a forged lookalike
+    ];
+    for (const opts of unticketed) {
+      const e = await refusal(port.write("AUTO_LED_SET", BODY, opts as never));
+      expect(e).toBeInstanceOf(PortRefusedError);
+      expect(e.reason).toBe("no_gate_ticket");
+    }
+    expect(s.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses a write below m4-verified unless allowUnverified", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    expect((await refusal(port.write("AUTO_LED_SET", BODY, { ticket: ticket() }))).reason).toBe(
+      "unverified",
+    );
+    expect(s.write).not.toHaveBeenCalled();
+    await port.write("AUTO_LED_SET", BODY, { ticket: ticket(), allowUnverified: true });
+    expect(s.write).toHaveBeenCalledWith(0x401b, BODY, expect.anything());
+  });
+
+  it("refuses guarded writes even with a ticket and allowUnverified", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    for (const entry of REGISTRY.filter((e) => e.kind === "write" && GUARDED.has(e.opcode))) {
+      const e = await refusal(
+        port.write(entry.name, BODY, { ticket: ticket(), allowUnverified: true }),
+      );
+      expect(e.reason, entry.name).toBe("guarded");
+    }
+    expect(s.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body without the operation/params envelope, and reads as writes", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    const opts = { ticket: ticket(), allowUnverified: true };
+    const bad = [{ enable: true }, { operation: "write" }, { operation: "write", params: [] }];
+    for (const body of bad) {
+      expect((await refusal(port.write("AUTO_LED_SET", body as never, opts))).reason).toBe(
+        "bad_body",
+      );
+    }
+    expect((await refusal(port.write("CLIENT_LIST_GET", BODY, opts))).reason).toBe("wrong_kind");
+    expect(s.write).not.toHaveBeenCalled();
+  });
+});
+
+describe("tickets", () => {
+  it("are minted only under src/server/gate/ (or in tests and ticket.ts)", () => {
+    const root = join(import.meta.dirname, "..");
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (name.endsWith(".ts") && readFileSync(path, "utf8").includes("mintGateTicket")) {
+          const rel = relative(root, path);
+          if (!rel.startsWith("gate/") && !rel.endsWith(".test.ts") && rel !== "deco/ticket.ts") {
+            offenders.push(rel);
+          }
+        }
+      }
+    };
+    walk(root);
+    expect(offenders).toEqual([]);
+  });
+});

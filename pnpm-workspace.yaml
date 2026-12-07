@@ -2,6 +2,9 @@ allowBuilds:
   "@tanstack/react-router": false
   "@tanstack/router-plugin": false
   better-sqlite3: true
+  # ssh2's native crypto/cpu-features are optional speedups; it falls back to pure JS.
+  cpu-features: false
+  ssh2: false
   esbuild: true
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0

@@ -15,3 +15,15 @@ This project ports or adapts code and protocol knowledge from:
 
 Ported files keep their original copyright and licence notice at the top. See docs/reuse.md for
 what each project contributes.
+
+Files ported or copied (details in docs/reuse.md):
+
+- src/server/deco/opcodes.json: copied from averagenative/deco-local `deco-opcodes.json`.
+  Copyright (c) 2026 Dan Michael. MIT License. Permission is granted, free of charge, to use,
+  copy, modify and distribute it, provided this copyright and permission notice is kept. It is
+  provided "as is", without warranty of any kind.
+- src/server/deco/frame.ts, tdp.ts, transport.ts, session.ts: ported from t0mer/Atlantis
+  (internal/deco/tmp, tmp/tdp, tmp/sshconn, session). Apache License 2.0; modified (ported from
+  Go to TypeScript). The licence text is at https://www.apache.org/licenses/LICENSE-2.0.
+- src/server/deco/transport.ts also follows the ssh2 setup of PedroGrilo/tplink-deco-dashboard
+  (server/deco/tmp.ts). Copyright (c) 2026 Pedro Grilo. MIT License.

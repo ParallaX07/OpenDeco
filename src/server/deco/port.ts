@@ -1,0 +1,93 @@
+// RouterPort: the only way feature code talks to a Deco. The live adapter sits
+// on the one session; the fake Deco (next block) implements the same interface
+// behind the same session, so both are interchangeable.
+//
+// Reads go by registry name. Writes are refused unless the write gate
+// (src/server/gate/) calls them: write() needs a GateTicket that only the gate
+// mints. On top of that, a write is refused when its grade is below
+// m4-verified (unless `allowUnverified`, which only scripts/live/ may pass),
+// and when its opcode is guarded and not enabled. The session then re-checks
+// all of that and refuses while the firmware is unverified or changed.
+
+import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
+import { getEntry, type RegistryEntry } from "./registry.ts";
+import type { DecoSession } from "./session.ts";
+import { isGateTicket, type GateTicket } from "./ticket.ts";
+
+export type PortRefusal =
+  | "no_gate_ticket"
+  | "unknown_name"
+  | "wrong_kind"
+  | "unverified"
+  | "guarded"
+  | "bad_body";
+
+// The port refused to send. Nothing reached the router.
+export class PortRefusedError extends Error {
+  override name = "PortRefusedError";
+  readonly reason: PortRefusal;
+  constructor(reason: PortRefusal, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+// The router's write envelope: a body without it answers "invalid args".
+export type WriteBody = { operation: string; params: Record<string, unknown> };
+
+export type WriteOptions = {
+  ticket: GateTicket;
+  // Lets a write below m4-verified through. Only scripts/live/ may pass it,
+  // with the user present. It never lifts the denylist or the guarded tier.
+  allowUnverified?: boolean;
+};
+
+export interface RouterPort {
+  // The `result` of a read, parsed with the registry's schema when it has one.
+  read(name: string): Promise<unknown>;
+  write(name: string, body: WriteBody, opts: WriteOptions): Promise<unknown>;
+}
+
+function lookup(name: string, kind: RegistryEntry["kind"]): RegistryEntry {
+  const entry = getEntry(name);
+  if (!entry) throw new PortRefusedError("unknown_name", `"${name}" is not in the registry`);
+  if (entry.kind !== kind) {
+    throw new PortRefusedError("wrong_kind", `"${name}" is a ${entry.kind}, not a ${kind}`);
+  }
+  return entry;
+}
+
+export function createLivePort(session: Pick<DecoSession, "read" | "write">): RouterPort {
+  return {
+    async read(name) {
+      const entry = lookup(name, "read");
+      const reply = await session.read(entry.opcode);
+      return entry.bodySchema ? entry.bodySchema.parse(reply.result) : reply.result;
+    },
+
+    async write(name, body, opts) {
+      if (!isGateTicket(opts?.ticket)) {
+        throw new PortRefusedError("no_gate_ticket", "writes go through the write gate only");
+      }
+      const entry = lookup(name, "write");
+      const unverifiable = entry.grade === "absent" || entry.grade === "rejected";
+      if (unverifiable || (entry.grade !== "m4-verified" && !opts.allowUnverified)) {
+        throw new PortRefusedError("unverified", `"${name}" is ${entry.grade}, below m4-verified`);
+      }
+      if ((entry.guarded || isGuardedOpcode(entry.opcode)) && !ENABLED_GUARDED.has(entry.opcode)) {
+        throw new PortRefusedError("guarded", `"${name}" is in the guarded tier and not enabled`);
+      }
+      const params: unknown = body?.params;
+      if (
+        typeof body?.operation !== "string" ||
+        typeof params !== "object" ||
+        params === null ||
+        Array.isArray(params)
+      ) {
+        throw new PortRefusedError("bad_body", 'a write body is {"operation", "params"}');
+      }
+      const reply = await session.write(entry.opcode, body, opts.ticket);
+      return reply.result;
+    },
+  };
+}

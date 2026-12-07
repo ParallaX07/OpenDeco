@@ -27,6 +27,31 @@ export const limits = {
   // headroom. Tighten with M4 canary timings in docs/capabilities.md.
   postWriteLockoutMs: 150 * SECOND,
 
+  // --- TDP discovery (UDP 20002) ---
+  // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
+  // covers a busy node (same value as the Phase 0 probe and spike).
+  tdpTimeoutMs: 6 * SECOND,
+  // ceiling: one retry only, sent this long after the first datagram.
+  tdpRetryAfterMs: 3 * SECOND,
+
+  // --- SSH / TMP transport ---
+  // Connect + SSH handshake + password login. The Deco's dropbear can be slow
+  // to answer a login; 15 s matches the probe and the app.
+  sshReadyTimeoutMs: 15 * SECOND,
+  // One TMP request, including every PULL chunk. 15 s (the spike's value) is
+  // generous for a LAN read; the app itself waits 30 s.
+  requestTimeoutMs: 15 * SECOND,
+  // ceiling: refuse a reply that claims to be larger than this (Atlantis uses
+  // 8 MiB). The biggest M4 read we know of is a few hundred KB.
+  maxReplyBytes: 8 * 1024 * 1024,
+
+  // --- App holds the session ---
+  // The Deco allows one admin session. When it says bye with "kicked out" or
+  // "client limit" (the app took the slot) we back off instead of
+  // reconnecting at once and kicking the app out. Doubles per repeat (Atlantis).
+  appHoldsSessionBackoffMinMs: 30 * SECOND,
+  appHoldsSessionBackoffMaxMs: 10 * MINUTE,
+
   // --- Session ---
   // Release the single admin session after this long idle so the phone app works.
   sessionIdleReleaseMs: 2 * MINUTE,

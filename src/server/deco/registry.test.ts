@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vite-plus/test";
+import { GUARDED, NEVER, denyReason } from "./denylist.ts";
+import { EXPECTED_FIRMWARE, REGISTRY, getEntry } from "./registry.ts";
+
+const capabilities = readFileSync(
+  new URL("../../../docs/capabilities.md", import.meta.url),
+  "utf8",
+);
+
+describe("registry", () => {
+  it("has unique names (UPPER_SNAKE) and unique opcodes", () => {
+    expect(new Set(REGISTRY.map((e) => e.name)).size).toBe(REGISTRY.length);
+    expect(new Set(REGISTRY.map((e) => e.opcode)).size).toBe(REGISTRY.length);
+    for (const e of REGISTRY) expect(e.name).toMatch(/^[A-Z][A-Z0-9_]+$/);
+  });
+
+  it("never lists an opcode the denylist refuses", () => {
+    for (const e of REGISTRY) {
+      expect(denyReason(e.opcode), e.name).toBeNull();
+      expect(NEVER.has(e.opcode), e.name).toBe(false);
+    }
+  });
+
+  it("flags every guarded opcode, and only those", () => {
+    for (const e of REGISTRY) expect(e.guarded, e.name).toBe(GUARDED.has(e.opcode));
+    expect(getEntry("IPV6_SET")?.guarded).toBe(true);
+    expect(getEntry("WIRELESS_SET")?.guarded).toBe(true);
+    expect(getEntry("AUTO_LED_SET")?.guarded).toBe(false);
+  });
+
+  it("seeds every m4-read opcode of the sweep that the app's table knows, as a read", () => {
+    const rows = [...capabilities.matchAll(/^\| 0x([0-9A-F]{4}) \| `[^`]+` \| m4-read/gm)].map(
+      (m) => parseInt(m[1]!, 16),
+    );
+    expect(rows).toHaveLength(63);
+    const registered = new Map(REGISTRY.map((e) => [e.opcode, e]));
+    const missing = rows.filter((op) => !registered.has(op));
+    // the three the denylist's opcode-table rule refuses: not in deco-opcodes.json
+    expect(missing.sort((a, b) => a - b)).toEqual([0x4061, 0x4063, 0x4240]);
+    for (const op of missing) expect(denyReason(op)).toMatch(/opcode table/);
+    for (const op of rows.filter((o) => registered.has(o))) {
+      expect(registered.get(op)).toMatchObject({ kind: "read", grade: "m4-read", guarded: false });
+    }
+  });
+
+  it("registers the priority writes as upstream-verified, none as m4-verified yet", () => {
+    const writes = REGISTRY.filter((e) => e.kind === "write");
+    expect(writes.map((w) => w.name)).toEqual(
+      expect.arrayContaining(["AUTO_LED_SET", "CLIENT_LIST_SET", "IPV6_SET", "WIRELESS_SET"]),
+    );
+    for (const w of writes) expect(w.grade).toBe("upstream-verified");
+  });
+
+  it("bakes in the firmware that docs/capabilities.md records", () => {
+    expect(capabilities).toContain(EXPECTED_FIRMWARE);
+  });
+});

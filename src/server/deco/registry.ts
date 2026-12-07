@@ -1,0 +1,147 @@
+// The opcode registry: every named read and write the panel may send, with the
+// evidence grade for our M4 (see docs/capabilities.md for the evidence).
+// Feature services call the registry by name and never build frames.
+
+import type { z } from "zod";
+import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
+import { GUARDED } from "./denylist.ts";
+
+// The firmware our grades are tied to. docs/ is not in the Docker image, so the
+// version is baked in here; keep it equal to the "Firmware" row of
+// docs/capabilities.md. A different version on connect makes the server
+// read-only until the probe is rerun and both are updated.
+export const EXPECTED_FIRMWARE = "1.8.2 Build 20251027 Rel. 36869";
+
+// m4-verified: written, read back and restored on our M4. m4-read: a read
+// answered on our M4. upstream-verified: verified live by an upstream project
+// on another model. inferred: APK bean or opcode pattern only.
+// absent: status 12 on our M4. rejected: error_code 1 to an empty read body.
+export type Grade =
+  | "m4-verified"
+  | "m4-read"
+  | "upstream-verified"
+  | "inferred"
+  | "absent"
+  | "rejected";
+
+export type RegistryEntry = {
+  name: string;
+  opcode: number;
+  kind: "read" | "write";
+  grade: Grade;
+  // Guarded tier (docs/safety.md): refused until a phase enables the opcode.
+  guarded: boolean;
+  // Shared Zod schema (src/shared/schemas/) for the reply result or write
+  // params. Unset until the feature that uses the opcode defines it.
+  bodySchema?: z.ZodType;
+};
+
+const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEntry => ({
+  name,
+  opcode,
+  kind: "read",
+  grade: "m4-read",
+  guarded: GUARDED.has(opcode),
+  ...(bodySchema && { bodySchema }),
+});
+
+const write = (
+  name: string,
+  opcode: number,
+  grade: Grade = "upstream-verified",
+): RegistryEntry => ({
+  name,
+  opcode,
+  kind: "write",
+  grade,
+  guarded: GUARDED.has(opcode),
+});
+
+// Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
+export const REGISTRY: readonly RegistryEntry[] = [
+  // --- Reads: every opcode of the 2026-12-08 sweep that answered on our M4. ---
+  // Not registered although m4-read: 0x4061 (network/mac_clone/read), 0x4063
+  // (network/vlan/read) and 0x4240 (cwmp/cwmp/get). They are not in the app's
+  // opcode table (opcodes.json), so the denylist refuses them.
+  read("COMP_NEGOTIATE", 0x4001), // component_list/mobile/read
+  read("COMP_NEGOTIATE_BT", 0x4002), // component_list/bluetooth/read
+  read("IPV4_GET", 0x4004), // network/wan_ipv4/read
+  read("IPV6_GET", 0x4006), // network/ipv6/read
+  read("WIRELESS_GET", 0x4009), // wireless/wlan/read
+  read("LOCATION_GET", 0x400a), // wireless/bridge/read
+  read("INTERNET_GET", 0x400c), // network/internet/read
+  read("DEVICE_LIST_GET", 0x400f, deviceListResultSchema), // device/device_list/read
+  read("SPEEDTEST_INFO_GET", 0x4010), // device/speedtest/read
+  read("CLIENT_LIST_GET", 0x4012), // client/client_list/read
+  read("CLIENT_LIST_SPEED_GET", 0x4014), // client/traffic_stat/list
+  read("BLOCKED_LIST_GET", 0x4018), // client/black_list/list
+  read("AUTO_LED_GET", 0x401a), // device/led/read
+  read("OWNER_LIST_GET", 0x4029), // smart_network/patrol_owner/list
+  read("DEFAULT_FILTER_LEVEL_GET", 0x4035), // smart_network/patrol_filter/table
+  read("QOS_MODE_GET", 0x4036), // smart_network/tm_qos/read
+  read("PROFILE_GET", 0x4039), // component_list/profile/read
+  read("SECURITY_INFO_GET", 0x403b), // security/info/read
+  read("SECURITY_HISTORY_GET", 0x403d), // security/history/get
+  read("IOT_SPACE_LIST_GET", 0x4050), // iot_device/iotspace/getlist
+  read("IOT_OWNER_LIST_GET", 0x4060), // iot_device/iotowner/getlist
+  read("ONE_CLICK_LIST_GET", 0x4070), // iot_automation/iotoneclick/getlist
+  read("ONE_CLICK_HISTORY_GET", 0x4079), // iot_automation/iotoneclick/get_history
+  read("AUTOMATION_TASK_LIST_GET", 0x4080), // iot_automation/iotautomation/get_tasklist
+  read("AUTOMATION_HISTORY_GET", 0x408c), // iot_automation/iotautomation/get_history
+  read("SMART_DHCP_GET", 0x4092), // dhcp/dhcp_ap/read
+  read("DEVICE_SIGNAL_LEVEL_LIST_GET", 0x4094), // device/signal_level_list/get
+  read("OPERATION_MODE_GET", 0x40a0), // device/sysmode/read
+  read("PORT_FORWARDING_LIST_GET", 0x40b0), // nat/vs/getlist
+  read("IP_RESERVATION_LIST_GET", 0x40c0), // client/addr_reservation/getlist
+  read("DDNS_GET", 0x40d0), // ddns/ddns/get
+  read("FAST_ROAMING_GET", 0x4208), // wireless/ieee80211r/read
+  read("VLAN_GET", 0x420d), // pydeco/iptv_vlan/read
+  read("LAN_IP_GET", 0x4211), // network/lan_ip/read
+  read("DHCP_GET", 0x4213), // dhcp/dhcp_info/read
+  read("WPS_GET", 0x4215), // wps/status/get
+  read("BANDWIDTH_GET", 0x4219), // smart_network/bandwidth/get
+  read("BEAMFORMING_GET", 0x421b), // wireless/beamforming/read
+  read("SIP_ALG_GET", 0x421d), // nat/sip_alg/read
+  read("IPTV_GET", 0x4224), // iptv/iptv/get
+  read("MAC_CLONE_GET", 0x4226), // pydeco/mac_clone/read
+  read("DEVICE_LIST_SPEED_GET", 0x422f), // device/speedinfo/read
+  read("IPV6_FIREWALL_LIST_GET", 0x4230), // ipv6_firewall/firewall/read
+  read("IPV6_CLIENT_LIST_GET", 0x4234), // ipv6_firewall/client/read
+  read("GA_INFO_LIST_GET", 0x4239), // ga_info/status/get
+  read("CLIENT_LEASE_GET", 0x423d), // client/lease/get
+  read("FIXED_WAN_PORT_GET", 0x4242), // device/fixed_wan_port/get
+  read("UPNP_GET", 0x424a), // network/upnp/read
+  read("WIRELESS_BANDWIDTH_ENHANCE_GET", 0x4251), // wireless/bandwidth_enhance/read
+  read("MAC_CLONE_CLIENT_LIST_GET", 0x4293), // network/mac_clone_list/read
+  read("ROUTE_STATIC_LIST_GET", 0x4294), // network/routes_static/getlist
+  read("ROUTE_SYSTEM_LIST_GET", 0x4298), // network/routes_system/getlist
+  read("REBOOT_SCHEDULE_GET", 0x42e0), // device/reboot/read
+  read("BANDWIDTH_SWITCH_INFO_GET", 0x42f0), // wireless/bandwidth_switch/read
+  read("CLIENT_ISOLATION_GET", 0x4302), // client/client_isolation/read
+  read("VPN_SERVER_INFO_GET", 0x4360), // vpn_server/server/read
+  read("VPN_CLIENT_INFO_GET", 0x4370), // vpn_client/config/read
+  read("VPN_CLIENT_SERVER_LIST_GET", 0x4372), // vpn_client/server/load
+  read("ECO_MODE_SETTINGS_GET", 0x43c0), // device/eco_mode/read
+  read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
+
+  // --- Writes (docs/capabilities.md, priority features) ---
+  // None is m4-verified yet; the first is AUTO_LED_SET, promoted by the Phase 3
+  // canary. Below m4-verified a write needs `allowUnverified` (live scripts only).
+  write("IPV6_SET", 0x4007), // X60 write-back (deco-local WRITES.md)
+  // Guarded for the main network. Guest/IoT partials are normal writes; the
+  // gate will tell them apart by body when Phase 5 enables them.
+  write("WIRELESS_SET", 0x4008),
+  write("CLIENT_LIST_SET", 0x4013),
+  write("CLIENT_LIST_BLOCK", 0x4017),
+  write("BLOCKED_LIST_UNBLOCK", 0x4019),
+  write("AUTO_LED_SET", 0x401b),
+  write("IP_RESERVATION_LIST_ADD", 0x40c1),
+  write("IP_RESERVATION_MODIFY", 0x40c2),
+  write("IP_RESERVATION_LIST_REMOVE", 0x40c3),
+];
+
+const BY_NAME: ReadonlyMap<string, RegistryEntry> = new Map(REGISTRY.map((e) => [e.name, e]));
+
+export function getEntry(name: string): RegistryEntry | undefined {
+  return BY_NAME.get(name);
+}
