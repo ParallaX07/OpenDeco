@@ -14,5 +14,10 @@ services:
       MIGRATIONS_DIR: /app/drizzle
       CLIENT_DIR: /app/dist/client
     volumes:
-      - ./data:/data
+      - deco-data:/data
     restart: unless-stopped
+
+# Named volume: a missing ./data bind mount is created root-owned, which the
+# non-root node user cannot write to.
+volumes:
+  deco-data: {}

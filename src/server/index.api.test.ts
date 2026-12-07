@@ -25,16 +25,32 @@ describe("GET /api/health", () => {
     });
   });
 
-  it("reports the configured mode and enabled write areas, never secrets", async () => {
+  it("rejects any DECO_WRITES value other than off", () => {
+    expect(() => parseEnv({ DECO_WRITES: "led" })).toThrow(
+      /DECO_WRITES: DECO_WRITES must be "off"/,
+    );
+    expect(parseEnv({ DECO_WRITES: " OFF " }).DECO_WRITES).toEqual([]);
+  });
+
+  it("answers an unhandled route error with a generic 500", async () => {
+    const app = createApp(parseEnv({}), { db });
+    app.get("/boom", () => {
+      throw new Error("secret detail");
+    });
+    const res = await app.request("/boom");
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "internal error" });
+  });
+
+  it("reports the configured mode, never secrets", async () => {
     const env = parseEnv({
       DECO_MODE: "live",
-      DECO_WRITES: "led, ipv6",
       DECO_PASSWORD: "hunter2",
       SESSION_SECRET: "s3cret",
     });
     const res = await createApp(env, { db }).request("/api/health");
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ ok: true, decoMode: "live", writes: ["led", "ipv6"] });
+    expect(JSON.parse(text)).toEqual({ ok: true, decoMode: "live", writes: [] });
     expect(text).not.toContain("hunter2");
     expect(text).not.toContain("s3cret");
   });

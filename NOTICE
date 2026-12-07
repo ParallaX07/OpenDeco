@@ -10,6 +10,8 @@ This project ports or adapts code and protocol knowledge from:
 - mthsg/pydeco-tmp — MIT License — https://github.com/mthsg/pydeco-tmp
 - Zoogara/deco-network-optimize — MIT License — https://github.com/Zoogara/deco-network-optimize
 - roquerodrigo/tplink-deco-api — MIT License — https://github.com/roquerodrigo/tplink-deco-api
+- shadcn/ui — MIT License — https://github.com/shadcn-ui/ui (generated UI components)
+- cn — MIT License — https://github.com/shadcn-ui/cn (class-name merging helper)
 
 Ported files keep their original copyright and licence notice at the top. See docs/reuse.md for
 what each project contributes.

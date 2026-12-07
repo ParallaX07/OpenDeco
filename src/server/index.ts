@@ -10,6 +10,18 @@ loadDotEnv();
 const env = parseEnv();
 registerSecrets(env);
 
+process.on("uncaughtException", (err) => {
+  log.error("uncaught exception", err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  log.error("unhandled rejection", reason);
+});
+
+if (env.HOST === "0.0.0.0" && process.env.NODE_ENV === "production") {
+  log.warn("HOST is 0.0.0.0, so the panel listens on every interface; set HOST to the LAN IP");
+}
+
 const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
 
 function sweep(): void {

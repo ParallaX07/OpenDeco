@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { Env } from "./env.ts";
+import { log } from "./log.ts";
 
 export type AppOptions = {
   // Opened and migrated by index.ts; routes get it as repos land.
@@ -14,6 +15,12 @@ export type AppOptions = {
 
 export function createApp(env: Env, options: AppOptions = {}) {
   const app = new Hono();
+
+  // Never put error details in the response; they go to the redacted log.
+  app.onError((err, c) => {
+    log.error("unhandled error", c.req.method, c.req.path, err);
+    return c.json({ error: "internal error" }, 500);
+  });
 
   app.get("/api/health", (c) => {
     const body: Health = { ok: true, decoMode: env.DECO_MODE, writes: env.DECO_WRITES };

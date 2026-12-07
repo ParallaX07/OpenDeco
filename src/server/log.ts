@@ -1,7 +1,7 @@
 import { SECRET_KEYS, type Env } from "./env.ts";
 
-// All logging goes through redact() (the project rules -> Rules). Secret values are
-// masked wherever they appear in a string, an Error message or a JSON object.
+// All logging goes through redact(). Secret values are masked wherever they
+// appear in a string, an Error (including its cause chain) or a JSON object.
 
 const MASK = "[redacted]";
 const secrets = new Set<string>();
@@ -9,21 +9,41 @@ const secrets = new Set<string>();
 export function registerSecrets(env: Partial<Pick<Env, (typeof SECRET_KEYS)[number]>>): void {
   for (const key of SECRET_KEYS) {
     const value = env[key];
-    if (value) secrets.add(value);
+    if (!value) continue;
+    secrets.add(value);
+    // Objects are JSON-stringified before masking, so a secret with `"` or `\`
+    // would otherwise survive in its escaped form.
+    const escaped = JSON.stringify(value).slice(1, -1);
+    if (escaped !== value) secrets.add(escaped);
+    // The email is trimmed and lowercased before it is sent to the router.
+    if (key === "DECO_EMAIL") secrets.add(value.trim().toLowerCase());
+  }
+}
+
+// ceiling: five causes deep is more than any error chain here; a longer or
+// cyclic chain is cut off instead of looping.
+const MAX_CAUSE_DEPTH = 5;
+
+function errorText(err: Error, depth = 0): string {
+  const text = err.stack ?? err.message;
+  if (err.cause === undefined || depth >= MAX_CAUSE_DEPTH) return text;
+  const cause = err.cause instanceof Error ? errorText(err.cause, depth + 1) : stringify(err.cause);
+  return `${text}\ncause: ${cause}`;
+}
+
+function stringify(input: unknown): string {
+  try {
+    return JSON.stringify(input) ?? String(input);
+  } catch {
+    return String(input);
   }
 }
 
 export function redact(input: unknown): string {
   let text: string;
   if (typeof input === "string") text = input;
-  else if (input instanceof Error) text = input.stack ?? input.message;
-  else {
-    try {
-      text = JSON.stringify(input) ?? String(input);
-    } catch {
-      text = String(input);
-    }
-  }
+  else if (input instanceof Error) text = errorText(input);
+  else text = stringify(input);
   // Longest first, so a secret that contains another is masked whole.
   for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
     text = text.split(secret).join(MASK);

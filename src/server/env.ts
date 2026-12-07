@@ -7,17 +7,17 @@ const optionalString = z
   .optional()
   .transform((v) => (v === undefined || v.trim() === "" ? undefined : v.trim()));
 
-// "off" (default) or a comma-separated list of feature areas enabled after
-// their Test Gate. Parsed to a list; an empty list means writes are off.
+// No write area exists yet, so only "off" (the default) is accepted. Parsed to
+// the list of enabled areas, which is empty while writes are off.
+// ceiling: replace with a comma-separated list of z.enum(known areas) when the
+// first write area lands and passes its Test Gate.
 const writesAreas = z
   .string()
   .optional()
-  .transform((v) =>
-    (v ?? "off")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => s !== "" && s !== "off"),
-  );
+  .refine((v) => ["", "off"].includes((v ?? "").trim().toLowerCase()), {
+    message: 'DECO_WRITES must be "off": no write area is available yet',
+  })
+  .transform((): string[] => []);
 
 export const envSchema = z.object({
   DECO_MODE: z.enum(["fake", "live"]).default("fake"),
@@ -47,7 +47,10 @@ export const SECRET_KEYS = [
 ] as const satisfies readonly (keyof Env)[];
 
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
-  return envSchema.parse(source);
+  const result = envSchema.safeParse(source);
+  if (result.success) return result.data;
+  const lines = result.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`);
+  throw new Error(`Invalid environment:\n${lines.join("\n")}`);
 }
 
 // Load ./.env into process.env without overriding real environment variables.

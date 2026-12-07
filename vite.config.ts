@@ -8,6 +8,8 @@ import { defineConfig, isRunnableDevEnvironment, type Plugin } from "vite-plus";
 // app.fetch (loaded through Vite's module runner, so server edits hot-reload);
 // everything else is the client. Production serves both from one Hono process.
 function honoDevServer(): Plugin {
+  // Opened once and kept across requests, like index.ts does.
+  let db: unknown;
   return {
     name: "deco-panel:hono-dev-server",
     apply: "serve",
@@ -20,10 +22,12 @@ function honoDevServer(): Plugin {
           const { loadDotEnv, parseEnv } = await ssr.runner.import("/src/server/env.ts");
           const { registerSecrets } = await ssr.runner.import("/src/server/log.ts");
           const { createApp } = await ssr.runner.import("/src/server/app.ts");
+          const { openDb } = await ssr.runner.import("/src/server/db/client.ts");
           loadDotEnv();
           const env = parseEnv();
           registerSecrets(env);
-          await getRequestListener(createApp(env).fetch)(req, res);
+          db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
+          await getRequestListener(createApp(env, { db }).fetch)(req, res);
         } catch (err) {
           server.ssrFixStacktrace(err as Error);
           next(err);

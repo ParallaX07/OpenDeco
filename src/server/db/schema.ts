@@ -91,7 +91,7 @@ export const auditLog = sqliteTable(
 );
 
 // Local alias/notes/tags for a client. The key is a hash of the MAC address,
-// never the MAC itself (the project rules: no unhashed MAC in storage).
+// never the MAC itself (no unhashed MAC in storage).
 export const deviceMeta = sqliteTable("device_meta", {
   macHash: text("mac_hash").primaryKey(),
   alias: text("alias"),

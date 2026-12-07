@@ -1,5 +1,5 @@
 // Every timeout, gap, lockout window, cache TTL, poll interval, retention and
-// retry lives here (the project rules -> Rules). All values are milliseconds unless the
+// retry lives here. All values are milliseconds unless the
 // name says otherwise. Feature code imports from here and never hard-codes a
 // number. See docs/safety.md for why the router-facing values are what they are.
 
