@@ -1,0 +1,86 @@
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import react from "@vitejs/plugin-react";
+import { getRequestListener } from "@hono/node-server";
+import { defineConfig, isRunnableDevEnvironment, type Plugin } from "vite-plus";
+
+// Dev: mount the Hono app in the Vite dev server. Requests under /api go to
+// app.fetch (loaded through Vite's module runner, so server edits hot-reload);
+// everything else is the client. Production serves both from one Hono process.
+function honoDevServer(): Plugin {
+  return {
+    name: "deco-panel:hono-dev-server",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith("/api")) return next();
+        const ssr = server.environments.ssr;
+        if (!isRunnableDevEnvironment(ssr)) return next();
+        try {
+          const { loadDotEnv, parseEnv } = await ssr.runner.import("/src/server/env.ts");
+          const { registerSecrets } = await ssr.runner.import("/src/server/log.ts");
+          const { createApp } = await ssr.runner.import("/src/server/app.ts");
+          loadDotEnv();
+          const env = parseEnv();
+          registerSecrets(env);
+          await getRequestListener(createApp(env).fetch)(req, res);
+        } catch (err) {
+          server.ssrFixStacktrace(err as Error);
+          next(err);
+        }
+      });
+    },
+  };
+}
+
+// Not source: other tooling, generated output, and the hand-written docs (the
+// safety docs in particular must never be reformatted by a tool).
+const ignorePatterns = [
+  "tools/**",
+  "dist/**",
+  "data/**",
+  "drizzle/**",
+  "docs/**",
+  "design/**",
+  ".claude/**",
+  ".agents/**",
+  "**/*.md",
+  "skills-lock.json",
+  "src/client/routeTree.gen.ts",
+];
+
+export default defineConfig({
+  plugins: [
+    tanstackRouter({
+      target: "react",
+      routesDirectory: "./src/client/routes",
+      generatedRouteTree: "./src/client/routeTree.gen.ts",
+      autoCodeSplitting: true,
+    }),
+    react(),
+    tailwindcss(),
+    honoDevServer(),
+  ],
+  resolve: {
+    tsconfigPaths: true,
+  },
+  build: {
+    outDir: "dist/client",
+    emptyOutDir: true,
+  },
+  test: {
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // Server and API tests run in node; component tests (later) opt in to
+    // jsdom with a `// @vitest-environment jsdom` docblock.
+    environment: "node",
+  },
+  fmt: {
+    ignorePatterns,
+  },
+  lint: {
+    ignorePatterns,
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    options: { typeAware: true, typeCheck: true },
+  },
+});
