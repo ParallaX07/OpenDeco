@@ -5,10 +5,11 @@ Read-only. It checks whether the planned Node + `ssh2` backend can do TDP discov
 ```bash
 cd tools/ts-spike
 pnpm install            # or npm install
-DECO_EMAIL='you@example.com' DECO_PASSWORD='...' node spike.mjs --host 192.168.68.1
+read -rs DECO_PASSWORD && export DECO_PASSWORD
+DECO_EMAIL='you@example.com' node spike.mjs --host 192.168.68.1
 ```
 
-Output: `spike-out/<time>/report.json` (share this one) plus one redacted JSON per read. A rejected password is never retried.
+Output: `spike-out/<time>/report.json` (share this one) plus one redacted JSON per read. A rejected password is never retried, and if TDP gets no reply the spike stops before logging in.
 
 Offline check against the fake Deco:
 

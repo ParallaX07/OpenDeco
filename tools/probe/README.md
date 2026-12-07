@@ -20,10 +20,10 @@ What it does, in order:
 0. Sends one TDP discovery datagram (UDP 20002). The reply says the TMP port, the username rule, the SSH banner type and whether the Deco still accepts SSH. Some firmware keeps the SSH port closed until it sees this.
 1. Checks which ports are open (22, 80, 443, 20001, 20002, 30001 + the TDP-reported port).
 2. Reads the SSH banner and offered algorithms from each SSH port, without logging in.
-3. Logs in to the web API (same login as the Deco web page) and sends every documented read.
-4. Logs in **once** to the app's control channel (TMP over SSH) and sweeps ~150 read-only opcodes.
+3. Logs in **once** to the app's control channel (TMP over SSH) and sweeps the read-only opcodes (cloud, account and firmware reads are excluded).
+4. Only if step 3's login worked: one web login (https if open, else http; no second try) and every documented read.
 
-A wrong password is never retried, because the router rate-limits failed logins.
+At most one password attempt per run, never retried, because the router rate-limits failed logins. If TDP gets no reply, the run stops before any login.
 
 Useful flags: `--only tmp` (repeatable, to rerun one stage), `--ssh-lib ssh2|paramiko`,
 `--redact-ids` (hash MACs and names before sharing the output), `--ssh-lib paramiko|ssh2`

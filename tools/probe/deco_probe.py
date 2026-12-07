@@ -5,7 +5,7 @@
 #   "ssh2-python>=1.2",
 #   "paramiko>=3.4,<4",
 #   "cryptography>=46",
-#   "tplink-deco-api>=2.2",
+#   "tplink-deco-api==2.2.0",
 # ]
 # ///
 """Deco feasibility probe: READ-ONLY.
@@ -22,8 +22,10 @@ Stages (each one can be skipped):
                port closed until it has seen this probe, so it always runs first.
   1. ports   - TCP connect to 22, 80, 443, 20001, 20002, 30001 (no data sent except SSH banners)
   2. ssh     - SSH pre-auth fingerprint: banner + the algorithms the server offers (no login)
-  3. luci    - log in to the web API (same login as http://<host>) and probe every documented read
-  4. tmp     - ONE login over SSH to the app's TMP daemon, then sweep read-only opcodes
+  3. tmp     - ONE login over SSH to the app's TMP daemon, then sweep read-only opcodes
+  4. luci    - only after the TMP login worked: ONE web login (https if open, else http, no second
+               try) and every documented read. At most one password attempt per run.
+If TDP gets no reply, the run stops before any login.
 
 Protocol details are ported from t0mer/Atlantis (Go, tested on a Deco M5: TDP, JSch/TPS banners,
 username digest rule, PUSH_ACK/PULL flow) and averagenative/deco-local (Python, X60).
@@ -79,8 +81,6 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x4014, "client/traffic_stat/list"),
     (0x4018, "client/black_list/list"),
     (0x401A, "device/led/read"),
-    (0x401C, "cloud/firmware/check"),
-    (0x401E, "cloud/firmware/read"),
     (0x4029, "smart_network/patrol_owner/list"),
     (0x40E1, "app/HOMECARE_OWNER_LIST_GET"),
     (0x402D, "smart_network/patrol_owner/get"),
@@ -125,11 +125,8 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x4219, "smart_network/bandwidth/get"),
     (0x421B, "wireless/beamforming/read"),
     (0x421D, "nat/sip_alg/read"),
-    (0x4222, "cloud/message/get"),
     (0x4224, "iptv/iptv/get"),
     (0x4226, "pydeco/mac_clone/read"),
-    (0x4228, "device/speedtest/get_server"),
-    (0x4229, "cloud/manager/get"),
     (0x422F, "device/speedinfo/read"),
     (0x4230, "ipv6_firewall/firewall/read"),
     (0x4234, "ipv6_firewall/client/read"),
@@ -141,7 +138,6 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x4242, "device/fixed_wan_port/get"),
     (0x4244, "device/fixed_mobile_bridge_port/get"),
     (0x424A, "network/upnp/read"),
-    (0x424E, "cloud/homecare_service/get"),
     (0x4251, "wireless/bandwidth_enhance/read"),
     (0x4261, "smart_network/tmp_avira/tmp_get_secinfo"),
     (0x4265, "smart_network/tmp_avira/scanGet"),
@@ -151,7 +147,6 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x4278, "smart_network/tmp_avira/getFamilyTimeInfo"),
     (0x427C, "device/systime/read"),
     (0x427E, "cloud/auto_upgrade/read"),
-    (0x4280, "smart_network/tmp_avira/service_state_check"),
     (0x428B, "smart_network/app_block_list/get"),
     (0x4293, "network/mac_clone_list/read"),
     (0x4294, "network/routes_static/getlist"),
@@ -183,8 +178,6 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x435D, "hybrid_mesh/hy_sms/get_send_result"),
     (0x4360, "vpn_server/server/read"),
     (0x4361, "vpn_server/single/read"),
-    (0x436D, "vpn_server/key/gets"),
-    (0x436E, "vpn_server/key/getc"),
     (0x4370, "vpn_client/config/read"),
     (0x4372, "vpn_client/server/load"),
     (0x4376, "afc/settings/read"),
@@ -203,12 +196,10 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x43B0, "wireless/mlo_network/read"),
     (0x43B5, "wireless/ofdma/read"),
     (0x43B9, "wifidog/portal_content/read"),
-    (0x43BB, "pydeco/tss_device_list/read"),
     (0x43BE, "camera_security/camera_security/get"),
     (0x43C0, "device/eco_mode/read"),
     (0x43C2, "wireless/wifi_schedule/read"),
     (0x43C4, "pydeco/blocked_period/read"),
-    (0x43C6, "smart_network/tmp_avira/service_status_check"),
     (0x43C7, "eco_mode/eco_mode/get_period"),
     (0x43CA, "eco_mode/eco_mode/read"),
     (0x43CC, "eco_mode/eco_mode/get_device"),
@@ -219,6 +210,27 @@ READ_OPCODES: tuple[tuple[int, str], ...] = (
     (0x4403, "client/white_list/get_white_list"),
     (0x4406, "client/apply_list/get_apply_list"),
 )
+
+# Opcodes the probe must never send: the project denylist + guarded tier (docs/safety.md), plus reads
+# that make the Deco contact TP-Link's cloud or touch accounts/keys (removed from the sweep after the audit).
+DENY_OPCODES: frozenset[int] = frozenset({
+    0x401D, 0x4205, 0x400B, 0x401F, 0x4020, 0x4021, 0x4206, 0x420B, 0x4332, 0x4333, 0x4335, 0x4388,
+    0x4022, 0x4023, 0x4217, 0x4038, 0x4218, 0x4253, 0x422A, 0x4247, 0x4248, 0x40A1, 0x40A2, 0x43D2,
+    0x438A, 0x438B, 0x42ED, 0x4511, 0x43EB, 0x43ED, 0x428F, 0x422E, 0x42F5, 0x4047, 0x4237, 0x4291,
+    0x434E, 0x40A9,  # denylist
+    0x4005, 0x4007, 0x4008, 0x4016, 0x404F, 0x4058, 0x4059, 0x405A, 0x407C, 0x4093, 0x4212, 0x4214,
+    0x420E, 0x4225, 0x4227, 0x4243, 0x42EB, 0x42E1, 0x427F,  # guarded (writes)
+    0x401C, 0x401E, 0x4228, 0x4222, 0x424E, 0x4229, 0x4280, 0x43C6, 0x43BB, 0x436D, 0x436E,  # cloud/account/key reads
+})
+
+
+def check_read_opcodes(ops: Any) -> None:
+    for op, name in ops:
+        if not 0x4000 <= op <= 0x7FFF or op in DENY_OPCODES:
+            raise SystemExit(f"refusing to run: 0x{op:04X} ({name}) is denylisted or outside 0x4000-0x7FFF")
+
+
+check_read_opcodes(READ_OPCODES)
 
 SECRET_KEY_RE = re.compile(r"(pass|psk|key|secret|token|stok|pin|cookie|credential|private)", re.I)
 MAC_RE = re.compile(r"\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
@@ -327,7 +339,7 @@ def stage_tdp(host: str, out: Out) -> dict[str, Any]:
                     return info
             except TimeoutError:
                 continue
-    out.log("- no reply (will fall back to defaults: port 20001 then 22, SHA-1 username)")
+    out.log("- no reply")
     return {}
 
 
@@ -434,31 +446,32 @@ def _use_http() -> None:
 
 
 def stage_luci(host: str, password: str, ports: dict[int, bool], out: Out) -> dict[str, Any]:
-    out.log("\n## 3. Web API (luci)")
+    out.log("\n## 4. Web API (luci)")
     try:
         from tplink_deco_api import DecoClient
     except ImportError as e:
         out.log(f"- skipped: tplink-deco-api not importable ({e})")
         return {"skipped": str(e)}
     _lenient_ssl()
-    schemes = (["https"] if ports.get(443) else []) + (["http"] if ports.get(80) else [])
+    # One scheme, one login: https if open, else http. Any failure stops luci (lockout risk).
+    schemes = ["https"] if ports.get(443) else ["http"] if ports.get(80) else []
     last_err = ""
     for scheme in schemes:
         if scheme == "http":
             _use_http()
         try:
             with DecoClient(host, "admin", password, timeout=15) as deco:
-                caps = deco.capabilities.probe(interval=0.3)
+                caps = deco.capabilities.probe(interval=REQUEST_GAP_S)
                 rows = [dataclasses.asdict(c) for c in caps]
                 ok = [r for r in rows if r["status"] in ("ok", "empty")]
                 samples: dict[str, Any] = {}
                 for r in ok:
-                    if r["status"] != "ok":
+                    if r["status"] != "ok" or r["operation"] not in ("read", "load", "get"):
                         continue
                     try:
                         samples[f"{r['path']}?form={r['form']}&op={r['operation']}"] = deco.request(
                             r["path"], r["form"], {"operation": r["operation"], "params": {"device_mac": "default"}})
-                        time.sleep(0.3)
+                        time.sleep(REQUEST_GAP_S)
                     except Exception as e:  # noqa: BLE001
                         samples[f"{r['path']}?form={r['form']}"] = {"__error__": str(e)}
                 out.save("luci.json", {"scheme": scheme, "capabilities": rows})
@@ -471,9 +484,8 @@ def stage_luci(host: str, password: str, ports: dict[int, bool], out: Out) -> di
         except Exception as e:  # noqa: BLE001
             last_err = f"{scheme}: {type(e).__name__}: {e}"
             out.log(f"- {last_err}")
-            if "auth" in type(e).__name__.lower() or "password" in str(e).lower():
-                out.log("- stopping web login attempts (wrong password risks a lockout)")
-                break
+            out.log("- not retrying the web login (one password attempt per run)")
+            break
     return {"error": last_err}
 
 
@@ -501,12 +513,30 @@ def parse_biz(p: bytes) -> dict[str, Any]:
             "offset": offset, "body": p[20:]}
 
 
+class ChannelError(Exception):
+    """Channel setup failed. creds_sent says whether the password already went out (then never retry)."""
+
+    def __init__(self, msg: str, creds_sent: bool):
+        super().__init__(msg)
+        self.creds_sent = creds_sent
+
+
 class Channel:
     """Byte pipe over an SSH direct-tcpip channel; libssh2 or paramiko underneath."""
 
     def __init__(self, host: str, port: int, email: str, password: str, lib: str, digest: bool = True,
                  tps_banner: bool = False, timeout: int = 15):
         self.lib = lib
+        self.creds_sent = False
+        try:
+            self._open(host, port, email, password, digest, tps_banner, timeout)
+        except Exception as e:
+            self.close()  # don't leave a logged-in session or socket behind on a half-open channel
+            raise ChannelError(f"{type(e).__name__}: {e}", self.creds_sent) from e
+
+    def _open(self, host: str, port: int, email: str, password: str, digest: bool, tps_banner: bool,
+              timeout: int) -> None:
+        lib = self.lib
         e = email.strip().lower()
         user = hashlib.sha1(e.encode()).hexdigest() if digest else e
         self.sock = socket.create_connection((host, port), timeout=timeout)
@@ -516,6 +546,7 @@ class Channel:
             self.sess.set_timeout(timeout * 1000)
             self.sess.handshake(self.sock)
             self.hostkey_sha256 = hashlib.sha256(self.sess.hostkey()[0]).hexdigest()
+            self.creds_sent = True
             self.sess.userauth_password(decided password)  # ONE attempt
             self.chan = self.sess.direct_tcpip_ex(TMP_LOCAL[0], TMP_LOCAL[1], *TMP_ORIGIN)
         else:
@@ -525,6 +556,7 @@ class Channel:
             self.tr.local_version = ("TPS" if tps_banner else "SSH") + "-2.0-JSCH-0.1.54"
             self.tr.start_client(timeout=timeout)
             self.hostkey_sha256 = hashlib.sha256(self.tr.get_remote_server_key().asbytes()).hexdigest()
+            self.creds_sent = True
             self.tr.auth_password(decided password)
             self.chan = self.tr.open_channel("direct-tcpip", TMP_LOCAL, TMP_ORIGIN, timeout=timeout)
             self.chan.settimeout(timeout)
@@ -618,7 +650,8 @@ class Tmp:
 
 def stage_tmp(host: str, email: str, password: str, ports: dict[int, bool], ssh: dict[int, dict],
               tdp: dict[str, Any], lib: str, out: Out) -> dict[str, Any]:
-    out.log("\n## 4. App protocol (TMP over SSH)")
+    check_read_opcodes(READ_OPCODES)
+    out.log("\n## 3. App protocol (TMP over SSH)")
     if tdp and not tdp.get("ssh_access", True):
         out.log("- TDP says this Deco only accepts TP-Link's TLS transport (TPAP): SSH path closed")
         return {"available": False, "tls_only": True}
@@ -628,7 +661,7 @@ def stage_tmp(host: str, email: str, password: str, ports: dict[int, bool], ssh:
         return {"available": False}
     port = cand[0]
     digest = tdp.get("need_account_digest", True) if tdp else True
-    libs = [lib] if lib != "auto" else ["paramiko", "ssh2"]
+    libs = [lib] if lib != "auto" else ["paramiko", "ssh2"]  # 2nd lib only if nothing was sent to the Deco yet
     ch = None
     errors: list[str] = []
     for lb in libs:
@@ -638,12 +671,17 @@ def stage_tmp(host: str, email: str, password: str, ports: dict[int, bool], ssh:
                          tps_banner=bool(tdp.get("tps_banner")))
             break
         except Exception as e:  # noqa: BLE001
-            msg = f"{lb}: {type(e).__name__}: {e}"
+            msg = f"{lb}: {e}"
             errors.append(msg)
             out.log(f"  - failed: {msg}")
+            # Once the password has been sent (or if unsure), never try again with another library.
+            sent = getattr(e, "creds_sent", True)
             if "authentication" in msg.lower() or "password" in msg.lower():
                 out.log("  - authentication rejected: not retrying (lockout risk). Check DECO_EMAIL/DECO_PASSWORD.")
                 return {"available": False, "port": port, "errors": errors, "auth_failed": True}
+            if sent:
+                out.log("  - login attempt already sent: not trying another SSH library (lockout risk)")
+                return {"available": False, "port": port, "errors": errors, "creds_sent": True}
     if ch is None:
         return {"available": False, "port": port, "errors": errors}
     t = Tmp(ch)
@@ -728,21 +766,32 @@ def main() -> int:
     ap.add_argument("--out", default="probe-out")
     a = ap.parse_args()
     stages = set(a.only or ["ssh", "luci", "tmp"])
+    if "luci" in stages:
+        stages.add("tmp")  # luci only runs after a successful TMP login in the same run
 
     out = Out(Path(a.out) / dt.datetime.now().strftime("%Y%m%d-%H%M%S"), a.redact_ids)
     out.log(f"# Deco probe - {a.host} - {dt.datetime.now().isoformat(timespec='seconds')}")
     out.log("Read-only. Close the Deco app on your phone while this runs.\n")
 
-    email = password = ""
-    if stages & {"luci", "tmp"}:
-        email = os.environ.get("DECO_EMAIL") or input("TP-Link ID email: ")
-        password = os.environ.get("DECO_PASSWORD") or getpass.getpass("TP-Link ID password: ")
-
     tdp = stage_tdp(a.host, out)
     ports = stage_ports(a.host, out, (tdp["ssh_port"],) if tdp.get("ssh_port") else ())
     ssh = stage_ssh(a.host, ports, out) if "ssh" in stages or "tmp" in stages else {}
-    luci = stage_luci(a.host, password, ports, out) if "luci" in stages else {"skipped": "not requested"}
-    tmp = stage_tmp(a.host, email, password, ports, ssh, tdp, a.ssh_lib, out) if "tmp" in stages else {}
+    luci: dict[str, Any] = {"skipped": "not requested"}
+    tmp: dict[str, Any] = {}
+    if "tmp" in stages and not tdp:
+        out.log("\nTDP got no reply: not logging in (the Deco's discovery answer is needed first). "
+                "Check --host and that this machine is on the Deco's LAN, then rerun.")
+        tmp = {"available": False, "no_tdp": True}
+        luci = {"skipped": "no TDP reply"}
+    elif "tmp" in stages:
+        email = os.environ.get("DECO_EMAIL") or input("TP-Link ID email: ")
+        password = os.environ.get("DECO_PASSWORD") or getpass.getpass("TP-Link ID password: ")
+        tmp = stage_tmp(a.host, email, password, ports, ssh, tdp, a.ssh_lib, out)
+        if "luci" in stages:
+            if tmp.get("available"):
+                luci = stage_luci(a.host, password, ports, out)
+            else:
+                luci = {"skipped": "TMP login did not succeed"}
     verdict(ports, luci, tmp, out)
     out.save("summary.json", {"host": a.host, "tdp": tdp, "ports": ports, "ssh": ssh, "luci": luci,
                               "tmp": {k: v for k, v in tmp.items() if k not in ("ok", "empty", "failed")}})

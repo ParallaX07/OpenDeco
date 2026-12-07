@@ -5,8 +5,10 @@
 // (ported from t0mer/Atlantis and averagenative/deco-local). Never sends a write: every request
 // has an empty-params body. One login attempt; a rejected password is not retried.
 //
-//   DECO_EMAIL=you@x.com DECO_PASSWORD=... node spike.mjs --host 192.168.68.1
+//   read -rs DECO_PASSWORD && export DECO_PASSWORD
+//   DECO_EMAIL=you@x.com node spike.mjs --host 192.168.68.1
 //   (add --port N to skip TDP's port, --raw-email to send the email without SHA-1)
+// If TDP gets no reply the spike does not log in, unless --port is given.
 import { createHash, randomInt } from "node:crypto";
 import dgram from "node:dgram";
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -129,7 +131,11 @@ async function main() {
   const report = { node: process.version, host: HOST };
   const tdp = await discover();
   report.tdp = tdp ?? "no reply";
-  console.log("TDP:", tdp ?? "no reply (defaulting to port 20001, SHA-1 username)");
+  console.log("TDP:", tdp ?? "no reply");
+  if (!tdp && !args.port) {
+    report.verdict = "no TDP reply: not logging in (check --host / LAN, or pass --port to override)";
+    console.log(report.verdict); return finish(out, report);
+  }
   const info = { port: Number(args.port) || tdp?.port || 20001, digest: tdp ? tdp.digest : true, tps: tdp?.tps ?? false };
   if (tdp && !tdp.sshAccess) { report.verdict = "TLS-only Deco: SSH path closed"; return finish(out, report); }
   if (info.tps) console.log("NOTE: Deco wants the TPS banner; stock ssh2 sends SSH-2.0-. Expect a patch to be needed.");
