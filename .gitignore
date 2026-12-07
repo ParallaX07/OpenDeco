@@ -7,6 +7,9 @@ data/
 tools/probe/probe-out/
 tools/ts-spike/spike-out/
 tools/ts-spike/node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
 design/reference/
 research/
 deco.env
