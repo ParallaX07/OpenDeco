@@ -44,14 +44,22 @@ describe("registry", () => {
     }
   });
 
-  it("registers the priority writes as upstream-verified, only AUTO_LED_SET and IPV6_SET as m4-verified", () => {
+  it("registers the priority writes as upstream-verified, only the writes verified on our M4 as m4-verified", () => {
     const writes = REGISTRY.filter((e) => e.kind === "write");
     expect(writes.map((w) => w.name)).toEqual(
       expect.arrayContaining(["AUTO_LED_SET", "CLIENT_LIST_SET", "IPV6_SET", "WIRELESS_SET"]),
     );
     for (const w of writes) {
       expect(w.grade).toBe(
-        ["AUTO_LED_SET", "IPV6_SET"].includes(w.name) ? "m4-verified" : "upstream-verified",
+        [
+          "AUTO_LED_SET",
+          "IPV6_SET",
+          "IP_RESERVATION_LIST_ADD",
+          "IP_RESERVATION_MODIFY",
+          "IP_RESERVATION_LIST_REMOVE",
+        ].includes(w.name)
+          ? "m4-verified"
+          : "upstream-verified",
       );
     }
   });

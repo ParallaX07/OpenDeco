@@ -189,18 +189,24 @@ export const REGISTRY: readonly RegistryEntry[] = [
   }),
   write("BLOCKED_LIST_UNBLOCK", 0x4019, { area: "clients", reads: ["BLOCKED_LIST_GET"] }),
   write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }, "m4-verified"),
-  write("IP_RESERVATION_LIST_ADD", 0x40c1, {
-    area: "reservations",
-    reads: ["IP_RESERVATION_LIST_GET"],
-  }),
-  write("IP_RESERVATION_MODIFY", 0x40c2, {
-    area: "reservations",
-    reads: ["IP_RESERVATION_LIST_GET"],
-  }),
-  write("IP_RESERVATION_LIST_REMOVE", 0x40c3, {
-    area: "reservations",
-    reads: ["IP_RESERVATION_LIST_GET"],
-  }),
+  write(
+    "IP_RESERVATION_LIST_ADD",
+    0x40c1,
+    { area: "reservations", reads: ["IP_RESERVATION_LIST_GET"] },
+    "m4-verified",
+  ),
+  write(
+    "IP_RESERVATION_MODIFY",
+    0x40c2,
+    { area: "reservations", reads: ["IP_RESERVATION_LIST_GET"] },
+    "m4-verified",
+  ),
+  write(
+    "IP_RESERVATION_LIST_REMOVE",
+    0x40c3,
+    { area: "reservations", reads: ["IP_RESERVATION_LIST_GET"] },
+    "m4-verified",
+  ),
 ];
 
 const BY_NAME: ReadonlyMap<string, RegistryEntry> = new Map(REGISTRY.map((e) => [e.name, e]));
