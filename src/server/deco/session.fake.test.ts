@@ -335,4 +335,12 @@ describe("single-login sessions and dead links", () => {
     await expect(session.read(OP_DEVICES)).rejects.toBeInstanceOf(SingleLoginEndedError);
     expect(fake.stats.authAttempts).toBe(1);
   });
+
+  it("singleLogin: a failed firmware check still counts as the one login", async () => {
+    fake.set({ silentOpcodes: [OP_DEVICES] });
+    const session = makeSession({ singleLogin: true });
+    await expect(session.read(OP_CLIENTS)).rejects.toThrow();
+    await expect(session.read(OP_CLIENTS)).rejects.toBeInstanceOf(SingleLoginEndedError);
+    expect(fake.stats.authAttempts).toBe(1);
+  });
 });

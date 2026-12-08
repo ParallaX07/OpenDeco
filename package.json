@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean",
+    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true})\"",
     "start": "node dist/server/index.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",

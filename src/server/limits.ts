@@ -29,7 +29,7 @@ const values = {
 
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
-  // covers a busy node (same value as the Phase 0 probe and spike).
+  // covers a busy node (same value as the probe and spike tools).
   tdpTimeoutMs: 6 * SECOND,
   // ceiling: one retry only, sent this long after the first datagram.
   tdpRetryAfterMs: 3 * SECOND,

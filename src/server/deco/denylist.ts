@@ -81,7 +81,7 @@ export const NEVER: ReadonlyMap<number, NeverEntry> = new Map<number, NeverEntry
 // just cut the Deco off the internet or the LAN. For now none is enabled.
 export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
   [0x4005, "IPV4_SET"],
-  [0x4007, "IPV6_SET"], // enabled in Phase 5
+  [0x4007, "IPV6_SET"], // enabled by the IPv6 feature
   [0x4008, "WIRELESS_SET"], // the main network; guest/IoT partials are normal writes
   [0x4016, "DEVICE_LIST_REBOOT"],
   [0x404f, "WAN_ISP_SET"],

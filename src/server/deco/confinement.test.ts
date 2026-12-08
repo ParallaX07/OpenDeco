@@ -23,6 +23,27 @@ const where = (re: RegExp) =>
     .map((f) => f.path)
     .toSorted();
 
+describe("scripts reach the router only through RouterPort reads", () => {
+  it("no file under scripts/ mints a ticket or calls session.read / session.write", () => {
+    const scripts = join(SRC, "..", "scripts");
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+          const text = readFileSync(full, "utf8");
+          if (/\bmintGateTicket\b|\bsession\.(read|write)\(/.test(text)) {
+            offenders.push(relative(scripts, full));
+          }
+        }
+      }
+    };
+    walk(scripts);
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe("router access is confined", () => {
   it("only session.ts imports the transport", () => {
     expect(where(/from\s+["'][^"']*\/transport(\.ts)?["']|from\s+["']\.\/transport/)).toEqual([

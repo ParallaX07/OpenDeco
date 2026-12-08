@@ -402,9 +402,7 @@ export class DecoSession {
     // again from its end (a firmware-check failure counts too).
     this.#lastAttemptAt = now;
     try {
-      const link = await this.#connectOnce(host, email, password);
-      this.#hadLink = true;
-      return link;
+      return await this.#connectOnce(host, email, password);
     } finally {
       this.#lastAttemptAt = Date.now();
     }
@@ -442,6 +440,9 @@ export class DecoSession {
       log.info("pinned the Deco's SSH host key on first use");
     }
     this.#link = link;
+    // Credentials were accepted: a single-login session never logs in again,
+    // even if the firmware check below fails.
+    this.#hadLink = true;
     try {
       await this.#checkFirmware(link);
     } catch (err) {

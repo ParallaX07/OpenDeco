@@ -1,4 +1,4 @@
-// Loads the redacted Phase 0 replies the fake Deco serves: one JSON per read
+// Loads the redacted probe replies the fake Deco serves: one JSON per read
 // opcode (`0x400f_DEVICE_LIST_GET.json`, the `result` object of the reply) and
 // `tdp.json` (the TDP discovery result). Made by scripts/fixtures/redact.ts.
 

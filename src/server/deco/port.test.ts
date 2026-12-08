@@ -96,13 +96,16 @@ describe("write", () => {
 describe("tickets", () => {
   it("are minted only under src/server/gate/ (or in tests and ticket.ts)", () => {
     const root = join(import.meta.dirname, "..");
+    const scripts = join(root, "..", "..", "scripts");
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
         else if (name.endsWith(".ts") && readFileSync(path, "utf8").includes("mintGateTicket")) {
-          const rel = relative(root, path);
+          const rel = path.startsWith(scripts)
+            ? `scripts/${relative(scripts, path)}`
+            : relative(root, path);
           if (!rel.startsWith("gate/") && !rel.endsWith(".test.ts") && rel !== "deco/ticket.ts") {
             offenders.push(rel);
           }
@@ -110,6 +113,7 @@ describe("tickets", () => {
       }
     };
     walk(root);
+    walk(scripts);
     expect(offenders).toEqual([]);
   });
 });

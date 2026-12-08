@@ -3,7 +3,7 @@
 //
 //   node scripts/fixtures/redact.ts <probe tmp dir> [--tdp <tdp.json>] [--out <dir>]
 //
-// The CLI turns a Phase 0 probe run (tools/probe/probe-out/<run>/tmp) into
+// The CLI turns a probe run (tools/probe/probe-out/<run>/tmp) into
 // src/server/deco/fixtures/, one file per registered read. Rules, all by key
 // or by value shape so a raw live reply is handled as well as an already
 // redacted probe file (running it twice changes nothing):

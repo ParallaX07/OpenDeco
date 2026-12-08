@@ -6,7 +6,7 @@
 
 import type { Db } from "../db/client.ts";
 import type { Env } from "../env.ts";
-import { log } from "../log.ts";
+import { log, redact } from "../log.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
 import { createLivePort, type RouterPort } from "./port.ts";
 import { DecoSession, sessionConfigFromEnv } from "./session.ts";
@@ -29,8 +29,16 @@ export async function createRouter(env: Env, db: Db): Promise<Router> {
     return { port: createLivePort(session), session, close: () => session.close() };
   }
 
-  const { startFakeDeco } = await import("./fake/index.ts");
-  const fake = await startFakeDeco();
+  let fake: Awaited<ReturnType<(typeof import("./fake/index.ts"))["startFakeDeco"]>>;
+  try {
+    const { startFakeDeco } = await import("./fake/index.ts");
+    fake = await startFakeDeco();
+  } catch (err) {
+    // Never keep /api/health from coming up: serve a port whose reads all fail.
+    log.error(`the fake Deco could not start: ${redact(err)}`);
+    const session = new DecoSession({ db, config: {} });
+    return { port: createLivePort(session), session, close: () => session.close() };
+  }
   settingsRepo.remove(db, FAKE_HOST_KEY_SETTING);
   const session = new DecoSession({
     db,

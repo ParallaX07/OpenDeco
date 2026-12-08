@@ -31,6 +31,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist/server ./dist/server
+# The fake Deco (default DECO_MODE) reads these next to the bundle.
+COPY --from=build /app/dist/fixtures ./dist/fixtures
 COPY --from=build /app/dist/client ./dist/client
 COPY --from=build /app/drizzle ./drizzle
 COPY package.json ./

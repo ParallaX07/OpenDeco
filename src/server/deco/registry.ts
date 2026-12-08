@@ -125,11 +125,11 @@ export const REGISTRY: readonly RegistryEntry[] = [
   read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
 
   // --- Writes (docs/capabilities.md, priority features) ---
-  // None is m4-verified yet; the first is AUTO_LED_SET, promoted by the Phase 3
-  // canary. Below m4-verified a write needs `allowUnverified` (live scripts only).
+  // None is m4-verified yet; the first is AUTO_LED_SET, promoted by the LED canary. Below m4-verified a write needs `allowUnverified` (live scripts only).
   write("IPV6_SET", 0x4007), // X60 write-back (deco-local WRITES.md)
-  // Guarded for the main network. Guest/IoT partials are normal writes; the
-  // gate will tell them apart by body when Phase 5 enables them.
+  // Guarded: not enabled yet. Guest/IoT partials will be normal writes; the
+  // gate will tell them apart from main-network writes by body when the Wi-Fi
+  // feature enables them.
   write("WIRELESS_SET", 0x4008),
   write("CLIENT_LIST_SET", 0x4013),
   write("CLIENT_LIST_BLOCK", 0x4017),
