@@ -1,0 +1,197 @@
+// scripts/live/clients-verify.ts against the fake Deco: a live-only script, so
+// it gets an injected env, a temp "live" DB and a session pointed at the fake.
+
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { maskMac, runClientsVerify, THROWAWAY_MAC } from "../../../scripts/live/clients-verify.ts";
+import { makeTempDb } from "../db/testDb.ts";
+import { parseEnv } from "../env.ts";
+import { policyRepo } from "../gate/policy.ts";
+import { overrideLimits } from "../testing/limits.ts";
+import { startFakeDeco, type FakeDeco } from "./fake/index.ts";
+import { DecoSession } from "./session.ts";
+import { discover } from "./tdp.ts";
+
+const LIVE = parseEnv({ DECO_MODE: "live" });
+// The fixture's offline phone MAC-00000014 is offline index 2 (0, 1 come first).
+const HOST = { macs: new Set<string>(), ips: new Set(["192.168.68.2"]) };
+
+let fake: FakeDeco | undefined;
+let t: ReturnType<typeof makeTempDb>;
+let out: string;
+let restoreLimits: () => void;
+let lines: string[];
+const sessions: DecoSession[] = [];
+
+beforeEach(async () => {
+  t = makeTempDb();
+  out = mkdtempSync(join(tmpdir(), "deco-cverify-"));
+  lines = [];
+  restoreLimits = overrideLimits({
+    minRequestGapMs: 0,
+    lockedPortProbeGapMs: 10,
+    postWriteLockoutMs: 800,
+    lockNeverClosedCutoffMs: 80,
+    probeConnectTimeoutMs: 500,
+    requestTimeoutMs: 2_000,
+  });
+  fake = await startFakeDeco();
+});
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.close();
+  await fake?.stop();
+  fake = undefined;
+  restoreLimits();
+  t.cleanup();
+  rmSync(out, { recursive: true, force: true });
+});
+
+const run = (over: Partial<Parameters<typeof runClientsVerify>[0]> = {}) =>
+  runClientsVerify({
+    env: LIVE,
+    db: t.db,
+    link: "ethernet",
+    outDir: out,
+    host: () => HOST,
+    print: (line) => lines.push(line),
+    makeSession: () => {
+      const f = fake!;
+      const session = new DecoSession({
+        db: t.db,
+        config: { host: f.host, email: f.email, password: f.password },
+        discover: (host) => discover(host, { port: f.tdpPort, timeoutMs: 1_000 }),
+      });
+      sessions.push(session);
+      return session;
+    },
+    ...over,
+  });
+const step = (name: string, over: Partial<Parameters<typeof runClientsVerify>[0]> = {}) =>
+  run({ step: name, confirm: name, ...over });
+
+const saved = (r: { file: string | null }) => JSON.parse(readFileSync(r.file!, "utf8"));
+const shape = async () => {
+  const r = await run({ step: "shape" });
+  expect(r.exitCode).toBe(0);
+  return saved(r) as { offline: { index: number; masked: string }[]; suggestedIp: string };
+};
+// Offline index of the placeholder MAC ending `tail`.
+const indexOf = async (tail: string) =>
+  (await shape()).offline.find((o) => o.masked.endsWith(tail))!.index;
+
+describe("live:clients-verify (against the fake Deco)", () => {
+  it("shape prints no full MAC, lists offline clients and suggests a free IP", async () => {
+    const s = await shape();
+    const text =
+      lines.join("\n") + readdirSync(out).map((f) => readFileSync(join(out, f), "utf8").length);
+    expect(text).not.toMatch(/MAC-0000001\d|MAC-0000002\d/);
+    expect(lines.join("\n")).toMatch(/offline clients/);
+    expect(s.suggestedIp).toMatch(/^192\.168\.68\./);
+    expect(maskMac("AA-BB-CC-DD-EE-FF")).toBe("**-**-**-**-EE-FF");
+    // the saved result file has no full MAC either
+    const files = readdirSync(out).filter((f) => f.endsWith("-shape.json"));
+    expect(readFileSync(join(out, files[0]!), "utf8")).not.toMatch(/MAC-0000001\d/);
+    expect(fake!.stats.writes).toBe(0);
+    expect(fake!.stats.logins).toBe(1);
+  });
+
+  it("refuses without --confirm, without --link ethernet, and when writes are stopped", async () => {
+    await shape();
+    const sent = fake!.stats.connections;
+    expect((await run({ step: "reservation-add", ip: "192.168.68.240" })).exitCode).toBe(2);
+    expect((await step("reservation-add", { ip: "192.168.68.240", confirm: "yes" })).exitCode).toBe(
+      2,
+    );
+    expect((await step("reservation-add", { ip: "192.168.68.240", link: "wifi" })).exitCode).toBe(
+      2,
+    );
+    policyRepo.stop(t.db, { reason: "test", jobId: 1, at: 1 });
+    expect((await step("reservation-add", { ip: "192.168.68.240" })).exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(0);
+    expect(fake!.stats.connections).toBe(sent);
+  });
+
+  it("refuses an online target and writes nothing", async () => {
+    await shape();
+    // Hand-edit the map so index 0 points at an online fixture client.
+    const fs = await import("node:fs");
+    const file = join(out, "targets.local.json");
+    const map = JSON.parse(fs.readFileSync(file, "utf8"));
+    map[0] = { ...map[0], mac: "MAC-00000013", masked: maskMac("MAC-00000013") };
+    fs.writeFileSync(file, JSON.stringify(map));
+    for (const s of ["rename", "block"]) {
+      const r = await step(s, { target: "0", name: "x" });
+      expect(r.exitCode).toBe(1);
+    }
+    expect(fake!.stats.writes).toBe(0);
+    expect(lines.join("\n")).toMatch(/no longer matches|online/);
+  });
+
+  it("refuses reservation steps on any MAC but the throwaway", async () => {
+    const r = await step("reservation-add", { ip: "192.168.68.240", mac: "AA-BB-CC-DD-EE-FF" });
+    expect(r.exitCode).toBe(2);
+    expect(fake!.stats.connections).toBe(0);
+    expect((await step("reservation-remove", { mac: "MAC-00000021" })).exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("reservation add -> edit -> remove round trip on the throwaway MAC", async () => {
+    const ip = (await shape()).suggestedIp;
+    const add = await step("reservation-add", { ip });
+    expect(add.exitCode).toBe(0);
+    expect(add.bodies[0]).toEqual({
+      operation: "add",
+      params: { reservation_list: [{ mac: THROWAWAY_MAC, ip }] },
+    });
+    const r = saved(add);
+    expect(r.job.state).toBe("done");
+    expect(r.timing.readAfterAckMs).not.toBeNull();
+    expect(JSON.stringify(r.postRead)).toContain("**-**-**-**-00-01");
+    expect(JSON.stringify(r.postRead)).not.toContain(THROWAWAY_MAC);
+
+    const other = ip.replace(/\.(\d+)$/, (_, n) => `.${Number(n) - 1}`);
+    expect((await step("reservation-edit", { ip: other })).exitCode).toBe(0);
+    expect((await step("reservation-remove")).exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(3);
+    expect(fake!.stats.logins).toBeLessThanOrEqual(4); // one per run, none retried
+  });
+
+  it("rename then restore, on an offline client", async () => {
+    const i = await indexOf("0014");
+    const rn = await step("rename", { target: String(i), name: "Verify test" });
+    expect(rn.exitCode).toBe(0);
+    expect(saved(rn).postRead.target.name).toBe("Verify test");
+    const back = await step("rename-restore", { target: String(i) });
+    expect(back.exitCode).toBe(0);
+    expect(saved(back).postRead.target.name).toBe("Device-6");
+  });
+
+  it("block then unblock, on an offline client", async () => {
+    const i = await indexOf("0014");
+    const b = await step("block", { target: String(i) });
+    expect(b.exitCode).toBe(0);
+    expect(saved(b).postRead.targetBlocked).toBe(true);
+    const u = await step("unblock", { target: String(i) });
+    expect(u.exitCode).toBe(0);
+    expect(saved(u).postRead.targetBlocked).toBe(false);
+  });
+
+  it("type is sent only by this script, then restored", async () => {
+    const i = await indexOf("0014");
+    const ty = await step("type", { target: String(i), type: "pc" });
+    expect(ty.exitCode).toBe(0);
+    expect(saved(ty).postRead.target.client_type).toBe("pc");
+    expect((await step("type-restore", { target: String(i) })).exitCode).toBe(0);
+  });
+
+  it("--dry-run prints the body (masked) and sends nothing", async () => {
+    const i = await indexOf("0014");
+    const r = await run({ step: "block", target: String(i), dryRun: true, link: undefined });
+    expect(r.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(0);
+    expect(lines.join("\n")).toMatch(/will send CLIENT_LIST_BLOCK/);
+    expect(lines.join("\n")).not.toMatch(/MAC-00000014/);
+  });
+});
