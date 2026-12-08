@@ -31,12 +31,12 @@
 // login, never retried (a rejection sets the persisted login lock). Run by the
 // orchestrating session only, with the user present.
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { macKey, parseMac } from "../../src/shared/mac.ts";
 import { ipv4ToInt, intToIpv4 } from "../../src/shared/ipv4.ts";
-import { CLIENT_TYPE_WIRE } from "../../src/shared/schemas/clients.ts";
+import { CLIENT_TYPE_WIRE, clientNameSchema } from "../../src/shared/schemas/clients.ts";
 import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
 import { createLivePort, type RouterPort, type WriteBody } from "../../src/server/deco/port.ts";
 import {
@@ -115,7 +115,6 @@ export const RUNBOOK =
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const MAC6 = /^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i;
-const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const unb64 = (s: string | undefined) => Buffer.from(s ?? "", "base64").toString("utf8");
 
 // Only the last two octets show; a placeholder MAC shows its last four characters.
@@ -175,7 +174,22 @@ type Target = {
   nameB64: string;
   name: string;
   clientType: string | null;
+  // Already on the block list (such a client is never renamed or blocked here).
+  blocked: boolean;
 };
+
+// A finished rename, type or block that is not yet put back. Kept (full MAC,
+// git-ignored) so a restore step acts on this exact MAC and only while the
+// device still holds the value the write set.
+type Pending = {
+  kind: "rename" | "type" | "block";
+  mac: string;
+  masked: string;
+  original: string | null;
+  set: string;
+  at: number;
+};
+const RESTORES = { "rename-restore": "rename", "type-restore": "type", unblock: "block" } as const;
 
 export type VerifyDeps = {
   env: Env;
@@ -234,7 +248,9 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   if (TARGET_STEPS.includes(step) && !/^\d+$/.test(deps.target ?? "")) {
     return refuse(`--step ${step} needs --target <offline index from shape>.`);
   }
-  if (step === "rename" && !deps.name?.trim()) return refuse("--step rename needs --name <new>.");
+  if (step === "rename" && !clientNameSchema.safeParse(deps.name).success) {
+    return refuse("--step rename needs a valid --name <new> (not blank, no control characters).");
+  }
   if (step === "type" && !(CLIENT_TYPE_WIRE as readonly string[]).includes(deps.type ?? "")) {
     return refuse(`--step type needs --type ${CLIENT_TYPE_WIRE.join("|")}.`);
   }
@@ -249,23 +265,25 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   mkdirSync(dir, { recursive: true });
   const targetsFile = join(dir, "targets.local.json");
 
-  // The previous result of `kind` for this target (rename-restore, type-restore).
-  const lastResult = (kind: "rename" | "type", index: number): Obj | null => {
-    const files = readdirSync(dir)
-      .filter((f) => f.endsWith(`-${kind}.json`))
-      .toSorted()
-      .reverse();
-    for (const f of files) {
-      const r = JSON.parse(readFileSync(join(dir, f), "utf8")) as Obj;
-      if (r.targetIndex === index && isObj(r.job) && r.job.state === "done") return r;
+  const pendingFile = join(dir, "pending.local.json");
+  const readPending = (): Pending[] => {
+    try {
+      return JSON.parse(readFileSync(pendingFile, "utf8")) as Pending[];
+    } catch {
+      return [];
     }
-    return null;
   };
+  const pending = readPending();
+  // A new `shape` rewrites the target indexes: not while something is unrestored.
+  if (step === "shape" && pending.length > 0) {
+    return refuse(
+      `unrestored writes (${pending.map((p) => `${p.kind} ${p.masked}`).join(", ")}): restore them before running shape again.`,
+    );
+  }
 
   // Resolve the target before logging in (a stale or missing map sends nothing).
   let target: Target | null = null;
-  const prior = step === "rename-restore" ? lastResult("rename", Number(deps.target)) : null;
-  const priorType = step === "type-restore" ? lastResult("type", Number(deps.target)) : null;
+  let record: Pending | null = null;
   if (TARGET_STEPS.includes(step)) {
     let map: Target[];
     try {
@@ -275,8 +293,16 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     }
     target = map.find((t) => t.index === Number(deps.target)) ?? null;
     if (!target) return refuse(`no offline target ${deps.target} in the targets file.`);
-    if (step === "rename-restore" && !prior) return refuse("no finished rename result to restore.");
-    if (step === "type-restore" && !priorType) return refuse("no finished type result to restore.");
+    if (step === "rename" && target.nameB64 === "") {
+      return refuse("that client has no name; not usable for the rename check.");
+    }
+    if (step in RESTORES) {
+      // The newest unrestored record for this MAC, of the matching write.
+      const kind = RESTORES[step as keyof typeof RESTORES];
+      record =
+        pending.findLast((p) => p.kind === kind && macKey(p.mac) === macKey(target!.mac)) ?? null;
+      if (!record) return refuse(`no finished ${kind} for target ${target.index} to undo.`);
+    }
   }
 
   const session =
@@ -410,18 +436,29 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       // its masked form and its name (the old or, for a restore, the new one).
       if (target) {
         const entry = findClient(ctx, target.mac);
-        const names = new Set([target.nameB64]);
-        if (prior && typeof prior.newNameB64 === "string") names.add(prior.newNameB64);
-        if (!entry || maskMac(entry.mac) !== target.masked || !names.has(entry.name ?? "")) {
+        const blockedEntry = findBlocked(ctx, target.mac);
+        // An unblock may find the device only on the block list.
+        const current = entry ?? (step === "unblock" ? blockedEntry : undefined);
+        const names = new Set([step === "rename-restore" ? record!.set : target.nameB64]);
+        const mismatch =
+          !current ||
+          maskMac(current.mac) !== target.masked ||
+          (entry && !names.has(entry.name ?? "")) ||
+          (step === "type-restore" && entry?.client_type !== record!.set);
+        if (mismatch) {
           stop(
-            `target ${target.index} no longer matches (${target.masked}); run shape again; nothing sent`,
+            `target ${target.index} no longer matches (${target.masked}) or no longer holds the value the write set; nothing sent`,
           );
           return { exitCode, file: null, bodies: [] };
         }
-        if (entry.online !== false) {
+        if (entry && entry.online !== false) {
           stop(
             `target ${target.index} (${target.masked}) is online; only offline clients; nothing sent`,
           );
+          return { exitCode, file: null, bodies: [] };
+        }
+        if (!(step in RESTORES) && blockedEntry) {
+          stop(`target ${target.index} (${target.masked}) is on the block list; nothing sent`);
           return { exitCode, file: null, bodies: [] };
         }
         summary.targetIndex = target.index;
@@ -430,8 +467,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
           name: target.name,
           clientType: target.clientType,
         };
-        summary.originalNameB64 = entry.name ?? "";
-        summary.originalType = entry.client_type ?? null;
+        summary.originalNameB64 = entry?.name ?? null;
+        summary.originalType = entry?.client_type ?? null;
       }
       if (step === "reservation-add") {
         summary.ip = deps.ip;
@@ -460,6 +497,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         await realGate.settled();
         timing.heldMs = ackAt === null ? null : rel();
         if (policyRepo.stopped(deps.db)) stop("writes were stopped by the gate");
+        if (target) updatePending(target, step);
         try {
           summary.postRead = await postRead();
         } catch (err) {
@@ -484,7 +522,6 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       job,
       timing: isWrite ? timing : undefined,
       ...summary,
-      ...(step === "rename" ? { newNameB64: b64(deps.name!.trim()) } : {}),
     },
     known,
   );
@@ -505,6 +542,31 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   print("session released");
   return { exitCode, file, bodies: sentBodies };
 
+  // A finished rename/type/block is kept until its restore finishes.
+  function updatePending(t: Target, which: Step) {
+    const rest = readPending().filter(
+      (p) => !(macKey(p.mac) === macKey(t.mac) && p.kind === (record?.kind ?? which)),
+    );
+    if (which === "rename" || which === "type" || which === "block") {
+      const params = sentBodies[0]?.params as { client_list?: { name?: string }[] } | undefined;
+      const item = params?.client_list?.[0];
+      rest.push({
+        kind: which,
+        mac: t.mac,
+        masked: t.masked,
+        original:
+          which === "rename"
+            ? ((summary.originalNameB64 as string | null) ?? null)
+            : which === "type"
+              ? ((summary.originalType as string | null) ?? null)
+              : null,
+        set: which === "rename" ? (item?.name ?? "") : which === "type" ? deps.type! : "blocked",
+        at: now(),
+      });
+    }
+    writeFileSync(pendingFile, `${JSON.stringify(rest, null, 2)}\n`);
+  }
+
   function runAction(): Promise<Started> {
     const mac = target?.mac ?? THROWAWAY_MAC;
     switch (step) {
@@ -517,8 +579,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       case "rename":
         return renameClient(actionDeps, who, { mac, name: deps.name! });
       case "rename-restore":
-        // The recorded name, re-encoded; refused when it was not valid UTF-8.
-        return restoreName(mac);
+        // The recorded base64, sent exactly as read.
+        return renameClient(actionDeps, who, { mac, nameB64: record!.original! });
       case "block":
         return blockClient(actionDeps, who, { mac });
       case "unblock":
@@ -531,23 +593,9 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       default:
         return setClientType(actionDeps, who, {
           mac,
-          type: priorType!.originalType as (typeof CLIENT_TYPE_WIRE)[number],
+          type: record!.original as (typeof CLIENT_TYPE_WIRE)[number],
         });
     }
-  }
-
-  function restoreName(mac: string): Promise<Started> {
-    const original = typeof prior!.originalNameB64 === "string" ? prior!.originalNameB64 : "";
-    const name = unb64(original);
-    if (b64(name) !== original) {
-      return Promise.resolve({
-        ok: false,
-        kind: "invalid",
-        error: "the recorded name is not plain UTF-8; restore it in the Deco app",
-        reason: "bad_name",
-      } as Started);
-    }
-    return renameClient(actionDeps, who, { mac, name });
   }
 
   // The list the step changed, MACs masked: the target's entry, or the whole
@@ -584,6 +632,7 @@ function shapeOf(ctx: ClientsContext, targetsFile: string, print: (l: string) =>
     nameB64: c.name ?? "",
     name: unb64(c.name),
     clientType: c.client_type ?? null,
+    blocked: ctx.blocked.some((b) => macKey(b.mac) === macKey(c.mac)),
   }));
   // Full MACs, git-ignored (data/), never printed.
   writeFileSync(targetsFile, `${JSON.stringify(targets, null, 2)}\n`);
@@ -608,8 +657,14 @@ function shapeOf(ctx: ClientsContext, targetsFile: string, print: (l: string) =>
   print(`${THROWAWAY_MAC} already present: ${present ? "YES (do not add it again)" : "no"}`);
   print(`suggested free IP for the reservation steps: ${free ?? "none found"}`);
   print("offline clients (use the index as --target):");
-  for (const t of targets)
-    print(`  ${t.index}: ${t.name || "(no name)"}  ${t.masked}  ${t.clientType ?? "-"}`);
+  for (const t of targets) {
+    const note = t.blocked
+      ? "  [already blocked: not usable]"
+      : t.nameB64 === ""
+        ? "  [no name: not usable]"
+        : "";
+    print(`  ${t.index}: ${t.name || "(no name)"}  ${t.masked}  ${t.clientType ?? "-"}${note}`);
+  }
   return {
     macPatterns: patterns,
     counts,
@@ -631,8 +686,11 @@ function suggestFreeIp(ctx: ClientsContext): string | null {
   const start = ipv4ToInt(ctx.pool.start);
   if (end === null || start === null) return null;
   const decoIps = new Set([...ctx.guard.nodes.ips, ...ctx.guard.gateways]);
+  // The throwaway's own current address is not a different one for its edit.
+  const mine = ctx.reservations.find((r) => macKey(r.mac) === macKey(THROWAWAY_MAC))?.ip;
   for (let n = end; n >= start; n--) {
     const ip = intToIpv4(n);
+    if (ip === mine) continue;
     const why = checkReservationIp({
       ip,
       mac: macKey(THROWAWAY_MAC),

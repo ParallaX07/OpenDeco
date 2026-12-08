@@ -17,6 +17,8 @@ import { auditRepo } from "../../repos/auditRepo.ts";
 import { writeJobsRepo } from "../../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
+import { createReads } from "../reads.ts";
+import { setClientType } from "./actions.ts";
 import type { Identity } from "./guard.ts";
 
 const fixtures = loadFixtures();
@@ -33,6 +35,8 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
     renameOnBlock: false,
     // An empty list reads back as {} (some firmwares).
     bracesWhenEmpty: false,
+    // A CLIENT_LIST_SET also changes the client's name (a side effect).
+    renameOnSet: false,
   };
   const reads: string[] = [];
   const state = new Map<string, any>();
@@ -72,6 +76,11 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
         const added = (next.client_list ?? next.reservation_list).at(-1);
         if (flags.lowerMac) added.mac = added.mac.toLowerCase();
         if (flags.renameOnBlock) added.name = "eA==";
+      }
+      if (name === "CLIENT_LIST_SET" && flags.renameOnSet) {
+        for (const item of body.params.client_list as { mac: string }[]) {
+          next.client_list.find((c: { mac: string }) => c.mac === item.mac).name = "eA==";
+        }
       }
       state.set(readName, next);
     },
@@ -229,6 +238,28 @@ describe("device type", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
     expect(deco.sent).toEqual([]);
+  });
+
+  it("with the shape verified, a side effect on the echoed name fails the verify and restores", async () => {
+    const { deco, gate } = await mk();
+    const reads = createReads({
+      port: deco.port,
+      session: { status: () => stubSession().status() },
+    });
+    const actions = {
+      reads,
+      gate,
+      host: () => ({ macs: new Set<string>(), ips: new Set([HOST_IP]) }),
+      verifiedShapes: true,
+    };
+    const who = { requesterIp: "127.0.0.1" };
+    deco.flags.renameOnSet = true;
+    const started = await setClientType(actions, who, { mac: OFFLINE, type: "pc" });
+    if (!started.ok) throw new Error(started.error);
+    const [job] = await started.finished;
+    expect(job!.state).not.toBe("done");
+    // the restore body (type back, name as first read) was sent
+    expect(deco.sent.length).toBeGreaterThan(1);
   });
 
   it("only offers values seen in reads", async () => {

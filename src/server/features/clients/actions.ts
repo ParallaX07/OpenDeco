@@ -113,15 +113,16 @@ const entryAt = (mac: string) => (snapshot: unknown) => {
 export async function renameClient(
   deps: ActionDeps,
   who: Who,
-  req: { mac: string; name: string },
+  // `nameB64` sends a recorded name exactly as the Deco read it (no trimming):
+  // the live script's restore path only.
+  req: { mac: string } & ({ name: string } | { nameB64: string }),
 ): Promise<Started> {
   const off = preflight(deps, "clients");
   if (off) return off;
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
-  const name = req.name.trim();
-  const nameB64 = b64(name);
+  const nameB64 = "nameB64" in req ? req.nameB64 : b64(req.name.trim());
   if (nameB64 === entry.name) return refuse("invalid", "That is already its name.", "unchanged");
   const at = `client_list.[mac=${entry.mac}].name`;
   return submit(deps, {
@@ -166,13 +167,20 @@ export async function setClientType(
   if (entry.client_type === req.type)
     return refuse("invalid", "That is already its type.", "unchanged");
   const at = `client_list.[mac=${entry.mac}].client_type`;
+  // The body echoes name, space_id and enable_priority: a side effect on any of
+  // them must fail the verify (and restore), not pass unseen.
+  const echoed = Object.fromEntries(
+    (["name", "space_id", "enable_priority"] as const).flatMap((k) =>
+      entry[k] === undefined ? [] : [[`client_list.[mac=${entry.mac}].${k}`, entry[k]]],
+    ),
+  );
   return submit(deps, {
     area: "clients",
     write: "CLIENT_LIST_SET",
     read: "CLIENT_LIST_GET",
     body: buildDeviceType(entry, req.type),
-    paths: [at],
-    expected: { [at]: req.type },
+    paths: [at, ...Object.keys(echoed)],
+    expected: { [at]: req.type, ...echoed },
     expectedPaths: { read: "CLIENT_LIST_GET", values: { [at]: entry.client_type } },
     restore: (snap) => {
       const old = entryAt(entry.mac)(snap) as { mac: string; client_type?: string };

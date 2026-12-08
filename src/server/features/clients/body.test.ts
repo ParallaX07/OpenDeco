@@ -162,7 +162,10 @@ describe("device type through the service", () => {
     const spec = specs[0]!;
     expect(spec).toMatchObject({
       write: "CLIENT_LIST_SET",
-      paths: ["client_list.[mac=MAC-00000010].client_type"],
+      paths: expect.arrayContaining([
+        "client_list.[mac=MAC-00000010].client_type",
+        "client_list.[mac=MAC-00000010].name",
+      ]),
     });
     const restore = spec.restore!({ client_list: clients }) as any;
     expect(restore.params.client_list[0]).toMatchObject({

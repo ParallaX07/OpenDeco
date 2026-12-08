@@ -1,7 +1,7 @@
 // scripts/live/clients-verify.ts against the fake Deco: a live-only script, so
 // it gets an injected env, a temp "live" DB and a session pointed at the fake.
 
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,6 +10,7 @@ import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { policyRepo } from "../gate/policy.ts";
 import { overrideLimits } from "../testing/limits.ts";
+import { loadFixtures } from "./fake/fixtures.ts";
 import { startFakeDeco, type FakeDeco } from "./fake/index.ts";
 import { DecoSession } from "./session.ts";
 import { discover } from "./tdp.ts";
@@ -193,5 +194,106 @@ describe("live:clients-verify (against the fake Deco)", () => {
     expect(fake!.stats.writes).toBe(0);
     expect(lines.join("\n")).toMatch(/will send CLIENT_LIST_BLOCK/);
     expect(lines.join("\n")).not.toMatch(/MAC-00000014/);
+  });
+
+  it("shape is refused while a rename is unrestored, and the restore uses the recorded MAC", async () => {
+    const i = await indexOf("0014");
+    expect((await step("rename", { target: String(i), name: "Verify test" })).exitCode).toBe(0);
+    const conns = fake!.stats.connections;
+    expect((await run({ step: "shape" })).exitCode).toBe(2);
+    expect(fake!.stats.connections).toBe(conns);
+    // a reordered map must not restore onto another device
+    const file = join(out, "targets.local.json");
+    const map = JSON.parse(readFileSync(file, "utf8"));
+    const other = map.find((m: { index: number }) => m.index !== i);
+    writeFileSync(
+      file,
+      JSON.stringify(
+        map.map((m: { index: number }) => (m.index === i ? { ...other, index: i } : m)),
+      ),
+    );
+    const writes = fake!.stats.writes;
+    expect((await step("rename-restore", { target: String(i) })).exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(writes);
+  });
+
+  it("a restore needs the device to still hold the value the write set", async () => {
+    const i = await indexOf("0014");
+    await step("rename", { target: String(i), name: "Verify test" });
+    const file = join(out, "pending.local.json");
+    const rec = JSON.parse(readFileSync(file, "utf8"));
+    rec[0].set = "eA==";
+    writeFileSync(file, JSON.stringify(rec));
+    const writes = fake!.stats.writes;
+    expect((await step("rename-restore", { target: String(i) })).exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(writes);
+  });
+
+  it("rename-restore sends the recorded base64 exactly", async () => {
+    const i = await indexOf("0014");
+    await step("rename", { target: String(i), name: "Verify test" });
+    const back = await step("rename-restore", { target: String(i) });
+    const sent = back.bodies[0]!.params as { client_list: { name: string }[] };
+    expect(sent.client_list[0]!.name).toBe("RGV2aWNlLTY=");
+  });
+
+  it("unblock only follows this script's own block; a blank name is refused", async () => {
+    const pre = await shape();
+    const blockedIdx = pre.offline.find((o) => o.masked.endsWith("0010"))!.index;
+    expect((await step("unblock", { target: String(blockedIdx) })).exitCode).toBe(2);
+    // already blocked: rename and block refuse it
+    expect((await step("block", { target: String(blockedIdx) })).exitCode).toBe(1);
+    expect((await step("rename", { target: String(blockedIdx), name: "x" })).exitCode).toBe(1);
+    expect((await step("rename", { target: String(blockedIdx), name: "  " })).exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(0);
+    expect(lines.join("\n")).toMatch(/already blocked/);
+  });
+
+  it("unblock finds a device that has left the client list", async () => {
+    await fake!.stop();
+    const base = loadFixtures();
+    const reads = new Map(base.reads);
+    const blocked = structuredClone(reads.get(0x4018)) as { client_list: unknown[] };
+    blocked.client_list.push({ mac: "MAC-00000099", name: "RGV2aWNlLTY=", client_type: "phone" });
+    reads.set(0x4018, blocked);
+    fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
+    await shape();
+    writeFileSync(
+      join(out, "targets.local.json"),
+      JSON.stringify([
+        {
+          index: 0,
+          mac: "MAC-00000099",
+          masked: maskMac("MAC-00000099"),
+          nameB64: "RGV2aWNlLTY=",
+          name: "Device-6",
+          clientType: "phone",
+          blocked: true,
+        },
+      ]),
+    );
+    writeFileSync(
+      join(out, "pending.local.json"),
+      JSON.stringify([
+        {
+          kind: "block",
+          mac: "MAC-00000099",
+          masked: maskMac("MAC-00000099"),
+          original: null,
+          set: "blocked",
+          at: 1,
+        },
+      ]),
+    );
+    const u = await step("unblock", { target: "0" });
+    expect(u.exitCode).toBe(0);
+    expect(saved(u).postRead.targetBlocked).toBe(false);
+    expect(JSON.parse(readFileSync(join(out, "pending.local.json"), "utf8"))).toEqual([]);
+  });
+
+  it("the suggested IP for the edit differs from the throwaway's current one", async () => {
+    const ip = (await shape()).suggestedIp;
+    expect((await step("reservation-add", { ip })).exitCode).toBe(0);
+    expect((await shape()).suggestedIp).not.toBe(ip);
   });
 });
