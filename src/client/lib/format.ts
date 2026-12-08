@@ -21,3 +21,20 @@ export function formatSpeed(kbps: number): string {
   if (kbps < 1000) return `${Math.round(kbps)} KB/s`;
   return `${(kbps / 1024).toFixed(1)} MB/s`;
 }
+
+// Router WAN connection types, as the Deco app labels them.
+const CONNECTION_TYPES: Record<string, string> = {
+  pppoe: "PPPoE",
+  dhcp: "Dynamic IP",
+  dynamic_ip: "Dynamic IP",
+  static: "Static IP",
+  static_ip: "Static IP",
+  l2tp: "L2TP",
+  pptp: "PPTP",
+  bigpond: "BigPond",
+};
+
+export function connectionTypeLabel(raw: string | null | undefined): string {
+  if (!raw) return "n/a";
+  return CONNECTION_TYPES[raw.toLowerCase()] ?? raw;
+}

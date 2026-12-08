@@ -25,9 +25,9 @@ function Overview() {
       ) : overview.isPending ? (
         <div className="grid gap-3 lg:grid-cols-[2fr_1fr] lg:gap-4" aria-busy="true">
           <Skeleton className="h-80 rounded-2xl" />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:gap-4">
+          <div className="grid gap-3 lg:gap-4">
             <Skeleton className="h-20 rounded-2xl" />
-            <Skeleton className="h-56 rounded-2xl sm:col-span-2 lg:col-span-1" />
+            <Skeleton className="h-56 rounded-2xl " />
           </div>
         </div>
       ) : (

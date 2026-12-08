@@ -10,9 +10,6 @@ import {
   Smartphone,
   Tablet,
   Tv,
-  Wifi,
-  WifiLow,
-  WifiZero,
   type LucideIcon,
 } from "lucide-react";
 import { formatSpeed } from "@/lib/format";
@@ -64,16 +61,36 @@ export function TypeIcon({ type, className }: { type: ClientType; className?: st
   return <Icon className={className} aria-hidden />;
 }
 
-// Bars by strength; green strong, yellow medium, red weak. Wired shows a cable.
+// Three bars, filled up to the level (1 weak, 2 medium, 3 strong); the rest stay
+// as faint outlines so every level reads as a signal icon. Wired shows a cable.
 export function SignalIcon({ client }: { client: ClientView }) {
   if (client.band === "wired") {
     return <Cable className="size-5 text-ink-muted" aria-label="Wired" />;
   }
   if (client.signalLevel === null) return <span className="size-5" aria-hidden />;
-  const lvl = client.signalLevel;
-  const Icon = lvl >= 3 ? Wifi : lvl === 2 ? WifiLow : WifiZero;
+  const lvl = Math.min(3, Math.max(0, client.signalLevel));
   const tone = lvl >= 3 ? "text-ok" : lvl === 2 ? "text-warn" : "text-danger";
-  return <Icon className={`size-5 ${tone}`} aria-label={`Signal: ${signalWord(lvl)}`} />;
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className={`size-5 shrink-0 ${tone}`}
+      role="img"
+      aria-label={`Signal: ${signalWord(client.signalLevel)}`}
+    >
+      {[0, 1, 2].map((i) => (
+        <rect
+          key={i}
+          x={2 + i * 6}
+          y={12 - i * 4}
+          width="4"
+          height={6 + i * 4}
+          rx="1"
+          fill="currentColor"
+          opacity={i < lvl ? 1 : 0.25}
+        />
+      ))}
+    </svg>
+  );
 }
 
 export function Speeds({ client }: { client: ClientView }) {

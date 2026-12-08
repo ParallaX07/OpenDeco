@@ -4,7 +4,7 @@ import { formatClock } from "@/lib/format";
 // never shifts the layout.
 export function Freshness({ readAt, stale }: { readAt?: number; stale?: boolean }) {
   return (
-    <p className="h-5 px-1 text-[13px] text-ink-muted" aria-live="polite">
+    <p className="mb-2 h-5 px-1 text-[13px] text-ink-muted" aria-live="polite">
       {readAt === undefined
         ? ""
         : stale

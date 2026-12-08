@@ -5,7 +5,7 @@ import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { ClientRow } from "@/features/clients/ClientRow";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatSpeed } from "@/lib/format";
+import { connectionTypeLabel, formatSpeed } from "@/lib/format";
 import { Topology } from "./Topology";
 
 const ONLINE_ROWS = 5;
@@ -22,15 +22,12 @@ const DOT = { ok: "bg-ok", warn: "bg-warn", danger: "bg-danger" } as const;
 
 function WanCard({ wan }: { wan: Overview["wan"] }) {
   const [shown, setShown] = useState(false);
-  const ip = wan.ip ?? "n/a";
   return (
-    <div className="rounded-2xl bg-surface p-4">
-      <div className="text-[13px] text-ink-muted">
-        Internet · {wan.type?.toUpperCase() ?? "n/a"}
-      </div>
-      <div className="flex items-center justify-between gap-2">
+    <section className="rounded-2xl bg-surface p-4" aria-label="Internet connection">
+      <div className="text-[13px] text-ink-muted">Internet · {connectionTypeLabel(wan.type)}</div>
+      <div className="-mb-2 flex min-h-11 items-center justify-between gap-2">
         <span className="font-mono text-[17px] font-semibold tabular-nums" data-testid="wan-ip">
-          {shown || !wan.ip ? ip : "•••.•••.•••.•••"}
+          {!wan.ip ? "n/a" : shown ? wan.ip : "•••.•••.•••.•••"}
         </span>
         {wan.ip ? (
           <button
@@ -38,13 +35,13 @@ function WanCard({ wan }: { wan: Overview["wan"] }) {
             onClick={() => setShown((s) => !s)}
             aria-label={shown ? "Hide WAN IP" : "Show WAN IP"}
             aria-pressed={shown}
-            className="grid size-11 place-items-center rounded-full text-ink-muted outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+            className="-mr-2 grid size-11 place-items-center rounded-full text-ink-muted outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             {shown ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
           </button>
         ) : null}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -91,9 +88,9 @@ export function OverviewView({
         </div>
         <Topology nodes={o.nodes} />
       </section>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:gap-4">
+      <div className="grid gap-3 lg:gap-4">
         <WanCard wan={o.wan} />
-        <section className="overflow-hidden rounded-2xl bg-surface sm:col-span-2 lg:col-span-1">
+        <section className="overflow-hidden rounded-2xl bg-surface">
           <Link
             to="/clients"
             search={{}}

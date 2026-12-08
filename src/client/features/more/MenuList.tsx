@@ -26,7 +26,7 @@ export function MenuRow({ item, link = true }: { item: MenuItem; link?: boolean 
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-tonal text-brand-ink">
         <Icon className="size-5" aria-hidden />
       </span>
-      <span className="min-w-0 flex-1 truncate text-base font-medium">{item.title}</span>
+      <span className="min-w-0 flex-1 text-base leading-tight font-medium">{item.title}</span>
       <Tag item={item} />
       {link && <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />}
     </>

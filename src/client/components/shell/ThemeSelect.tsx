@@ -9,7 +9,14 @@ const options: { value: Theme; label: string; icon: typeof Sun }[] = [
 ];
 
 // Segmented control: surface-2 track, surface active pill.
-export function ThemeSelect({ className }: { className?: string }) {
+// `iconsOnly`: labels stay for screen readers (the narrow sidebar).
+export function ThemeSelect({
+  className,
+  iconsOnly = false,
+}: {
+  className?: string;
+  iconsOnly?: boolean;
+}) {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   return (
@@ -26,12 +33,12 @@ export function ThemeSelect({ className }: { className?: string }) {
           aria-checked={theme === value}
           onClick={() => setTheme(value)}
           className={cn(
-            "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
             theme === value ? "bg-surface text-ink" : "text-ink-muted",
           )}
         >
           <Icon className="size-4" aria-hidden />
-          {label}
+          <span className={iconsOnly ? "sr-only" : undefined}>{label}</span>
         </button>
       ))}
     </div>

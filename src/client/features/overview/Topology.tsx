@@ -20,14 +20,52 @@ function backhaulLabel(n: NodeView): string {
   return b.band ? `${b.band} GHz` : "Wi-Fi";
 }
 
-function Link({ node }: { node: NodeView }) {
-  const label = backhaulLabel(node);
-  const Icon = node.backhaul?.type === "wired" ? Cable : Wifi;
+// A node column: unit with the count badge inside its bounds, name (up to two
+// lines), and the Main tag or a same-height spacer.
+function NodeCard({ node }: { node: NodeView }) {
   return (
-    <div className="flex min-w-8 flex-1 flex-col items-center gap-1">
+    <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+      <div className="relative">
+        <Unit online={node.online} />
+        <span
+          className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold text-brand-fg tabular-nums"
+          aria-label={`${node.clientCount} clients`}
+        >
+          {node.clientCount}
+        </span>
+      </div>
+      <span className="line-clamp-2 w-full text-[11px] leading-tight font-medium break-words sm:text-[13px]">
+        {node.name}
+      </span>
+      {node.role === "main" ? (
+        <span className="rounded-full bg-tag-main px-2 py-0.5 text-[11px] font-medium text-tag-main-fg">
+          Main
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function Internet() {
+  return (
+    <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+      <span className="grid size-12 place-items-center rounded-full bg-surface-2 text-brand-ink sm:size-16">
+        <Globe className="size-6 sm:size-8" aria-hidden />
+      </span>
+      <span className="text-[12px] font-medium sm:text-[13px]">Internet</span>
+    </div>
+  );
+}
+
+// A link segment: the line is centred on the units (their middle), the
+// backhaul label sits centred under it.
+function LinkLine({ label, icon }: { label?: string; icon?: "wired" | "wireless" }) {
+  const Icon = icon === "wired" ? Cable : Wifi;
+  return (
+    <div className="relative flex h-12 min-w-0 items-center sm:h-16">
       <div className="h-px w-full bg-line" />
       {label ? (
-        <span className="flex items-center gap-1 text-[11px] whitespace-nowrap text-ink-muted">
+        <span className="absolute top-[calc(50%+4px)] left-1/2 flex -translate-x-1/2 items-center gap-0.5 text-[10px] whitespace-nowrap text-ink-muted sm:text-[11px]">
           <Icon className="hidden size-3 sm:block" aria-hidden />
           {label}
         </span>
@@ -36,51 +74,44 @@ function Link({ node }: { node: NodeView }) {
   );
 }
 
-function NodeCard({ node }: { node: NodeView }) {
-  return (
-    <div className="flex w-16 shrink-0 flex-col sm:w-24 items-center gap-1 text-center">
-      <div className="relative">
-        <Unit online={node.online} />
-        <span
-          className="absolute -top-1 -right-2 grid min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-fg tabular-nums"
-          aria-label={`${node.clientCount} clients`}
-        >
-          {node.clientCount}
-        </span>
-      </div>
-      <span className="w-full truncate text-[13px] font-medium">{node.name}</span>
-      {node.role === "main" ? (
-        <span className="rounded-full bg-tag-main px-2 py-0.5 text-[11px] font-medium text-tag-main-fg">
-          Main
-        </span>
-      ) : (
-        <span className="h-[18px]" aria-hidden />
-      )}
-    </div>
-  );
-}
+const COLS =
+  "grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_4.5rem] sm:grid-cols-[6rem_minmax(0,1fr)_6rem_minmax(0,1fr)_6rem]";
 
-// Internet -> main node -> satellites (stacked when there are several).
+// Internet -> main -> satellite in one row of equal link segments. Several
+// satellites wrap onto a row below the main node.
 export function Topology({ nodes }: { nodes: readonly NodeView[] }) {
   const main = nodes.find((n) => n.role === "main");
   const sats = nodes.filter((n) => n.role !== "main");
+  const one = sats.length === 1 ? sats[0]! : undefined;
   return (
-    <div className="flex items-center justify-between gap-1 py-2" data-testid="topology">
-      <div className="flex w-16 shrink-0 flex-col sm:w-24 items-center gap-1 text-center">
-        <span className="grid size-12 place-items-center rounded-full bg-surface-2 sm:size-16 text-brand-ink">
-          <Globe className="size-6 sm:size-8" aria-hidden />
-        </span>
-        <span className="text-[13px] font-medium">Internet</span>
-        <span className="h-[18px]" aria-hidden />
+    <div className="flex flex-col gap-4 py-2" data-testid="topology">
+      <div className={`grid items-start ${COLS}`}>
+        <Internet />
+        <LinkLine />
+        {main ? <NodeCard node={main} /> : <div />}
+        {one ? (
+          <>
+            <LinkLine
+              label={backhaulLabel(one)}
+              icon={one.backhaul?.type === "wired" ? "wired" : "wireless"}
+            />
+            <NodeCard node={one} />
+          </>
+        ) : null}
       </div>
-      <div className="h-px min-w-4 flex-1 bg-line" />
-      {main ? <NodeCard node={main} /> : null}
-      {sats.length ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
+      {sats.length > 1 ? (
+        <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-3">
           {sats.map((s) => (
-            <div key={s.id} className="flex min-w-0 items-center gap-1">
-              <Link node={s} />
+            <div key={s.id} className="flex w-24 flex-col items-center gap-1">
               <NodeCard node={s} />
+              <span className="flex items-center gap-0.5 text-[11px] text-ink-muted">
+                {s.backhaul?.type === "wired" ? (
+                  <Cable className="size-3" aria-hidden />
+                ) : (
+                  <Wifi className="size-3" aria-hidden />
+                )}
+                {backhaulLabel(s)}
+              </span>
             </div>
           ))}
         </div>

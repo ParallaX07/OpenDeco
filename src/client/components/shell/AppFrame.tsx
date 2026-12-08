@@ -21,7 +21,7 @@ export function AppFrame() {
             <div className="min-w-0 flex-1">
               <SessionBanner />
             </div>
-            <WriteStatus className="hidden w-56 shrink-0 rounded-xl bg-surface md:flex xl:w-72" />
+            <WriteStatus className="hidden w-56 shrink-0 rounded-xl bg-surface data-idle:bg-transparent md:flex xl:w-72" />
             <ModeChip className="hidden sm:inline-flex" />
           </div>
         </header>
@@ -33,7 +33,6 @@ export function AppFrame() {
       <div className="fixed inset-x-0 bottom-0 z-30 md:hidden">
         <div className="flex justify-between gap-2 bg-app">
           <WriteStatus className="min-w-0 flex-1" />
-          <ModeChip className="my-1 mr-3 sm:hidden" />
         </div>
         <BottomTabs />
       </div>

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
+import { ModeChip } from "@/components/shell/ModeChip";
 import { ThemeSelect } from "@/components/shell/ThemeSelect";
 import { TabTitle } from "@/components/PageHeader";
 import { MoreMenu } from "@/features/more/MenuList";
@@ -11,7 +12,10 @@ function More() {
   const logout = useLogout();
   return (
     <div className="max-w-160">
-      <TabTitle>More</TabTitle>
+      <div className="flex items-center justify-between gap-3">
+        <TabTitle>More</TabTitle>
+        <ModeChip className="sm:hidden" />
+      </div>
       <MoreMenu />
       <section aria-label="Appearance" className="mt-4 flex flex-col gap-3 md:hidden">
         <ThemeSelect />

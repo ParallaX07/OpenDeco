@@ -51,7 +51,9 @@ export type WriteStatusViewProps = {
 
 export function WriteStatusView({ job, secondsLeft, onDismiss, className }: WriteStatusViewProps) {
   const frame = cn("flex items-center gap-2 px-3 text-sm", STATUS_AREA_HEIGHT, className);
-  if (!job) return <div data-testid="write-status" className={frame} aria-live="polite" />;
+  // Idle keeps its size but draws nothing, so the header shows no empty box.
+  if (!job)
+    return <div data-testid="write-status" data-idle="" className={frame} aria-live="polite" />;
   const { Icon, cls, spin } = LOOK[job.state];
   const text = jobText(job, secondsLeft);
   const sticky = job.state === "failed" || job.state === "restored";

@@ -14,11 +14,10 @@ function Entry({ item, depth }: { item: MenuItem; depth: number }) {
           statusLabel(item.status) ? `${item.title} (${statusLabel(item.status)})` : item.title
         }
         className={cn(
-          "flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring",
+          "flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-brand-tonal data-[status=active]:text-brand-ink",
           muted ? "text-ink-muted" : "text-ink",
         )}
         style={{ paddingLeft: `${0.5 + depth * 1}rem` }}
-        activeProps={{ className: "bg-brand-tonal text-brand-ink" }}
       >
         {depth === 0 && <Icon className="size-4 shrink-0" aria-hidden />}
         <span className="min-w-0 flex-1 truncate">{item.title}</span>

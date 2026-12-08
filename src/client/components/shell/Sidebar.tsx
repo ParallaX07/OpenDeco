@@ -48,15 +48,14 @@ export function Sidebar() {
           <Link
             key={to}
             to={to}
-            activeOptions={{ exact: to === "/" }}
+            activeOptions={{ exact: to === "/", includeSearch: false }}
             onClick={collapse}
             title={label}
             // The expanded sidebar lists More as a heading with its tree below.
             className={cn(
-              "flex min-h-11 items-center gap-3 rounded-full px-3 text-base font-medium text-ink outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring",
+              "flex min-h-11 items-center gap-3 rounded-full px-3 text-base font-medium text-ink outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-brand-tonal data-[status=active]:text-brand-ink",
               to === "/more" && "group-data-[expanded=true]/side:mt-2 lg:mt-2",
             )}
-            activeProps={{ className: "bg-brand-tonal text-brand-ink" }}
           >
             <Icon className="size-5 shrink-0" aria-hidden />
             <span className={cn(SHOW, "truncate")}>{label}</span>
@@ -71,7 +70,7 @@ export function Sidebar() {
       </nav>
 
       <div className="flex shrink-0 flex-col gap-2 border-t border-line p-3">
-        <ThemeSelect className="hidden group-data-[expanded=true]/side:flex lg:flex" />
+        <ThemeSelect iconsOnly className="hidden group-data-[expanded=true]/side:flex lg:flex" />
         <button
           type="button"
           onClick={() => logout.mutate()}
