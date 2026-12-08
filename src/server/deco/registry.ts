@@ -140,23 +140,30 @@ export const REGISTRY: readonly RegistryEntry[] = [
   read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
 
   // --- Writes (docs/capabilities.md, priority features) ---
-  // Only AUTO_LED_SET is m4-verified (LED canary 2026-12-08: written, read back and restored on our M4). Below m4-verified a write needs `allowUnverified` (live scripts only).
-  // X60 write-back (deco-local WRITES.md). Stays upstream-verified until the live
-  // write-back on our M4. IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
+  // m4-verified: AUTO_LED_SET (LED canary) and IPV6_SET (2026-12-08, jobs 5-13:
+  // off/on write-backs, on->off, off->on in the app's two-request order, assigned
+  // type slaac->dhcpv6->slaac, each read back; docs/capabilities.md). Below
+  // m4-verified a write needs `allowUnverified` (live scripts only).
+  // IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
   // status) and the firewall list are diagnostic snapshots only, never compared.
   // No MODIFY 0x4233: no source has a body for it.
-  write("IPV6_SET", 0x4007, {
-    area: "ipv6",
-    disruptive: true,
-    reads: [
-      "IPV6_GET",
-      "INTERNET_GET",
-      "IPV6_FIREWALL_LIST_GET",
-      "IPV4_GET",
-      "IPV6_CLIENT_LIST_GET",
-    ],
-    confirm: "ipv6",
-  }),
+  write(
+    "IPV6_SET",
+    0x4007,
+    {
+      area: "ipv6",
+      disruptive: true,
+      reads: [
+        "IPV6_GET",
+        "INTERNET_GET",
+        "IPV6_FIREWALL_LIST_GET",
+        "IPV4_GET",
+        "IPV6_CLIENT_LIST_GET",
+      ],
+      confirm: "ipv6",
+    },
+    "m4-verified",
+  ),
   // IPv6 firewall (docs/protocol/ipv6.md). Own area, not enabled yet; usable only
   // while IPv6 is on. Opens inbound ports, so each call needs the typed word.
   write("IPV6_FIREWALL_LIST_ADD", 0x4231, {

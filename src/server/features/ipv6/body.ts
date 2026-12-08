@@ -158,9 +158,10 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
     get_addr_type: d.getAddrType,
     enable_prefix_delegation: d.prefixDelegation,
   };
+  // ceiling: manual DNS adds `wan.ip_info`, a key no verified IPV6_SET has sent
+  // (M4 jobs 5-13 all ran with auto DNS). Refused until a live run verifies it.
   if (!d.autoDns) {
-    if (d.dns1 === "") return no("manual DNS needs a primary DNS");
-    wan.ip_info = { dns1: d.dns1, ...(d.dns2 !== "" && { dns2: d.dns2 }) };
+    return no("manual IPv6 DNS is not supported yet: its body has never run on the M4");
   }
   if (d.connectionType === "pppoev6") wan.enable_share_ipv4 = true;
   const full = body({ enable_ipv6: true, wan, lan: { assigned_type: d.assignedType } });

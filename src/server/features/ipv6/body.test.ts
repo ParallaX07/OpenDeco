@@ -80,7 +80,7 @@ describe("buildSetBody", () => {
     if (r.ok) expect(r.bodies).toHaveLength(1);
   });
 
-  it("manual DNS sends dns1 and dns2 only; no read-only keys, no credentials", () => {
+  it("refuses manual DNS: ip_info has never been sent on the M4", () => {
     const r = buildSetBody(
       settings({
         connectionType: "dynamic_ipv6",
@@ -90,20 +90,7 @@ describe("buildSetBody", () => {
         dns2: "",
       }),
     );
-    if (!r.ok) throw new Error(r.why);
-    const text = JSON.stringify(r.bodies);
-    expect(r.bodies.at(-1)).toMatchObject({
-      params: {
-        wan: {
-          dial_type: "dynamic_ipv6",
-          enable_auto_dns: false,
-          ip_info: { dns1: "2001:db8::53" },
-        },
-      },
-    });
-    for (const bad of ["enable_share_ipv4", "user_info", "wan_version", '"ip"', 'prefix"']) {
-      expect(text).not.toContain(bad);
-    }
+    expect(r).toMatchObject({ ok: false, why: expect.stringMatching(/manual IPv6 DNS/) });
   });
 
   it.each([

@@ -26,7 +26,8 @@ type PickerKey = "connectionType" | "getAddrType" | "assignedType" | "dns";
 
 const DNS_OPTIONS: Option<"auto" | "manual">[] = [
   { value: "auto", label: "Auto" },
-  { value: "manual", label: "Manual" },
+  // Manual DNS has never run on the M4; the server refuses it too.
+  { value: "manual", label: "Manual", hint: "Not supported yet", disabled: true },
 ];
 
 export function SettingsForm(p: {
