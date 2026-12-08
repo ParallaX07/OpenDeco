@@ -10,7 +10,7 @@ import {
   internetResultSchema,
   ipv4ResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
-import { decodeText } from "../decode.ts";
+import { nodeName } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 
 const level = (v: string | undefined): number | null => {
@@ -56,7 +56,7 @@ export async function loadOverview(reads: Reads): Promise<OverviewView> {
       const speed = nodeSpeed.get(id);
       return {
         id,
-        name: decodeText(d.nickname) || id,
+        name: nodeName(d.nickname) || id,
         role: main ? "main" : "satellite",
         model: d.device_model ?? null,
         firmware: d.software_ver ?? null,

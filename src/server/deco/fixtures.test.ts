@@ -122,6 +122,8 @@ describe("fixtures: nothing personal", () => {
           value !== "" &&
           !/^<id-\d+>$/.test(value)
         ) {
+          // M4 node nicknames are plain preset room keys, not typed text
+          if (/nickname/i.test(key) && /^[a-z]+(?:_[a-z]+)*$/.test(value)) continue;
           // usernames travel plain, typed text as base64
           const decoded = /user|email/i.test(key)
             ? value
@@ -168,6 +170,11 @@ describe("the redactor", () => {
   };
   const out = new Redactor().redact(raw) as typeof raw;
   const json = JSON.stringify(out);
+
+  it("keeps a node's preset room key, which is not typed text", () => {
+    const node = new Redactor().redact({ nickname: "master_bedroom" }) as { nickname: string };
+    expect(node.nickname).toBe("master_bedroom");
+  });
 
   it("leaves no raw identifier behind", () => {
     for (const leak of [

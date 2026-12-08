@@ -83,10 +83,10 @@ describe("GET /api/overview", () => {
       connectType: "pppoe",
     });
     expect(v.wan).toEqual({ ip: "203.0.113.4", type: "pppoe" });
-    // base64 nicknames decoded, main node first
+    // M4 room-key nicknames shown as words, main node first
     expect(v.nodes.map((n) => [n.name, n.role])).toEqual([
-      ["Deco-Node-1", "main"],
-      ["Deco-Node-2", "satellite"],
+      ["Bedroom", "main"],
+      ["Master Bedroom", "satellite"],
     ]);
     expect(v.nodes[0]).toMatchObject({
       backhaul: null,
@@ -128,14 +128,14 @@ describe("GET /api/clients", () => {
       type: "phone",
       online: true,
       ip: "192.168.68.100",
-      nodeName: "Deco-Node-2",
+      nodeName: "Master Bedroom",
       band: "5",
       signalLevel: 3,
       signalDbm: -39,
       isMe: false,
     });
     const iot = v.clients.find((c) => c.mac === "MAC-00000013")!;
-    expect(iot).toMatchObject({ type: "iot", downKBps: 6, upKBps: 8, nodeName: "Deco-Node-1" });
+    expect(iot).toMatchObject({ type: "iot", downKBps: 6, upKBps: 8, nodeName: "Bedroom" });
     const off = v.clients.find((c) => c.mac === "MAC-00000010")!;
     expect(off).toMatchObject({
       online: false,

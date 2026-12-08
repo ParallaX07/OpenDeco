@@ -12,7 +12,7 @@ import {
   clientListResultSchema,
   clientListSpeedResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
-import { decodeText } from "../decode.ts";
+import { decodeText, nodeName } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 
 const TYPE_MAP: Record<string, ClientType> = {
@@ -54,7 +54,7 @@ export async function loadClients(reads: Reads) {
   const clientList = clientListResultSchema.parse(list.value).client_list;
   const nodeNames = new Map<string, string>();
   for (const d of deviceListResultSchema.parse(devices.value).device_list) {
-    if (d.device_id) nodeNames.set(d.device_id, decodeText(d.nickname) || d.device_id);
+    if (d.device_id) nodeNames.set(d.device_id, nodeName(d.nickname) || d.device_id);
   }
   const speedByMac = new Map<string, { down: number; up: number }>();
   if (speeds) {
