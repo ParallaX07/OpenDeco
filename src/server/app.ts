@@ -5,7 +5,7 @@ import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
-import { createReads, type ReadsPort } from "./features/reads.ts";
+import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
 import { mountReadRoutes } from "./features/routes.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
@@ -26,6 +26,9 @@ export type AppOptions = {
   // routes. Narrow views: routes never reach the router any other way.
   session?: SessionControl;
   gate?: GateControl;
+  // The shared read cache (createWiring). Without it the app makes its own,
+  // which only suits a single long-lived app (tests).
+  reads?: Reads;
   // Clock, for tests of session expiry and lockouts.
   now?: () => number;
 };
@@ -56,7 +59,8 @@ export function createApp(env: Env, options: AppOptions = {}) {
   if (db && options.port && options.session) {
     mountReadRoutes(
       app,
-      createReads({ port: options.port as ReadsPort, session: options.session, now }),
+      options.reads ??
+        createReads({ port: options.port as ReadsPort, session: options.session, now }),
     );
   }
   if (db) {

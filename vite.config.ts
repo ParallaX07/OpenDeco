@@ -11,7 +11,13 @@ function honoDevServer(): Plugin {
   // Opened once and kept across requests, like index.ts does.
   let db: unknown;
   let wiring:
-    | Promise<{ port: unknown; session: unknown; gate: unknown; close(): Promise<void> }>
+    | Promise<{
+        port: unknown;
+        session: unknown;
+        gate: unknown;
+        reads: unknown;
+        close(): Promise<void>;
+      }>
     | undefined;
   return {
     name: "deco-panel:hono-dev-server",
@@ -35,8 +41,11 @@ function honoDevServer(): Plugin {
           // Port, session and gate built as index.ts builds them, kept across requests.
           const { createWiring } = await ssr.runner.import("/src/server/wiring.ts");
           wiring ??= createWiring(env, db) as NonNullable<typeof wiring>;
-          const { port, session, gate } = await wiring;
-          await getRequestListener(createApp(env, { db, port, session, gate }).fetch)(req, res);
+          const { port, session, gate, reads } = await wiring;
+          await getRequestListener(createApp(env, { db, port, session, gate, reads }).fetch)(
+            req,
+            res,
+          );
         } catch (err) {
           server.ssrFixStacktrace(err as Error);
           next(err);

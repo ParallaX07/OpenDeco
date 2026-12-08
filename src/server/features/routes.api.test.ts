@@ -6,6 +6,7 @@ import {
 } from "../../shared/schemas/clients.ts";
 import { overviewViewSchema } from "../../shared/schemas/overview.ts";
 import { createApp } from "../app.ts";
+import { createReads } from "./reads.ts";
 import type { SessionControl } from "../controlRoutes.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { loadFixtures } from "../deco/fake/fixtures.ts";
@@ -176,6 +177,22 @@ describe("read coalescing", () => {
     advance(limits.slowPollMs);
     await api("/api/overview");
     expect(counts.get("IPV4_GET")).toBe(2);
+  });
+  it("app instances built per request (the dev server) share one read cache", async () => {
+    const env = await panelEnv();
+    const c = countingPort();
+    const session = stubSession();
+    const reads = createReads({ port: c.port, session, now: Date.now });
+    // A fresh app per request, as vite.config.ts builds them.
+    const fresh = () =>
+      createApp(env, { db: t.db, port: c.port, session, gate: stubGate(t.db), reads });
+    const cookie = await login(fresh());
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        authed(fresh(), cookie)(i % 2 ? "/api/clients" : "/api/overview"),
+      ),
+    );
+    for (const [name, n] of c.counts) expect(n, name).toBe(1);
   });
 });
 
