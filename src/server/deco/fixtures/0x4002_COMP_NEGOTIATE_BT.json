@@ -1,0 +1,48 @@
+{
+  "extra_info": {
+    "hardware_ver": "2.0",
+    "region": {
+      "device": "US"
+    },
+    "device_model": "M4R",
+    "device_type": "HOMEWIFISYSTEM"
+  },
+  "component_list": [
+    {
+      "id": "quick_setup",
+      "ver_code": 3
+    },
+    {
+      "id": "vlan",
+      "ver_code": 3
+    },
+    {
+      "id": "pptp",
+      "ver_code": 1
+    },
+    {
+      "id": "mac_clone",
+      "ver_code": 1
+    },
+    {
+      "id": "qs_support_re_model",
+      "ver_code": 1
+    },
+    {
+      "id": "l2tp",
+      "ver_code": 1
+    },
+    {
+      "id": "dslite",
+      "ver_code": 3
+    },
+    {
+      "id": "pppoe_service",
+      "ver_code": 1
+    },
+    {
+      "id": "v6_plus",
+      "ver_code": 2
+    }
+  ]
+}

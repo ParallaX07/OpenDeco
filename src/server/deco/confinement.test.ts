@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 // Structural safety: the only road to the router is port -> session -> transport -> frame.
 // These scans fail when a new file reaches around that chain.
@@ -30,8 +30,9 @@ describe("router access is confined", () => {
     ]);
   });
 
-  it("only transport.ts uses the frame encoders (tmpTestPeer.ts is test support)", () => {
+  it("only transport.ts uses the frame encoders (the fake Deco and tmpTestPeer.ts are the peer side)", () => {
     expect(where(/\b(encodeBiz|encodeTmpData|encodeHeartbeat)\b/)).toEqual([
+      "server/deco/fake/index.ts",
       "server/deco/frame.ts",
       "server/deco/tmpTestPeer.ts",
       "server/deco/transport.ts",
@@ -49,10 +50,57 @@ describe("router access is confined", () => {
     expect(callers).toEqual([]);
   });
 
-  it("only tdp.ts and transport.ts open sockets or SSH", () => {
+  it("only tdp.ts, transport.ts and the fake Deco use sockets or SSH", () => {
     expect(where(/from\s+["'](ssh2|node:dgram|node:net)["']/)).toEqual([
+      "server/deco/fake/index.ts",
       "server/deco/tdp.ts",
       "server/deco/transport.ts",
     ]);
+  });
+
+  it("the fake Deco is only started by createRouter, and only ever listens on loopback", () => {
+    expect(where(/fake\/index\.ts["']/)).toEqual(["server/deco/router.ts"]);
+    const fake = all.find((f) => f.path === "server/deco/fake/index.ts")!.text;
+    expect(fake).toContain('export const FAKE_HOST = "127.0.0.1"');
+    expect(fake).not.toMatch(/0\.0\.0\.0|\blisten\(\s*\d{2,}/);
+    // every bind/listen names FAKE_HOST
+    const binds = fake.match(/\.(?:listen|bind)\([^)]*\)/g) ?? [];
+    expect(binds.length).toBe(2);
+    for (const call of binds) expect(call).toContain("FAKE_HOST");
+  });
+});
+
+describe("test-only helpers stay out of production code", () => {
+  it("only *.test.ts files import testing/limits (overrideLimits mutates the shared limits)", () => {
+    const importers: string[] = [];
+    const scan = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== "node_modules") scan(full);
+        } else if (
+          /\.tsx?$/.test(e.name) &&
+          /testing\/limits(\.ts)?["']/.test(readFileSync(full, "utf8"))
+        ) {
+          importers.push(relative(SRC, full));
+        }
+      }
+    };
+    scan(SRC);
+    expect(importers.length).toBeGreaterThan(0);
+    for (const path of importers) expect(path, path).toMatch(/\.test\.tsx?$/);
+  });
+
+  it("limits is frozen unless running under Vitest", async () => {
+    const saved = process.env.VITEST;
+    delete process.env.VITEST;
+    try {
+      vi.resetModules();
+      const { limits } = await import("../limits.ts");
+      expect(Object.isFrozen(limits)).toBe(true);
+    } finally {
+      process.env.VITEST = saved;
+      vi.resetModules();
+    }
   });
 });

@@ -536,6 +536,9 @@ function openChannel(opts: ConnectOptions): Promise<Opened> {
     });
     client.on("ready", () => {
       ready = true;
+      // Small request/reply frames: without this, Nagle plus the peer's delayed
+      // ACK add ~40 ms to every hop.
+      client.setNoDelay(true);
       client.forwardOut(TMP_HOST, TMP_ORIGIN_PORT, TMP_HOST, TMP_PORT, (err, channel) => {
         if (err)
           return fail(new SshConnectError(`could not open the TMP channel: ${err.message}`, false));

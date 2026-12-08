@@ -1,0 +1,84 @@
+{
+  "band5_1": {
+    "host": {
+      "password": "<masked>",
+      "encryption_mode": "wpa2",
+      "ssid": "RGVjby1NYWlu",
+      "enable": true,
+      "enable_hide_ssid": false
+    },
+    "radio": {
+      "hwmode": "11ac",
+      "enable": true,
+      "htmode": "HT80",
+      "channel": "0"
+    },
+    "backhaul": {
+      "channel": 153
+    },
+    "iot": {
+      "password": "<masked>",
+      "encryption_mode": "wpa2",
+      "ssid": "RGVjby1Jb1Q=",
+      "enable": false,
+      "need_set_vlan": false,
+      "enable_wpa3": false
+    },
+    "guest": {
+      "host_isolation": true,
+      "encryption_mode": "none",
+      "ssid": "RGVjby1HdWVzdA==",
+      "access_duration": "-1",
+      "enable": false,
+      "need_set_vlan": true,
+      "password": "",
+      "vlan_id": 591,
+      "bandwidth_limit": {
+        "downstream_bandwidth": 102400,
+        "upstream_bandwidth": 102400,
+        "enable": false
+      }
+    }
+  },
+  "band2_4": {
+    "host": {
+      "password": "<masked>",
+      "encryption_mode": "wpa2",
+      "ssid": "RGVjby1NYWlu",
+      "enable": false,
+      "enable_hide_ssid": false
+    },
+    "radio": {
+      "hwmode": "11ng",
+      "enable": true,
+      "htmode": "HT40",
+      "channel": "0"
+    },
+    "backhaul": {
+      "channel": 9
+    },
+    "iot": {
+      "password": "<masked>",
+      "encryption_mode": "wpa2",
+      "ssid": "RGVjby1Jb1Q=",
+      "enable": false,
+      "need_set_vlan": false,
+      "enable_wpa3": false
+    },
+    "guest": {
+      "host_isolation": true,
+      "encryption_mode": "none",
+      "ssid": "RGVjby1HdWVzdA==",
+      "access_duration": "-1",
+      "enable": false,
+      "need_set_vlan": true,
+      "password": "",
+      "vlan_id": 591,
+      "bandwidth_limit": {
+        "downstream_bandwidth": 102400,
+        "upstream_bandwidth": 102400,
+        "enable": false
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "vpn_server": "203.0.113.4",
+  "server_config": {
+    "openvpn": {
+      "client_max_count": 10
+    }
+  },
+  "server_list": []
+}

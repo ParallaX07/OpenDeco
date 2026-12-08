@@ -1,0 +1,22 @@
+{
+  "route_system_list": [
+    {
+      "gateway": "203.0.113.3",
+      "mask": "0.0.0.0",
+      "interface": "internet",
+      "ip": "0.0.0.0"
+    },
+    {
+      "gateway": "0.0.0.0",
+      "mask": "255.255.255.255",
+      "interface": "internet",
+      "ip": "203.0.113.3"
+    },
+    {
+      "gateway": "0.0.0.0",
+      "mask": "255.255.255.0",
+      "interface": "lan",
+      "ip": "192.168.68.0"
+    }
+  ]
+}

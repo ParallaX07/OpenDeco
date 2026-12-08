@@ -1,0 +1,8 @@
+{
+  "upstream_bandwidth": 100,
+  "has_set_bandwidth": false,
+  "downstream_bandwidth_max": 1024000,
+  "downstream_bandwidth": 100,
+  "upstream_bandwidth_max": 1024000,
+  "enable": false
+}

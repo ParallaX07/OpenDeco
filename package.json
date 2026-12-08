@@ -7,7 +7,8 @@
     "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean",
     "start": "node dist/server/index.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate"
+    "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",
+    "live:snapshot": "node --experimental-strip-types scripts/live/snapshot.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

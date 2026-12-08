@@ -7,7 +7,7 @@ const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
-export const limits = {
+const values = {
   // --- Polling (polite client; the Deco allows one admin session at a time) ---
   // ceiling: the fast loop never runs faster than 30 s. Revisit only if a live
   // measurement shows the M4 copes with more, and docs/safety.md is amended.
@@ -75,5 +75,9 @@ export const limits = {
   // How often the retention sweep runs (also once at start).
   retentionSweepMs: 6 * 60 * MINUTE,
 } as const;
+
+// Frozen so production code cannot change a limit. Tests shrink waits through
+// src/server/testing/limits.ts, so Vitest gets the plain object.
+export const limits: typeof values = process.env.VITEST ? values : Object.freeze(values);
 
 export type Limits = typeof limits;

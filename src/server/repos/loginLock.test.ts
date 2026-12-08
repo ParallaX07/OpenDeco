@@ -34,5 +34,8 @@ describe("settingsRepo", () => {
     settingsRepo.set(t.db, "theme", { mode: "dark" }, 1);
     settingsRepo.set(t.db, "theme", { mode: "light" }, 2);
     expect(settingsRepo.get(t.db, "theme")).toEqual({ mode: "light" });
+    settingsRepo.remove(t.db, "theme");
+    settingsRepo.remove(t.db, "theme"); // removing a missing key is fine
+    expect(settingsRepo.get(t.db, "theme")).toBeUndefined();
   });
 });

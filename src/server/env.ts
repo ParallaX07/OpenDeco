@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv as parseDotEnv } from "node:util";
 import { z } from "zod";
 
 // Empty strings in .env (e.g. `DECO_EMAIL=`) mean "not set".
@@ -6,6 +7,12 @@ const optionalString = z
   .string()
   .optional()
   .transform((v) => (v === undefined || v.trim() === "" ? undefined : v.trim()));
+
+// The Deco password is sent exactly as typed: no trim. Empty means unset.
+const passwordString = z
+  .string()
+  .optional()
+  .transform((v) => (v === undefined || v === "" ? undefined : v));
 
 // No write area exists yet, so only "off" (the default) is accepted. Parsed to
 // the list of enabled areas, which is empty while writes are off.
@@ -32,7 +39,7 @@ export const envSchema = z.object({
   // Secrets: optional until the features that need them land. Never log them
   // (log.ts redacts them) and never return them from the API.
   DECO_EMAIL: optionalString,
-  DECO_PASSWORD: optionalString,
+  DECO_PASSWORD: passwordString,
   PANEL_PASSWORD_HASH: optionalString,
   SESSION_SECRET: optionalString,
 });
@@ -54,6 +61,14 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
 }
 
 // Load ./.env into process.env without overriding real environment variables.
+// DECO_MODE=live in the file is refused: live runs set it on the command line
+// only, so a stray .env can never point `vp dev` or the server at the router.
 export function loadDotEnv(path = ".env"): void {
-  if (existsSync(path)) process.loadEnvFile(path);
+  if (!existsSync(path)) return;
+  if (parseDotEnv(readFileSync(path, "utf8")).DECO_MODE?.trim().toLowerCase() === "live") {
+    throw new Error(
+      "DECO_MODE=live must not be set in .env: put it on the command line of a live script only",
+    );
+  }
+  process.loadEnvFile(path);
 }

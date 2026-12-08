@@ -10,10 +10,13 @@ import { defineConfig, isRunnableDevEnvironment, type Plugin } from "vite-plus";
 function honoDevServer(): Plugin {
   // Opened once and kept across requests, like index.ts does.
   let db: unknown;
+  let router: Promise<{ port: unknown; close(): Promise<void> }> | undefined;
   return {
     name: "deco-panel:hono-dev-server",
     apply: "serve",
     configureServer(server) {
+      // Stop the fake Deco, or release the live session, with the dev server.
+      server.httpServer?.on("close", () => void router?.then((r) => r.close()));
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith("/api")) return next();
         const ssr = server.environments.ssr;
@@ -27,7 +30,11 @@ function honoDevServer(): Plugin {
           const env = parseEnv();
           registerSecrets(env);
           db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
-          await getRequestListener(createApp(env, { db }).fetch)(req, res);
+          // The fake Deco (default) or the live adapter, kept across requests.
+          const { createRouter } = await ssr.runner.import("/src/server/deco/router.ts");
+          router ??= createRouter(env, db) as NonNullable<typeof router>;
+          const { port } = await router;
+          await getRequestListener(createApp(env, { db, port }).fetch)(req, res);
         } catch (err) {
           server.ssrFixStacktrace(err as Error);
           next(err);

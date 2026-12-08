@@ -1,0 +1,28 @@
+{
+  "client_list_speed": [
+    {
+      "mac": "MAC-00000031",
+      "in_hnat": false,
+      "down_speed": 0,
+      "up_speed": 0
+    },
+    {
+      "mac": "MAC-00000025",
+      "in_hnat": false,
+      "down_speed": 33,
+      "up_speed": 3
+    },
+    {
+      "mac": "MAC-00000012",
+      "in_hnat": false,
+      "down_speed": 0,
+      "up_speed": 0
+    },
+    {
+      "mac": "MAC-00000013",
+      "in_hnat": false,
+      "down_speed": 6,
+      "up_speed": 8
+    }
+  ]
+}

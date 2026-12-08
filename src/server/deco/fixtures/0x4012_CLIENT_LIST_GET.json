@@ -1,0 +1,420 @@
+{
+  "priority_count_max": 16,
+  "client_list": [
+    {
+      "mac": "MAC-00000010",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTI=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000011",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTM=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000012",
+      "space_id": "1",
+      "link_priority": {
+        "band_auto": true,
+        "device_auto": true
+      },
+      "wire_type": "wireless",
+      "access_host": "1",
+      "enable_isolation": false,
+      "linked_device_info": {
+        "device_id": "DEC0DE0000000000000000000000000000000004",
+        "connection_type": ["band5"],
+        "signal_level": {
+          "band5": 3,
+          "band2_4": 0
+        },
+        "signal_strength": {
+          "band5": -39,
+          "band2_4": 0
+        }
+      },
+      "ip": "192.168.68.100",
+      "client_mesh": true,
+      "online": true,
+      "name": "RGV2aWNlLTQ=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000013",
+      "space_id": "1",
+      "link_priority": {
+        "band_auto": true,
+        "device_auto": true
+      },
+      "wire_type": "wireless",
+      "access_host": "1",
+      "enable_isolation": false,
+      "linked_device_info": {
+        "device_id": "DEC0DE0000000000000000000000000000000001",
+        "connection_type": ["band5"],
+        "signal_level": {
+          "band5": 2,
+          "band2_4": 0
+        },
+        "signal_strength": {
+          "band5": -67,
+          "band2_4": 0
+        }
+      },
+      "ip": "192.168.68.105",
+      "client_mesh": true,
+      "online": true,
+      "name": "RGV2aWNlLTU=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "iot_device",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000014",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTY=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000015",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTc=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000016",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTg=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "pc",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000017",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTk=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000018",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "history_wire_type": "wired",
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTEw",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "iot_device",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000019",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTg=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "pc",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000020",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTEx",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000021",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "history_wire_type": "wired",
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTEy",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "entertainment",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000022",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTEz",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000023",
+      "link_priority": {
+        "band": ["band5"],
+        "device_auto": true,
+        "band_auto": false
+      },
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTY=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000024",
+      "link_priority": {
+        "band_auto": true,
+        "device_auto": true
+      },
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "history_wire_type": "wireless",
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTE0",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "pc",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000025",
+      "space_id": "1",
+      "link_priority": {
+        "band_auto": true,
+        "device_auto": true
+      },
+      "wire_type": "wireless",
+      "access_host": "1",
+      "enable_isolation": false,
+      "linked_device_info": {
+        "device_id": "DEC0DE0000000000000000000000000000000004",
+        "connection_type": ["band5"],
+        "signal_level": {
+          "band5": 1,
+          "band2_4": 0
+        },
+        "signal_strength": {
+          "band5": -87,
+          "band2_4": 0
+        }
+      },
+      "ip": "192.168.68.103",
+      "client_mesh": true,
+      "online": true,
+      "name": "RGV2aWNlLTk=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000026",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTE1",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000027",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTE2",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000028",
+      "link_priority": {
+        "band": ["band5"],
+        "device_auto": true,
+        "band_auto": false
+      },
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTY=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000029",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTE3",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000030",
+      "wire_type": "unknown",
+      "access_host": "1",
+      "enable_isolation": false,
+      "ip": "",
+      "space_id": "1",
+      "online": false,
+      "name": "RGV2aWNlLTE4",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    },
+    {
+      "mac": "MAC-00000031",
+      "space_id": "1",
+      "link_priority": {
+        "band_auto": true,
+        "device_auto": true
+      },
+      "wire_type": "wireless",
+      "access_host": "1",
+      "enable_isolation": false,
+      "linked_device_info": {
+        "device_id": "DEC0DE0000000000000000000000000000000001",
+        "connection_type": ["band5"],
+        "signal_level": {
+          "band5": 2,
+          "band2_4": 0
+        },
+        "signal_strength": {
+          "band5": -69,
+          "band2_4": 0
+        }
+      },
+      "ip": "192.168.68.102",
+      "client_mesh": true,
+      "online": true,
+      "name": "RGV2aWNlLTY=",
+      "enable_priority": false,
+      "remain_time": 0,
+      "owner_id": "",
+      "client_type": "phone",
+      "interface": "main"
+    }
+  ]
+}

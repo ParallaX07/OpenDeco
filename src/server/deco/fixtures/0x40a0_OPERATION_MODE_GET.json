@@ -1,0 +1,5 @@
+{
+  "fixed_wan_port": -1,
+  "mode": "Router",
+  "modeList": ["Router", "AP"]
+}

@@ -1,0 +1,12 @@
+{
+  "db_update": {
+    "checked_time": 1591155099,
+    "is_updating": false
+  },
+  "modules_status": {
+    "malicious_sites_blocking": "disable",
+    "infected_device_prevention_blocking": "disable",
+    "intrusion_prevention_system": "disable"
+  },
+  "protected_days": 0
+}

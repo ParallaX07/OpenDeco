@@ -1,0 +1,28 @@
+{
+  "vlan": {
+    "enable": false,
+    "iptv_enable": false,
+    "iptv_port": {
+      "ports": [
+        {
+          "index": 1,
+          "port": -1
+        },
+        {
+          "index": 0,
+          "port": -1
+        },
+        {
+          "index": 2,
+          "port": -1
+        }
+      ],
+      "port_mode": "WAN",
+      "uplink_port": {
+        "device_id": "DEC0DE0000000000000000000000000000000001",
+        "port": 0
+      }
+    },
+    "support_tag_802_1q": false
+  }
+}

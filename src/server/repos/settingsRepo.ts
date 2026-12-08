@@ -16,4 +16,8 @@ export const settingsRepo = {
       .onConflictDoUpdate({ target: appSettings.key, set: values })
       .run();
   },
+
+  remove(db: Db, key: string): void {
+    db.delete(appSettings).where(eq(appSettings.key, key)).run();
+  },
 };

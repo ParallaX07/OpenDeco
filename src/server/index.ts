@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { openDb } from "./db/client.ts";
+import { createRouter } from "./deco/router.ts";
 import { loadDotEnv, parseEnv } from "./env.ts";
 import { limits } from "./limits.ts";
 import { log, registerSecrets } from "./log.ts";
@@ -35,7 +36,15 @@ function sweep(): void {
 sweep();
 setInterval(sweep, limits.retentionSweepMs).unref();
 
-const app = createApp(env, { clientDir: env.CLIENT_DIR, db });
+const router = await createRouter(env, db);
+// Let go of the Deco's one admin session on the way out.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void router.close().finally(() => process.exit(0));
+  });
+}
+
+const app = createApp(env, { clientDir: env.CLIENT_DIR, db, port: router.port });
 
 serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   log.info(

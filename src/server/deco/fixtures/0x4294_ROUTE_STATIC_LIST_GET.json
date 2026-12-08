@@ -1,0 +1,5 @@
+{
+  "route_static_list": [],
+  "max_count": 32,
+  "interface": ["lan"]
+}

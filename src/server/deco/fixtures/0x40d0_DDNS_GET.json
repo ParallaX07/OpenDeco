@@ -1,0 +1,7 @@
+{
+  "ddns_enable": false,
+  "ddns_info": {
+    "connection_status": "success"
+  },
+  "ap_changed": false
+}

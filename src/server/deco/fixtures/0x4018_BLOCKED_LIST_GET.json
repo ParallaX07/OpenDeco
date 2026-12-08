@@ -1,0 +1,15 @@
+{
+  "client_list": [
+    {
+      "mac": "MAC-00000030",
+      "name": "RGV2aWNlLTE4",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000010",
+      "name": "RGV2aWNlLTI=",
+      "client_type": "phone"
+    }
+  ],
+  "max_count": 128
+}

@@ -1,0 +1,7 @@
+{
+  "enable": false,
+  "setting": {
+    "time": 180,
+    "mode": "every_day"
+  }
+}

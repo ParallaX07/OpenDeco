@@ -1,0 +1,16 @@
+{
+  "device_list_speed": [
+    {
+      "device_id": "DEC0DE0000000000000000000000000000000001",
+      "in_hnat": false,
+      "down_speed": 72,
+      "up_speed": 53
+    },
+    {
+      "device_id": "DEC0DE0000000000000000000000000000000004",
+      "in_hnat": false,
+      "up_speed": 37,
+      "down_speed": 15
+    }
+  ]
+}

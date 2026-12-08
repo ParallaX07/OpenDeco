@@ -2,12 +2,15 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
+import type { RouterPort } from "./deco/port.ts";
 import type { Env } from "./env.ts";
 import { log } from "./log.ts";
 
 export type AppOptions = {
   // Opened and migrated by index.ts; routes get it as repos land.
   db?: Db;
+  // The Deco, live or fake by DECO_MODE (createRouter); routes use it as features land.
+  port?: RouterPort;
   // Directory with the built web app. Set in production; the dev server serves
   // the client itself, so the dev plugin leaves it out.
   clientDir?: string;

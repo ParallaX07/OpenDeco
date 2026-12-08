@@ -49,6 +49,12 @@ export type SessionDeps = {
   config: SessionConfig;
   discover?: (host: string) => Promise<TdpInfo | null>;
   connect?: (opts: ConnectOptions) => Promise<DecoLink>;
+  // app_settings key for the pinned host key. The fake Deco's keys change every
+  // start, so fake mode pins under its own key and never touches the real pin.
+  hostKeySetting?: string;
+  // One login for the life of this session: once a link has existed, any later
+  // need to log in throws SingleLoginEndedError instead. For live scripts.
+  singleLogin?: boolean;
 };
 
 export type SessionState =
@@ -107,6 +113,14 @@ export class SessionRefusedError extends Error {
   }
 }
 
+// A single-login session lost its link and refuses to log in again.
+export class SingleLoginEndedError extends SessionUnavailableError {
+  override name = "SingleLoginEndedError";
+  constructor() {
+    super("disconnected", "the Deco link ended and this run does not log in a second time");
+  }
+}
+
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
 export class DecoSession {
@@ -114,6 +128,9 @@ export class DecoSession {
   readonly #config: SessionConfig;
   readonly #discover: (host: string) => Promise<TdpInfo | null>;
   readonly #connect: (opts: ConnectOptions) => Promise<DecoLink>;
+  readonly #hostKeySetting: string;
+  readonly #singleLogin: boolean;
+  #hadLink = false;
 
   #link: DecoLink | undefined;
   #queue: Promise<unknown> = Promise.resolve();
@@ -134,6 +151,8 @@ export class DecoSession {
     this.#config = deps.config;
     this.#discover = deps.discover ?? ((host) => discoverTdp(host));
     this.#connect = deps.connect ?? ((opts) => Transport.connect(opts));
+    this.#hostKeySetting = deps.hostKeySetting ?? HOST_KEY_SETTING;
+    this.#singleLogin = deps.singleLogin ?? false;
   }
 
   status(): SessionStatus {
@@ -146,7 +165,7 @@ export class DecoSession {
     else if (this.#pendingHostKey) state = "host_key_changed";
     else if (this.#pausedUntil > now) [state, retryAt] = ["released_for_app", this.#pausedUntil];
     else if (this.#blockedUntil > now) [state, retryAt] = ["app_holds_session", this.#blockedUntil];
-    else if (this.#link) state = "connected";
+    else if (this.#link && !this.#link.failure) state = "connected";
     else if (this.#lastAttemptAt + limits.lockedPortProbeGapMs > now && !this.#problem) {
       [state, retryAt] = ["reconnect_wait", this.#lastAttemptAt + limits.lockedPortProbeGapMs];
     } else state = this.#problem ?? "disconnected";
@@ -247,7 +266,7 @@ export class DecoSession {
     if (fingerprint !== this.#pendingHostKey) {
       throw new Error("that is not the host key waiting to be accepted");
     }
-    settingsRepo.set(this.#db, HOST_KEY_SETTING, this.#pendingHostKey, Date.now());
+    settingsRepo.set(this.#db, this.#hostKeySetting, this.#pendingHostKey, Date.now());
     this.#pendingHostKey = null;
     log.info("accepted the Deco's new SSH host key");
   }
@@ -272,7 +291,7 @@ export class DecoSession {
   }
 
   #pinned(): string | null {
-    const pinned = settingsRepo.get(this.#db, HOST_KEY_SETTING);
+    const pinned = settingsRepo.get(this.#db, this.#hostKeySetting);
     return typeof pinned === "string" ? pinned : null;
   }
 
@@ -336,6 +355,7 @@ export class DecoSession {
   // One login attempt. The checks before it are the reasons not to try at all.
   async #login(): Promise<DecoLink> {
     const { host, email, password } = this.#config;
+    if (this.#singleLogin && this.#hadLink) throw new SingleLoginEndedError();
     if (!host || !email || !password) {
       throw new SessionUnavailableError(
         "not_configured",
@@ -382,7 +402,9 @@ export class DecoSession {
     // again from its end (a firmware-check failure counts too).
     this.#lastAttemptAt = now;
     try {
-      return await this.#connectOnce(host, email, password);
+      const link = await this.#connectOnce(host, email, password);
+      this.#hadLink = true;
+      return link;
     } finally {
       this.#lastAttemptAt = Date.now();
     }
@@ -416,7 +438,7 @@ export class DecoSession {
     }
     this.#problem = null;
     if (!pinnedHostKey && link.hostKey) {
-      settingsRepo.set(this.#db, HOST_KEY_SETTING, link.hostKey, Date.now());
+      settingsRepo.set(this.#db, this.#hostKeySetting, link.hostKey, Date.now());
       log.info("pinned the Deco's SSH host key on first use");
     }
     this.#link = link;
@@ -424,6 +446,8 @@ export class DecoSession {
       await this.#checkFirmware(link);
     } catch (err) {
       this.#dropLink();
+      // A bye right after the login: the app took the slot. Back off.
+      if (holdsSession(err)) this.#startBackoff();
       throw err;
     }
     return link;

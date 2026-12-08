@@ -1,0 +1,11 @@
+{
+  "enable": false,
+  "kill_enable": false,
+  "client_access": {
+    "client_list": [],
+    "type": "list"
+  },
+  "server_setting": {
+    "id": ""
+  }
+}

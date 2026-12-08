@@ -1,0 +1,13 @@
+{
+  "reservation_list_max_count": 64,
+  "reservation_list": [
+    {
+      "mac": "MAC-00000021",
+      "ip": "192.168.68.20"
+    },
+    {
+      "mac": "MAC-00000018",
+      "ip": "192.168.68.101"
+    }
+  ]
+}

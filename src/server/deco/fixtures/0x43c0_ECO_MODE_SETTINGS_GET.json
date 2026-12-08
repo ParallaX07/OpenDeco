@@ -1,0 +1,15 @@
+{
+  "has_set_eco_mode": false,
+  "duration": {
+    "eco_mode_duration": 0,
+    "led_control_duration": 0,
+    "wifi_schedule_duration": 0
+  },
+  "power_mode": {
+    "schedule_mode": "all_day",
+    "type": "low_power",
+    "time_end": 420,
+    "time_begin": 1320
+  },
+  "enable": false
+}

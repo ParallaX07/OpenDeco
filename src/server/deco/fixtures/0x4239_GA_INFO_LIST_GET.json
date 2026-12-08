@@ -1,0 +1,18 @@
+{
+  "ga_info_list": [
+    {
+      "name": "RGV2aWNlLTE5",
+      "data": {
+        "re_list": [
+          {
+            "a": 1,
+            "n": 1
+          }
+        ],
+        "mode": "Router",
+        "network": 1,
+        "all": 2
+      }
+    }
+  ]
+}

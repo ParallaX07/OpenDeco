@@ -1,0 +1,19 @@
+{
+  "wps_list": [
+    {
+      "client_accessed": false,
+      "remaing_time": 0,
+      "last_error_code": 0,
+      "wps_state": "idle",
+      "device_id": "DEC0DE0000000000000000000000000000000004"
+    },
+    {
+      "client_accessed": false,
+      "remaing_time": 0,
+      "last_error_code": 0,
+      "wps_state": "idle",
+      "device_id": "DEC0DE0000000000000000000000000000000001"
+    }
+  ],
+  "scanning_time": 120
+}

@@ -1,0 +1,111 @@
+{
+  "filter_level_list": [
+    {
+      "filter_level_detail": {
+        "website_list": [],
+        "categories_list": [
+          {
+            "adult_content": "unblocked"
+          },
+          {
+            "online_communications": "unblocked"
+          },
+          {
+            "social_network": "unblocked"
+          },
+          {
+            "pay_to_surf": "unblocked"
+          },
+          {
+            "media": "unblocked"
+          },
+          {
+            "download": "unblocked"
+          },
+          {
+            "games": "unblocked"
+          }
+        ]
+      },
+      "filter_level": "adult"
+    },
+    {
+      "filter_level_detail": {
+        "website_list": [],
+        "categories_list": [
+          {
+            "online_communications": "unblocked"
+          },
+          {
+            "social_network": "unblocked"
+          },
+          {
+            "pay_to_surf": "unblocked"
+          },
+          {
+            "media": "unblocked"
+          },
+          {
+            "download": "unblocked"
+          },
+          {
+            "games": "unblocked"
+          }
+        ]
+      },
+      "filter_level": "teen"
+    },
+    {
+      "filter_level_detail": {
+        "website_list": [],
+        "categories_list": [
+          {
+            "online_communications": "blocked"
+          },
+          {
+            "social_network": "blocked"
+          },
+          {
+            "pay_to_surf": "blocked"
+          },
+          {
+            "media": "blocked"
+          },
+          {
+            "download": "blocked"
+          },
+          {
+            "games": "blocked"
+          }
+        ]
+      },
+      "filter_level": "tyke"
+    },
+    {
+      "filter_level_detail": {
+        "website_list": [],
+        "categories_list": [
+          {
+            "online_communications": "unblocked"
+          },
+          {
+            "social_network": "blocked"
+          },
+          {
+            "pay_to_surf": "unblocked"
+          },
+          {
+            "media": "unblocked"
+          },
+          {
+            "download": "unblocked"
+          },
+          {
+            "games": "unblocked"
+          }
+        ]
+      },
+      "filter_level": "pre_teen"
+    }
+  ]
+}

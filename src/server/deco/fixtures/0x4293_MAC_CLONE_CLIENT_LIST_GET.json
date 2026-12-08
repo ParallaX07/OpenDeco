@@ -1,0 +1,124 @@
+{
+  "client_list": [
+    {
+      "mac": "MAC-00000010",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000011",
+      "name": "RGV2aWNlLTIx",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000012",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000013",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "iot_device"
+    },
+    {
+      "mac": "MAC-00000014",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000015",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000016",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "pc"
+    },
+    {
+      "mac": "MAC-00000017",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000018",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "iot_device"
+    },
+    {
+      "mac": "MAC-00000019",
+      "name": "RGV2aWNlLTIy",
+      "client_type": "pc"
+    },
+    {
+      "mac": "MAC-00000020",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000021",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "entertainment"
+    },
+    {
+      "mac": "MAC-00000022",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000023",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000024",
+      "name": "RGV2aWNlLTIz",
+      "client_type": "pc"
+    },
+    {
+      "mac": "MAC-00000025",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000026",
+      "name": "RGV2aWNlLTI0",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000027",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000028",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000029",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000030",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000031",
+      "name": "RGV2aWNlLTIw",
+      "client_type": "phone"
+    },
+    {
+      "mac": "MAC-00000032",
+      "name": "RGV2aWNlLTI1",
+      "client_type": "other"
+    },
+    {
+      "mac": "MAC-00000033",
+      "name": "RGV2aWNlLTI2",
+      "client_type": "other"
+    }
+  ]
+}

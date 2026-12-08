@@ -1,0 +1,25 @@
+{
+  "operation_mode": "Router",
+  "component_list": [
+    {
+      "id": "firmware",
+      "ver_code": 2
+    },
+    {
+      "id": "11r",
+      "ver_code": 1
+    },
+    {
+      "id": "vlan",
+      "ver_code": 1
+    }
+  ],
+  "eco_mode_status": {
+    "eco_mode": "off",
+    "wifi_schedule": "ineffective"
+  },
+  "working_status": "well",
+  "region": {
+    "device": "US"
+  }
+}
