@@ -18,7 +18,7 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
-type Init = { method?: "GET" | "POST"; body?: unknown };
+type Init = { method?: "GET" | "POST" | "PUT"; body?: unknown };
 
 // Fetch + parse with a shared Zod schema. Non-GET requests always carry the
 // CSRF header. A 401 anywhere except the login call goes to /login.

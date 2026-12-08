@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { formatSpeed } from "@/lib/format";
-import { bandLabel, MeTag, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
+import { ClientActions } from "./ClientActions";
+import { bandLabel, MeTag, showMac, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
-// Phase 6 / 8 features, shown as read-only rows so the screen matches the app.
+// Later features, shown as read-only rows so the screen matches the app.
 const COMING = [
-  "High Priority",
   "Family Member",
   "Device Isolation",
   "Specified Connection",
@@ -56,7 +56,7 @@ export function ClientDetail({ client }: { client: ClientView }) {
         <p className="flex items-center gap-1 text-[13px] text-ink-muted">
           MAC:{" "}
           <span className="text-ink select-all" data-testid="client-mac">
-            {macShown ? client.mac : "••:••:••:••:••:••"}
+            {showMac(client.mac, macShown)}
           </span>
           <Button
             variant="ghost"
@@ -98,6 +98,7 @@ export function ClientDetail({ client }: { client: ClientView }) {
           {client.signalDbm} dBm
         </p>
       ) : null}
+      <ClientActions client={client} />
       <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface-2">
         {COMING.map((label) => (
           <Item key={label} size="row" className="min-h-12 text-ink-muted">

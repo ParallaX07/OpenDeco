@@ -65,11 +65,11 @@ export const moreMenu = {
       sub("internet-ipv4", "IPv4"),
       sub("internet-ipv6", "IPv6", "built"),
     ]),
-    item("block-list", "Block List", Ban, "coming"),
+    item("block-list", "Block List", Ban, "built"),
     item("device-isolation", "Device Isolation", ShieldOff, "coming"),
     item("network-optimization", "Network Optimization", Radar, "coming"),
     item("vpn", "VPN", KeyRound, "coming"),
-    item("advanced", "Advanced", SlidersHorizontal, "coming", [
+    item("advanced", "Advanced", SlidersHorizontal, "built", [
       sub("operation-mode", "Operation Mode"),
       sub("wan-port", "WAN Port"),
       sub("static-routing", "Static Routing"),
@@ -78,7 +78,7 @@ export const moreMenu = {
       sub("ddns", "DDNS"),
       sub("lan-ip", "LAN IP"),
       sub("dhcp-server", "DHCP Server"),
-      sub("address-reservation", "Address Reservation"),
+      sub("address-reservation", "Address Reservation", "built"),
       sub("fast-roaming", "Fast Roaming"),
       sub("beamforming", "Beamforming"),
       sub("nat-forwarding", "NAT Forwarding", "coming", [

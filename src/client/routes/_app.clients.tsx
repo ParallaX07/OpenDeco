@@ -1,8 +1,10 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Ban } from "lucide-react";
 import { z } from "zod";
 import { TabTitle } from "@/components/PageHeader";
 import { Freshness } from "@/components/Freshness";
 import { Unavailable } from "@/components/shell/Unavailable";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
@@ -47,7 +49,18 @@ function Clients() {
 
   return (
     <div>
-      <TabTitle>Clients</TabTitle>
+      <div className="flex items-center justify-between gap-2">
+        <TabTitle>Clients</TabTitle>
+        <Button
+          variant="ghost"
+          size="icon-touch"
+          nativeButton={false}
+          render={<Link to="/more/block-list" />}
+          aria-label="Block list"
+        >
+          <Ban aria-hidden />
+        </Button>
+      </div>
       <Freshness readAt={data?.readAt} stale={data?.stale} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="min-w-0">

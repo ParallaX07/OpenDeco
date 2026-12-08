@@ -17,6 +17,8 @@ import { Route as AppSecurityRouteImport } from './routes/_app.security'
 import { Route as AppMoreIndexRouteImport } from './routes/_app.more.index'
 import { Route as AppMoreItemRouteImport } from './routes/_app.more.$item'
 import { Route as AppMoreAboutRouteImport } from './routes/_app.more.about'
+import { Route as AppMoreAddressReservationRouteImport } from './routes/_app.more.address-reservation'
+import { Route as AppMoreBlockListRouteImport } from './routes/_app.more.block-list'
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
 
 const AppRoute = AppRouteImport.update({
@@ -58,6 +60,17 @@ const AppMoreAboutRoute = AppMoreAboutRouteImport.update({
   path: '/more/about',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreAddressReservationRoute =
+  AppMoreAddressReservationRouteImport.update({
+    id: '/more/address-reservation',
+    path: '/more/address-reservation',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppMoreBlockListRoute = AppMoreBlockListRouteImport.update({
+  id: '/more/block-list',
+  path: '/more/block-list',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreInternetIpv6Route = AppMoreInternetIpv6RouteImport.update({
   id: '/more/internet-ipv6',
   path: '/more/internet-ipv6',
@@ -71,6 +84,8 @@ export interface FileRoutesByFullPath {
   '/security': typeof AppSecurityRoute
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
+  '/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/more/block-list': typeof AppMoreBlockListRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more/': typeof AppMoreIndexRoute
 }
@@ -81,6 +96,8 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
+  '/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/more/block-list': typeof AppMoreBlockListRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more': typeof AppMoreIndexRoute
 }
@@ -93,6 +110,8 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/more/$item': typeof AppMoreItemRoute
   '/_app/more/about': typeof AppMoreAboutRoute
+  '/_app/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/_app/more/block-list': typeof AppMoreBlockListRoute
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/_app/more/': typeof AppMoreIndexRoute
 }
@@ -105,6 +124,8 @@ export interface FileRouteTypes {
     | '/security'
     | '/more/$item'
     | '/more/about'
+    | '/more/address-reservation'
+    | '/more/block-list'
     | '/more/internet-ipv6'
     | '/more/'
   fileRoutesByTo: FileRoutesByTo
@@ -115,6 +136,8 @@ export interface FileRouteTypes {
     | '/'
     | '/more/$item'
     | '/more/about'
+    | '/more/address-reservation'
+    | '/more/block-list'
     | '/more/internet-ipv6'
     | '/more'
   id:
@@ -126,6 +149,8 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/more/$item'
     | '/_app/more/about'
+    | '/_app/more/address-reservation'
+    | '/_app/more/block-list'
     | '/_app/more/internet-ipv6'
     | '/_app/more/'
   fileRoutesById: FileRoutesById
@@ -193,6 +218,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreAboutRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/address-reservation': {
+      id: '/_app/more/address-reservation'
+      path: '/more/address-reservation'
+      fullPath: '/more/address-reservation'
+      preLoaderRoute: typeof AppMoreAddressReservationRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/block-list': {
+      id: '/_app/more/block-list'
+      path: '/more/block-list'
+      fullPath: '/more/block-list'
+      preLoaderRoute: typeof AppMoreBlockListRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/internet-ipv6': {
       id: '/_app/more/internet-ipv6'
       path: '/more/internet-ipv6'
@@ -209,6 +248,8 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppMoreItemRoute: typeof AppMoreItemRoute
   AppMoreAboutRoute: typeof AppMoreAboutRoute
+  AppMoreAddressReservationRoute: typeof AppMoreAddressReservationRoute
+  AppMoreBlockListRoute: typeof AppMoreBlockListRoute
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
   AppMoreIndexRoute: typeof AppMoreIndexRoute
 }
@@ -219,6 +260,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppMoreItemRoute: AppMoreItemRoute,
   AppMoreAboutRoute: AppMoreAboutRoute,
+  AppMoreAddressReservationRoute: AppMoreAddressReservationRoute,
+  AppMoreBlockListRoute: AppMoreBlockListRoute,
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
   AppMoreIndexRoute: AppMoreIndexRoute,
 }

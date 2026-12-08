@@ -111,3 +111,8 @@ export function MeTag() {
     </Badge>
   );
 }
+
+export const MASKED_MAC = "••:••:••:••:••:••";
+
+// MACs are masked until the user asks, on every screen.
+export const showMac = (mac: string, revealed: boolean): string => (revealed ? mac : MASKED_MAC);

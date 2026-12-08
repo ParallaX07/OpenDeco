@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ipv4ToInt } from "../ipv4.ts";
+import { parseMac } from "../mac.ts";
 
 // API views of the client list. MACs are returned to logged-in sessions only
 // and never logged. Speeds are KB/s as the router reports them.
@@ -85,6 +87,19 @@ export const deviceMetaSchema = z.object({
 });
 export type DeviceMeta = z.infer<typeof deviceMetaSchema>;
 
+// The meta form: tags are typed as one comma-separated line, blanks dropped.
+export const deviceMetaFormSchema = z
+  .object({ alias: z.string(), notes: z.string(), tags: z.string() })
+  .transform((v) => ({
+    alias: v.alias.trim() || null,
+    notes: v.notes.trim() || null,
+    tags: v.tags
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean),
+  }))
+  .pipe(deviceMetaSchema);
+
 // Why a client cannot be blocked, or its reservation cannot be changed. The UI
 // mirrors the server's check from these.
 export const guardReasonSchema = z.enum([
@@ -154,6 +169,13 @@ export type ReservationView = z.infer<typeof reservationViewSchema>;
 // `mac`: as listed, or any form of a new MAC (a custom reservation).
 export const reservationAddRequestSchema = z.object({ mac: z.string().min(1), ip: z.string() });
 export const reservationEditRequestSchema = z.object({ mac: z.string().min(1), ip: z.string() });
+// The reservation form: the same fields, with the checks the server makes first
+// so a typo is caught before a request (the server still has the last word).
+export const reservationFormSchema = reservationAddRequestSchema.extend({
+  mac: z.string().refine((v) => parseMac(v) !== null, "Enter a valid MAC address"),
+  ip: z.string().refine((v) => ipv4ToInt(v) !== null, "Enter a valid IPv4 address"),
+});
+export type ReservationForm = z.infer<typeof reservationFormSchema>;
 export const reservationRemoveRequestSchema = z.object({ mac: z.string().min(1) });
 
 // 503 body: the session is not usable and nothing is cached yet.

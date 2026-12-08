@@ -49,7 +49,14 @@ describe("more menu", () => {
       flattenMenu()
         .filter((i) => i.status === "built")
         .map((i) => i.id),
-    ).toEqual(["internet-connection", "internet-ipv6", "about"]);
+    ).toEqual([
+      "internet-connection",
+      "internet-ipv6",
+      "block-list",
+      "advanced",
+      "address-reservation",
+      "about",
+    ]);
   });
 
   it("has unique ids", () => {

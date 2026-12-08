@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
@@ -8,7 +9,11 @@ afterEach(cleanup);
 
 describe("ClientDetail", () => {
   it("shows node and band, MAC, IP, speeds, and the coming rows", () => {
-    render(<ClientDetail client={makeClient({ isMe: true })} />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ClientDetail client={makeClient({ isMe: true })} />
+      </QueryClientProvider>,
+    );
     const text = () => screen.getByTestId("client-detail").textContent ?? "";
     expect(text()).toContain("Deco-Node-2 (5 GHz)");
     expect(text()).not.toContain("MAC-00000012");
@@ -19,7 +24,6 @@ describe("ClientDetail", () => {
     expect(text()).toContain("Strong");
     expect(screen.getByText("Me")).toBeTruthy();
     for (const l of [
-      "High Priority",
       "Family Member",
       "Device Isolation",
       "Specified Connection",
@@ -27,6 +31,6 @@ describe("ClientDetail", () => {
     ]) {
       expect(screen.getByText(l)).toBeTruthy();
     }
-    expect(screen.getAllByText("Coming")).toHaveLength(5);
+    expect(screen.getAllByText("Coming")).toHaveLength(4);
   });
 });
