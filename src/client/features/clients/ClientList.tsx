@@ -1,6 +1,7 @@
 import type { ClientView } from "@shared/schemas/clients";
 import { ChevronDown, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { ClientRow } from "./ClientRow";
 
@@ -66,18 +67,18 @@ export function ClientList({
             className="h-11 bg-surface pl-9"
           />
         </div>
-        <select
+        <NativeSelect
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
           aria-label="Sort clients"
-          className="h-11 rounded-lg border border-input bg-surface px-2 text-sm text-ink"
+          className="shrink-0 [&_select]:h-11 [&_select]:bg-surface [&_select]:text-ink"
         >
           {SORTS.map((s) => (
-            <option key={s.key} value={s.key}>
+            <NativeSelectOption key={s.key} value={s.key}>
               {s.label}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <section aria-label="Online clients">

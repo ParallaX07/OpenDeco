@@ -1,5 +1,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { cn } from "cn";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useUiStore, type Theme } from "@/stores/ui";
 
 const options: { value: Theme; label: string; icon: typeof Sun }[] = [
@@ -20,27 +21,25 @@ export function ThemeSelect({
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   return (
-    <div
-      role="radiogroup"
+    <ToggleGroup
       aria-label="Theme"
-      className={cn("flex rounded-full bg-surface-2 p-1", className)}
+      value={[theme]}
+      // A single choice: clicking the active item must not clear it.
+      onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
+      spacing={0}
+      className={cn("flex w-full rounded-full bg-surface-2 p-1", className)}
     >
       {options.map(({ value, label, icon: Icon }) => (
-        <button
+        <ToggleGroupItem
           key={value}
-          type="button"
-          role="radio"
-          aria-checked={theme === value}
-          onClick={() => setTheme(value)}
-          className={cn(
-            "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            theme === value ? "bg-surface text-ink" : "text-ink-muted",
-          )}
+          value={value}
+          aria-label={label}
+          className="min-h-11 flex-1 gap-1.5 rounded-full px-2 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
         >
           <Icon className="size-4" aria-hidden />
           <span className={iconsOnly ? "sr-only" : undefined}>{label}</span>
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
