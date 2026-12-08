@@ -50,6 +50,7 @@ import { buildSetBody } from "../../src/server/features/ipv6/body.ts";
 import {
   OFF_DEFAULTS,
   saveSettings,
+  versionOf,
   settingsFromRead,
 } from "../../src/server/features/ipv6/ipv6.ts";
 import { createReads, ReadsUnavailableError } from "../../src/server/features/reads.ts";
@@ -244,7 +245,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     // The same call the panel's POST /api/ipv6/settings makes.
     const started = await saveSettings(
       { reads, gate },
-      { settings, basedOn: read, confirm: deps.confirm! },
+      { settings, version: versionOf(read), confirm: deps.confirm! },
     );
     if (!started.ok) {
       stop(`refused (${started.reason ?? started.kind}): ${started.error}`);

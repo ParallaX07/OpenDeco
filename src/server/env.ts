@@ -16,7 +16,9 @@ const passwordString = z
 
 // Write areas the gate knows (src/server/gate/). `led` is the first: the
 // harmless canary. Add an area here only when its Test Gate has passed.
-export const WRITE_AREAS = ["led"] as const;
+// `ipv6`: IPV6_SET m4-verified 2026-12-08 (guarded: typed word every call).
+// `ipv6-firewall` stays out: its writes have not run on the M4.
+export const WRITE_AREAS = ["led", "ipv6"] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 
 // DECO_WRITES: "off" (the default, or empty) or a comma-separated list of

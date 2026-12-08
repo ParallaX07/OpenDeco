@@ -142,8 +142,10 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // --- Writes (docs/capabilities.md, priority features) ---
   // m4-verified: AUTO_LED_SET (LED canary) and IPV6_SET (2026-12-08, jobs 5-13:
   // off/on write-backs, on->off, off->on in the app's two-request order, assigned
-  // type slaac->dhcpv6->slaac, each read back; docs/capabilities.md). Below
-  // m4-verified a write needs `allowUnverified` (live scripts only).
+  // type slaac->dhcpv6->slaac, each read back; docs/capabilities.md). The grade
+  // covers only those shapes: pppoev6 + Sync IPv4 Account, Auto address, PD on,
+  // auto DNS; every other IPV6_SET body stays unverified and the builders refuse
+  // it. Below m4-verified a write needs `allowUnverified` (live scripts only).
   // IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
   // status) and the firewall list are diagnostic snapshots only, never compared.
   // No MODIFY 0x4233: no source has a body for it.

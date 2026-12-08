@@ -83,8 +83,6 @@ describe("buildSetBody", () => {
   it("refuses manual DNS: ip_info has never been sent on the M4", () => {
     const r = buildSetBody(
       settings({
-        connectionType: "dynamic_ipv6",
-        syncIpv4Account: false,
         autoDns: false,
         dns1: "2001:db8::53",
         dns2: "",
@@ -94,12 +92,30 @@ describe("buildSetBody", () => {
   });
 
   it.each([
+    ["dynamic_ipv6", settings({ connectionType: "dynamic_ipv6", syncIpv4Account: false })],
+    ["Get IPv6 Address stateful", settings({ getAddrType: "stateful" })],
+    ["prefix delegation off", settings({ prefixDelegation: false })],
     ["6to4", settings({ connectionType: "6to4" })],
     ["bridge", settings({ connectionType: "bridge" })],
     ["pppoev6 without sync", settings({ syncIpv4Account: false })],
     ["manual DNS without dns1", settings({ autoDns: false })],
   ])("refuses %s", (_n, s) => {
     expect(buildSetBody(s).ok).toBe(false);
+  });
+});
+
+describe("buildWritebackBody refusals", () => {
+  const wan = (over: Record<string, unknown>) => ({
+    ...(ON as { wan: object }),
+    wan: { ...(ON as { wan: object }).wan, ...over },
+  });
+  it.each([
+    ["manual DNS", wan({ enable_auto_dns: false, ip_info: { dns1: "2001:db8::53" } })],
+    ["dynamic_ipv6", wan({ dial_type: "dynamic_ipv6" })],
+    ["stateful address", wan({ get_addr_type: "stateful" })],
+    ["PD off", wan({ enable_prefix_delegation: false })],
+  ])("refuses %s", (_n, read) => {
+    expect(buildWritebackBody(read).ok).toBe(false);
   });
 });
 

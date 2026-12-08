@@ -11,12 +11,13 @@ export const IPV6_FIREWALL_CONFIRM = "ipv6-firewall";
 export const DIAL_TYPES = ["dynamic_ipv6", "pppoev6", "6to4", "bridge"] as const;
 export const GET_ADDR_TYPES = ["auto", "stateful", "stateless", "non_address"] as const;
 export const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"] as const;
-// Types the panel can write. 6to4 and bridge have an app-derived body that
-// has never run on hardware, so they are shown but refused.
-export const WRITABLE_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = [
-  "dynamic_ipv6",
-  "pppoev6",
-];
+// What the panel can write: only the shapes IPV6_SET ran with on our M4
+// (jobs 5-13: PPPoE + Sync IPv4 Account, Auto address, prefix delegation on,
+// auto DNS). ceiling: widen a list here and in body.ts only after that shape
+// has run on the M4 and been recorded in docs/capabilities.md.
+export const WRITABLE_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = ["pppoev6"];
+export const WRITABLE_GET_ADDR_TYPES: readonly (typeof GET_ADDR_TYPES)[number][] = ["auto"];
+export const UNSUPPORTED_HINT = "Not supported yet";
 
 export const DIAL_TYPE_LABELS: Record<(typeof DIAL_TYPES)[number], string> = {
   dynamic_ipv6: "Dynamic IP",
@@ -134,8 +135,10 @@ export const ipv6ViewSchema = z.object({
   // of the Deco's own read), enabled, to offer when it is turned on. Null when
   // there is none: the user picks the type.
   seed: ipv6SettingsShape.nullable(),
-  // The raw read, echoed back by the form as `basedOn` (a stale form is refused).
-  read: ipv6ReadSchema,
+  // A hash of the router's raw read, echoed back by the form as `version` (a
+  // stale form is refused). The raw read is never served: it can carry the
+  // PPPoE credentials.
+  version: z.string(),
 });
 export type Ipv6View = z.infer<typeof ipv6ViewSchema>;
 
@@ -162,7 +165,7 @@ export function settingsSummary(s: Ipv6Settings): { label: string; value: string
 
 export const ipv6SaveRequestSchema = z.object({
   settings: ipv6SettingsSchema,
-  basedOn: ipv6ReadSchema,
+  version: z.string(),
   confirm: z.string(),
 });
 // The jobs a write queued, in order (a change can need two requests), and a

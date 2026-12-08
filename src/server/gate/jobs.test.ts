@@ -3,6 +3,8 @@
 // cannot make. Waits are shrunk through overrideLimits.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { eq } from "drizzle-orm";
+import { writeJobs } from "../db/schema.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "../deco/fake/index.ts";
 import { loadFixtures } from "../deco/fake/fixtures.ts";
@@ -284,6 +286,19 @@ describe("restart (resume)", () => {
     await setup().gate.resume();
     expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "done" });
     expect(fake.stats.writes).toBe(0);
+  });
+
+  it("a job's failure note survives a restart", async () => {
+    const id = sendingJob({ enable: false }); // the fake still has enable: true: mismatch
+    t.db
+      .update(writeJobs)
+      .set({ failureNote: "Step 1 is applied." })
+      .where(eq(writeJobs.id, id))
+      .run();
+    await setup().gate.resume();
+    const row = writeJobsRepo.get(t.db, id)!;
+    expect(row.state).toBe("failed");
+    expect(row.error).toMatch(/^Step 1 is applied\. \(/);
   });
 
   it("a mismatch on resume stops writes and sends no restore", async () => {

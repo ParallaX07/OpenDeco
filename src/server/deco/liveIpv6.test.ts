@@ -74,42 +74,24 @@ describe("buildWritebackBody", () => {
       expect(text).not.toContain(bad);
   });
 
-  it("on: dynamic_ipv6 with manual DNS sends dns1/dns2 only; bridge sends the type only", () => {
-    const dyn = buildWritebackBody({
+  it("refuses shapes that never ran on the M4: dynamic_ipv6, manual DNS, bridge", () => {
+    const dyn = (wan: object) => ({
       enable_ipv6: true,
       wan_version: 1,
-      wan: {
-        dial_type: "dynamic_ipv6",
-        get_addr_type: "stateful",
-        enable_auto_dns: false,
-        ip_info: { ip: "2001:db8::1", dns1: "2001:db8::53", dns2: "2001:db8::54" },
-      },
+      wan,
       lan: { assigned_type: "dhcpv6" },
     });
-    expect(dyn).toMatchObject({
-      ok: true,
-      body: {
-        params: {
-          wan: {
-            dial_type: "dynamic_ipv6",
-            get_addr_type: "stateful",
-            enable_auto_dns: false,
-            ip_info: { dns1: "2001:db8::53", dns2: "2001:db8::54" },
-          },
-        },
-      },
-    });
     expect(
-      buildWritebackBody({
-        enable_ipv6: true,
-        wan_version: 1,
-        wan: { dial_type: "bridge" },
-        lan: ON_READ.lan,
-      }),
-    ).toMatchObject({
-      ok: true,
-      body: { params: { enable_ipv6: true, wan: { dial_type: "bridge" } } },
-    });
+      buildWritebackBody(
+        dyn({
+          dial_type: "dynamic_ipv6",
+          get_addr_type: "stateful",
+          enable_auto_dns: false,
+          ip_info: { ip: "2001:db8::1", dns1: "2001:db8::53" },
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(buildWritebackBody(dyn({ dial_type: "bridge" })).ok).toBe(false);
   });
 
   it("builds the one-request on body from the M4's own on-read (no wan_version, lan present)", () => {

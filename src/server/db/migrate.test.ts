@@ -41,7 +41,7 @@ describe("migrations", () => {
     const count = reopened.$client
       .prepare("SELECT count(*) AS n FROM __drizzle_migrations")
       .get() as { n: number };
-    expect(count.n).toBe(2); // one row per migration file
+    expect(count.n).toBe(3); // one row per migration file
   });
 
   it("keeps fake and live data in separate files", () => {

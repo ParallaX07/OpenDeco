@@ -7,7 +7,9 @@ import {
   GET_ADDR_LABELS,
   GET_ADDR_TYPES,
   IPV6_CONFIRM,
+  UNSUPPORTED_HINT,
   WRITABLE_DIAL_TYPES,
+  WRITABLE_GET_ADDR_TYPES,
   ipv6SettingsSchema,
   settingsSummary,
   type Ipv6Settings,
@@ -27,7 +29,7 @@ type PickerKey = "connectionType" | "getAddrType" | "assignedType" | "dns";
 const DNS_OPTIONS: Option<"auto" | "manual">[] = [
   { value: "auto", label: "Auto" },
   // Manual DNS has never run on the M4; the server refuses it too.
-  { value: "manual", label: "Manual", hint: "Not supported yet", disabled: true },
+  { value: "manual", label: "Manual", hint: UNSUPPORTED_HINT, disabled: true },
 ];
 
 export function SettingsForm(p: {
@@ -126,9 +128,10 @@ export function SettingsForm(p: {
                 render={({ field }) => (
                   <SwitchRow
                     label="Prefix Delegation"
+                    helper="Turning it off is not supported yet."
                     checked={field.value}
                     onChange={field.onChange}
-                    disabled={locked}
+                    disabled={locked || field.value}
                   />
                 )}
               />
@@ -203,7 +206,7 @@ export function SettingsForm(p: {
           value: t,
           label: DIAL_TYPE_LABELS[t],
           disabled: !WRITABLE_DIAL_TYPES.includes(t),
-          hint: WRITABLE_DIAL_TYPES.includes(t) ? undefined : "Not supported by the panel yet",
+          hint: WRITABLE_DIAL_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
         }))}
         onSelect={(v) => f.setValue("connectionType", v, { shouldDirty: true })}
       />
@@ -212,7 +215,12 @@ export function SettingsForm(p: {
         onOpenChange={(o) => !o && setPicker(null)}
         title="Get IPv6 Address"
         value={w.getAddrType}
-        options={GET_ADDR_TYPES.map((t) => ({ value: t, label: GET_ADDR_LABELS[t] }))}
+        options={GET_ADDR_TYPES.map((t) => ({
+          value: t,
+          label: GET_ADDR_LABELS[t],
+          disabled: !WRITABLE_GET_ADDR_TYPES.includes(t),
+          hint: WRITABLE_GET_ADDR_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
+        }))}
         onSelect={(v) => f.setValue("getAddrType", v, { shouldDirty: true })}
       />
       <OptionPicker

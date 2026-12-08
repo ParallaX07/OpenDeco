@@ -1,0 +1,1 @@
+ALTER TABLE `write_jobs` ADD `failure_note` text;

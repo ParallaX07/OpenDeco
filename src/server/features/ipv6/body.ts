@@ -14,8 +14,6 @@ export type BodyResult =
   | { ok: true; kind: "off" | "on"; body: WriteBody }
   | { ok: false; why: string };
 
-const DIAL_TYPES = ["dynamic_ipv6", "pppoev6", "6to4", "bridge"];
-const GET_ADDR_TYPES = ["auto", "stateful", "stateless", "non_address"];
 const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"];
 const TOP_KEYS = ["enable_ipv6", "wan_version", "wan", "lan"];
 const WAN_KEYS = [
@@ -68,53 +66,37 @@ export function buildWritebackBody(read: unknown): BodyResult {
   const wanExtra = unknownKeys(wan, WAN_KEYS);
   if (wanExtra.length > 0) return no(`unknown wan keys: ${wanExtra.join(", ")}`);
   const dial = wan.dial_type;
-  if (typeof dial !== "string" || !DIAL_TYPES.includes(dial)) {
-    return no(`wan.dial_type "${String(dial)}" is not one of ${DIAL_TYPES.join(", ")}`);
-  }
+  if (typeof dial !== "string") return no("wan.dial_type is missing");
   const bool = (k: string) => typeof wan[k] === "boolean";
   const sent: Obj = { dial_type: dial };
 
-  if (dial !== "bridge") {
-    if (!bool("enable_auto_dns")) return no("wan.enable_auto_dns is missing or not a boolean");
-    sent.enable_auto_dns = wan.enable_auto_dns;
-    if (wan.enable_auto_dns === false) {
-      const ip = wan.ip_info;
-      if (!isObj(ip) || unknownKeys(ip, IP_INFO_KEYS).length > 0) {
-        return no("manual DNS: wan.ip_info is missing or has unknown keys");
-      }
-      if (typeof ip.dns1 !== "string" || ip.dns1 === "") return no("manual DNS without dns1");
-      sent.ip_info = {
-        dns1: ip.dns1,
-        ...(typeof ip.dns2 === "string" && { dns2: ip.dns2 }),
-      };
-    } else if (isObj(wan.ip_info) && unknownKeys(wan.ip_info, IP_INFO_KEYS).length > 0) {
-      return no("wan.ip_info has unknown keys");
-    }
+  // ceiling: the same shapes as buildSetBody (the ones that ran on the M4,
+  // jobs 5-13): PPPoE + Sync IPv4 Account, Auto address, PD on, auto DNS.
+  // Anything else is refused here too, so a write-back never sends a shape
+  // that has not run on hardware. Widen together with buildSetBody.
+  if (dial !== "pppoev6") return no(`dial_type "${dial}" is not supported (only pppoev6)`);
+  if (!bool("enable_auto_dns")) return no("wan.enable_auto_dns is missing or not a boolean");
+  if (wan.enable_auto_dns === false) return no("manual DNS is not supported");
+  sent.enable_auto_dns = true;
+  if (isObj(wan.ip_info) && unknownKeys(wan.ip_info, IP_INFO_KEYS).length > 0) {
+    return no("wan.ip_info has unknown keys");
   }
-  if (dial === "dynamic_ipv6" || dial === "pppoev6") {
-    if (typeof wan.get_addr_type !== "string" || !GET_ADDR_TYPES.includes(wan.get_addr_type)) {
-      return no("wan.get_addr_type is missing or not a known value");
-    }
-    sent.get_addr_type = wan.get_addr_type;
-    if (wan.enable_prefix_delegation !== undefined) {
-      if (!bool("enable_prefix_delegation")) return no("wan.enable_prefix_delegation not boolean");
-      sent.enable_prefix_delegation = wan.enable_prefix_delegation;
-    }
+  if (wan.get_addr_type !== "auto") return no("wan.get_addr_type is not auto");
+  sent.get_addr_type = "auto";
+  if (wan.enable_prefix_delegation !== undefined) {
+    if (!bool("enable_prefix_delegation")) return no("wan.enable_prefix_delegation not boolean");
+    if (wan.enable_prefix_delegation === false) return no("prefix delegation off is not supported");
+    sent.enable_prefix_delegation = true;
   }
-  if (dial === "pppoev6") {
-    // Credentials' encoding is unsettled (docs/protocol/ipv6.md): only the
-    // Sync IPv4 Account case, which sends none.
-    if (wan.enable_share_ipv4 !== true) {
-      return no("pppoev6 without Sync IPv4 Account needs credentials; not supported");
-    }
-    sent.enable_share_ipv4 = true;
+  // Credentials' encoding is unsettled (docs/protocol/ipv6.md): only the Sync
+  // IPv4 Account case, which sends none.
+  if (wan.enable_share_ipv4 !== true) {
+    return no("pppoev6 without Sync IPv4 Account needs credentials; not supported");
   }
-  if (wan.user_info !== undefined && !(dial === "pppoev6" && wan.enable_share_ipv4 === true)) {
-    return no("wan.user_info present; credentials are never echoed");
-  }
+  sent.enable_share_ipv4 = true;
 
   const params: Obj = { enable_ipv6: true, wan: sent };
-  if (read.lan !== undefined && dial !== "bridge") {
+  if (read.lan !== undefined) {
     const lan = read.lan;
     if (!isObj(lan) || unknownKeys(lan, LAN_KEYS).length > 0) return no("lan has unknown keys");
     if (typeof lan.assigned_type !== "string" || !ASSIGNED_TYPES.includes(lan.assigned_type)) {
@@ -144,13 +126,23 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   const no = (why: string): SetResult => ({ ok: false, why });
   const body = (params: Obj): WriteBody => ({ operation: "set", params });
   if (!d.enabled) return { ok: true, kind: "off", bodies: [body({ enable_ipv6: false })] };
-  if (d.connectionType !== "dynamic_ipv6" && d.connectionType !== "pppoev6") {
+  // ceiling: only the shape IPV6_SET ran with on the M4 (jobs 5-13) is sent:
+  // PPPoE + Sync IPv4 Account, Auto address, prefix delegation on, auto DNS.
+  // Other types, address modes and PD off have an app-derived body that has
+  // never run on hardware. Widen after a live run and a capabilities entry.
+  if (d.connectionType !== "pppoev6") {
     return no(
       `the "${d.connectionType}" connection type is not supported: its body has never run on hardware`,
     );
   }
-  if (d.connectionType === "pppoev6" && !d.syncIpv4Account) {
+  if (!d.syncIpv4Account) {
     return no("PPPoE without Sync IPv4 Account needs credentials; not supported");
+  }
+  if (d.getAddrType !== "auto") {
+    return no(`Get IPv6 Address "${d.getAddrType}" is not supported: only Auto has run on the M4`);
+  }
+  if (!d.prefixDelegation) {
+    return no("Prefix Delegation off is not supported: it has never run on the M4");
   }
   const wan: Obj = {
     dial_type: d.connectionType,
@@ -163,7 +155,7 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   if (!d.autoDns) {
     return no("manual IPv6 DNS is not supported yet: its body has never run on the M4");
   }
-  if (d.connectionType === "pppoev6") wan.enable_share_ipv4 = true;
+  wan.enable_share_ipv4 = true;
   const full = body({ enable_ipv6: true, wan, lan: { assigned_type: d.assignedType } });
   const v = isObj(base) ? base.wan_version : undefined;
   const older = v === undefined || (typeof v === "number" && v < 1);

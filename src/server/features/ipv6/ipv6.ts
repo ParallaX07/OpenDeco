@@ -17,6 +17,7 @@ import {
   type Ipv6View,
 } from "../../../shared/schemas/ipv6.ts";
 import { internetResultSchema } from "../../../shared/schemas/routerReads.ts";
+import { createHash } from "node:crypto";
 import type { z } from "zod";
 import type { WriteBody } from "../../deco/port.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
@@ -28,16 +29,35 @@ import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 import { buildSetBody } from "./body.ts";
 
+// A version token for a raw IPV6_GET value: a hash over the key-sorted JSON.
+// The client echoes it back; the raw read (which can carry PPPoE credentials)
+// is never served.
+const canonical = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(canonical)
+    : v !== null && typeof v === "object"
+      ? Object.fromEntries(
+          Object.entries(v)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([k, x]) => [k, canonical(x)]),
+        )
+      : v;
+export const versionOf = (raw: unknown): string =>
+  createHash("sha256")
+    .update(JSON.stringify(canonical(raw)) ?? "")
+    .digest("hex");
+
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
   typeof v === "string" && (list as readonly string[]).includes(v);
 const nonEmpty = (v: string | undefined) => (v ? v : null);
 
-// The form's state while IPv6 is off. Not a guess about the router: IPv6 off
-// has no other settings, so these only fill the unused fields.
+// The form's state while IPv6 is off: the one shape verified on the M4 (PPPoE
+// + Sync IPv4 Account, Auto, PD on, auto DNS, SLAAC). IPv6 off has no other
+// settings, so these only fill the form.
 export const OFF_DEFAULTS: Ipv6Settings = {
   enabled: false,
-  connectionType: "dynamic_ipv6",
-  syncIpv4Account: false,
+  connectionType: "pppoev6",
+  syncIpv4Account: true,
   getAddrType: "auto",
   prefixDelegation: true,
   autoDns: true,
@@ -118,7 +138,7 @@ export async function loadIpv6(reads: Reads, lastOn?: () => unknown): Promise<Ip
     settings,
     settingsNote: note,
     seed,
-    read,
+    version: versionOf(r.value),
   };
 }
 
@@ -194,27 +214,29 @@ const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {
   ...over,
 });
 
-// Saves the settings form. `basedOn` is the read the form was built from: the
+// Saves the settings form. `version` is the token of the read the form was built from: the
 // gate refuses if the Deco's read differs. A change that needs two requests
 // (the app's "older + lan" order) queues two gate jobs at once; the second
 // carries a precondition that the first's keys still hold, so it sends nothing
 // if the first failed or never applied.
 export async function saveSettings(
   { reads, gate }: Deps,
-  req: { settings: Ipv6Settings; basedOn: Ipv6Read; confirm: string },
+  req: { settings: Ipv6Settings; version: string; confirm: string },
 ): Promise<Started> {
-  const built = buildSetBody(req.settings, req.basedOn);
-  if (!built.ok) return refuse("invalid", built.why, "unsupported");
+  // The server's own raw read is the base, never anything the client sent.
   const current = (await reads.get("IPV6_GET")).value;
-  if (!sameValue(current, req.basedOn)) {
+  if (versionOf(current) !== req.version) {
     return refuse(
       "conflict",
       "The IPv6 settings changed since you opened them. Reload and retry.",
       "stale",
     );
   }
+  const basedOn = ipv6ReadSchema.parse(current);
+  const built = buildSetBody(req.settings, basedOn);
+  if (!built.ok) return refuse("invalid", built.why, "unsupported");
   // Only an off -> on change adds keys the saved snapshot lacks.
-  const allowNewKeys = !req.basedOn.enable_ipv6 && req.settings.enabled;
+  const allowNewKeys = !basedOn.enable_ipv6 && req.settings.enabled;
   const [first, ...rest] = built.bodies;
   const started: ReturnType<Gate["submit"]>[] = [];
   try {
@@ -222,7 +244,7 @@ export async function saveSettings(
       gate.submit(
         ipv6Spec(first!, req.confirm, {
           allowNewKeys,
-          expectedBefore: { read: "IPV6_GET", value: req.basedOn },
+          expectedBefore: { read: "IPV6_GET", value: current },
         }),
       ),
     );

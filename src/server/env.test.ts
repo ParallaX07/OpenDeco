@@ -25,6 +25,13 @@ describe("loadDotEnv", () => {
   });
 });
 
+describe("DECO_WRITES", () => {
+  it("accepts ipv6 and refuses ipv6-firewall, whose writes have not run on the M4", () => {
+    expect(parseEnv({ DECO_WRITES: "ipv6" }).DECO_WRITES).toEqual(["ipv6"]);
+    expect(() => parseEnv({ DECO_WRITES: "ipv6-firewall" })).toThrow();
+  });
+});
+
 describe("PORT", () => {
   it("defaults to 47780, not the commonly taken 8080", () => {
     expect(parseEnv({}).PORT).toBe(47780);

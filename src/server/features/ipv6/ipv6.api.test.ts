@@ -93,7 +93,7 @@ async function mk(
     session: { status: () => session.status() as never, probeReachable: async () => true },
     lockout: createLockout(),
     enabledAreas,
-    allowUnverified: true, // tests only: IPV6_SET is below m4-verified until the live run
+    allowUnverified: true, // tests only
   });
   const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
   const api = authed(app, await login(app));
@@ -129,7 +129,7 @@ describe("GET /api/ipv6", () => {
     expect((await app.request("/api/ipv6")).status).toBe(401);
   });
 
-  it("shows the M4's on-read: status, settings and the raw read", async () => {
+  it("shows the M4's on-read: status, settings and a version token, never the raw read", async () => {
     const { api } = await mk();
     const v = await view(api);
     expect(v).toMatchObject({
@@ -138,7 +138,28 @@ describe("GET /api/ipv6", () => {
       lan: { prefix: null, address: "2001:db8::2" },
       settings: { enabled: true, connectionType: "pppoev6", syncIpv4Account: true },
     });
-    expect(v.read).toEqual(fixtures.reads.get(0x4006));
+    expect(v.version).toMatch(/^[0-9a-f]{64}$/);
+    expect(v).not.toHaveProperty("read");
+  });
+
+  it("never serves PPPoE credentials, in any response", async () => {
+    const on = structuredClone(fixtures.reads.get(0x4006)) as any;
+    on.wan.user_info = { username: "pppoe-user-zz", password: "pppoe-pass-zz" };
+    on.wan.password = "pppoe-pass-zz";
+    const { api } = await mk({ IPV6_GET: on });
+    const bodies = [
+      await (await api("/api/ipv6")).text(),
+      await (await api("/api/ipv6/firewall")).text(),
+    ];
+    // a refused save too
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form({ getAddrType: "stateful" }),
+      version: v.version,
+      confirm: IPV6_CONFIRM,
+    });
+    bodies.push(await res.text());
+    for (const b of bodies) expect(b).not.toMatch(/pppoe-(user|pass)-zz|user_info|password/);
   });
 
   it("while off, seeds the form from the last saved on-read; none saved leaves it unseeded", async () => {
@@ -187,7 +208,7 @@ describe("POST /api/ipv6/settings", () => {
   it("is refused while the ipv6 area is off, nothing sent", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF }, []);
     const v = await view(api);
-    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "area_off" });
     expect(deco.sent).toHaveLength(0);
@@ -196,7 +217,7 @@ describe("POST /api/ipv6/settings", () => {
   it("is refused without the typed word", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
-    const res = await save(api, { settings: form(), basedOn: v.read, confirm: "yes" });
+    const res = await save(api, { settings: form(), version: v.version, confirm: "yes" });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ reason: "unconfirmed" });
     expect(deco.sent).toHaveLength(0);
@@ -204,10 +225,9 @@ describe("POST /api/ipv6/settings", () => {
 
   it("refuses a form based on an older read (route check)", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF });
-    const v = await view(api);
     const res = await save(api, {
       settings: form(),
-      basedOn: { ...v.read, wan_version: 9 },
+      version: "0".repeat(64),
       confirm: IPV6_CONFIRM,
     });
     expect(res.status).toBe(409);
@@ -220,7 +240,7 @@ describe("POST /api/ipv6/settings", () => {
     const v = await view(api); // primes the read cache
     deco.get("IPV6_GET").enable_ipv6 = true; // the Deco changed behind the cache
     deco.get("IPV6_GET").lan = { assigned_type: "slaac" };
-    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(202);
     const { jobId } = (await res.json()) as { jobId: number };
     await gate.settled();
@@ -233,12 +253,29 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
+  it.each([
+    ["dynamic_ipv6", { connectionType: "dynamic_ipv6", syncIpv4Account: false }],
+    ["a non-Auto address type", { getAddrType: "stateful" }],
+    ["prefix delegation off", { prefixDelegation: false }],
+  ] as const)("refuses %s with a reason, nothing sent", async (_n, over) => {
+    const { api, deco } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form(over),
+      version: v.version,
+      confirm: IPV6_CONFIRM,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: "unsupported" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
   it("refuses an unsupported type with a reason", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
     const res = await save(api, {
       settings: form({ connectionType: "6to4" }),
-      basedOn: v.read,
+      version: v.version,
       confirm: IPV6_CONFIRM,
     });
     expect(res.status).toBe(400);
@@ -249,7 +286,7 @@ describe("POST /api/ipv6/settings", () => {
   it("turning IPv6 on sends the app's two requests, each verified as its own job", async () => {
     const { api, deco, gate } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
-    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(202);
     const { jobId, jobIds, warning } = (await res.json()) as {
       jobId: number;
@@ -277,7 +314,7 @@ describe("POST /api/ipv6/settings", () => {
     const { api, deco, gate } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
     deco.flags.ignoreWrites = true; // the read-back will not match
-    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(202);
     const { jobIds } = (await res.json()) as { jobIds: number[] };
     await gate.settled();
@@ -297,7 +334,7 @@ describe("POST /api/ipv6/settings", () => {
     const v = await view(api);
     const res = await save(api, {
       settings: form({ enabled: false }),
-      basedOn: v.read,
+      version: v.version,
       confirm: IPV6_CONFIRM,
     });
     expect(res.status).toBe(202);

@@ -425,9 +425,11 @@ export function createGate(deps: GateDeps): Gate {
     } finally {
       owned.delete(id);
     }
-    if (spec?.failureNote && job.state === "failed") {
+    // The note is on the row too, so a job resumed after a restart keeps it.
+    const note = spec?.failureNote ?? job.failureNote;
+    if (note && job.state === "failed") {
       job = update(job.id, {
-        error: `${spec.failureNote} (${job.error ?? "failed"})`.slice(0, limits.jobErrorMaxChars),
+        error: `${note} (${job.error ?? "failed"})`.slice(0, limits.jobErrorMaxChars),
       });
     }
     if (spec?.stopOnFailure && job.state === "failed" && !policyRepo.stopped(db)) {
@@ -477,6 +479,7 @@ export function createGate(deps: GateDeps): Gate {
           readName: spec.read,
           pathsJson: JSON.stringify(spec.paths),
           expectedJson: JSON.stringify(expected),
+          failureNote: spec.failureNote ?? null,
           createdAt: at,
           updatedAt: at,
         },

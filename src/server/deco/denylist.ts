@@ -111,7 +111,7 @@ export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
 // the guarded tier: the gate still demands a typed confirmation word for every
 // call (registry `confirmWord`).
 export const ENABLED_GUARDED: ReadonlySet<number> = new Set<number>([
-  // IPV6_SET: enabled for the IPv6 feature (the plan Phase 5, 2026-12-08).
+  // IPV6_SET: enabled for the IPv6 feature by amendment, 2026-12-08.
   0x4007,
 ]);
 

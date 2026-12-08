@@ -87,6 +87,9 @@ export const writeJobs = sqliteTable(
     // The restore is attempted once; this marks it so a restart never repeats it.
     restoreAttempted: integer("restore_attempted", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
+    // Shown ahead of the error when this job fails (plain text),
+    // kept on the row so a restart between two linked jobs still shows it.
+    failureNote: text("failure_note"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
