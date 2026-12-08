@@ -9,11 +9,16 @@ export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Data
 
 export const DB_FILE = "deco-panel.db";
 
-// Opens `$dataDir/deco-panel.db` (creating the folder), turns on WAL and
+// Fake and live data never share a file: a snapshot or job made against the
+// fake Deco must never be restored onto the real one.
+export const dbFileFor = (mode: "fake" | "live") =>
+  mode === "live" ? DB_FILE : "deco-panel.fake.db";
+
+// Opens `$dataDir/<file>` (deco-panel.db by default) (creating the folder), turns on WAL and
 // foreign keys, and applies pending migrations.
-export function openDb(dataDir: string, migrationsDir: string): Db {
+export function openDb(dataDir: string, migrationsDir: string, file = DB_FILE): Db {
   mkdirSync(dataDir, { recursive: true });
-  const sqlite = new Database(join(dataDir, DB_FILE));
+  const sqlite = new Database(join(dataDir, file));
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   const db = drizzle(sqlite, { schema });

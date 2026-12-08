@@ -378,6 +378,25 @@ const OP_IPV6_SET = 0x4007;
 const WRITE_BODY = { operation: "write", params: { enable: false } };
 const ticket = () => mintGateTicket({ area: "led", jobId: 1 });
 
+describe("existingLinkOnly", () => {
+  const OP_LED_GET = 0x401a;
+  it("never connects or logs in; uses the live link when there is one", async () => {
+    const link = stubLink();
+    const connect = vi.fn(async () => link);
+    const { session } = makeSession(connect);
+    await expect(session.read(OP_LED_GET, { existingLinkOnly: true })).rejects.toMatchObject({
+      state: "disconnected",
+    });
+    await expect(
+      session.write(OP_LED_SET, WRITE_BODY, ticket(), { existingLinkOnly: true }),
+    ).rejects.toBeInstanceOf(SessionUnavailableError);
+    expect(connect).not.toHaveBeenCalled();
+    await session.read(OP_LED_GET); // logs in normally
+    await expect(session.read(OP_LED_GET, { existingLinkOnly: true })).resolves.toBeTruthy();
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("read-only until the firmware is verified", () => {
   it("is read-only before any connection, and the first write on a mismatched firmware sends nothing", async () => {
     const link = stubLink({ versions: ["1.9.0 Build 1 Rel. 2"] });
@@ -472,9 +491,14 @@ describe("session API", () => {
       });
     }
     // guarded and not enabled, even with a ticket
-    const e = await session.write(OP_IPV6_SET, WRITE_BODY, ticket()).catch((x: unknown) => x);
+    const ipv6 = mintGateTicket({ area: "ipv6", jobId: 1 });
+    const e = await session.write(OP_IPV6_SET, WRITE_BODY, ipv6).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(SessionRefusedError);
     expect(e).toMatchObject({ reason: "guarded" });
+    // a ticket for another write area is refused before anything else
+    await expect(session.write(OP_IPV6_SET, WRITE_BODY, ticket())).rejects.toMatchObject({
+      reason: "wrong_area",
+    });
     expect(discover).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
   });

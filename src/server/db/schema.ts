@@ -47,14 +47,17 @@ export const snapshots = sqliteTable(
   ],
 );
 
+// queued -> snapshotting -> sending -> router_busy (countdown) -> verifying
+// -> done | restored | failed. See src/server/gate/jobs.ts.
 export const WRITE_JOB_STATES = [
   "queued",
+  "snapshotting",
   "sending",
-  "locked_out",
+  "router_busy",
   "verifying",
   "done",
-  "failed",
   "restored",
+  "failed",
 ] as const;
 export type WriteJobState = (typeof WRITE_JOB_STATES)[number];
 
@@ -63,9 +66,35 @@ export const writeJobs = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     area: text("area").notNull(), // feature area, matches a DECO_WRITES entry
+    name: text("name").notNull().default(""), // registry name of the write
     opcode: integer("opcode").notNull(),
     state: text("state", { enum: WRITE_JOB_STATES }).notNull().default("queued"),
+    disruptive: integer("disruptive", { mode: "boolean" }).notNull().default(false),
+    // The write body, the read used for snapshot and verify, the changed-field
+    // paths and the values they must read back as (JSON). They hold raw
+    // values, so they are never served by the API.
     requestJson: text("request_json").notNull(),
+    readName: text("read_name").notNull().default(""),
+    pathsJson: text("paths_json").notNull().default("[]"),
+    expectedJson: text("expected_json").notNull().default("{}"),
+    // Body that puts the snapshot value back (JSON), built before sending.
+    restoreJson: text("restore_json"),
+    // Ids of the snapshots taken before sending, one per read in the write's
+    // registry snapshotReads plus the verify read (JSON array). snapshotId is
+    // the verify read's. No foreign key: snapshots are swept on their own clock.
+    snapshotId: integer("snapshot_id"),
+    snapshotIdsJson: text("snapshot_ids_json").notNull().default("[]"),
+    // Which Deco the job is for: "fake" | "live", and the pinned SSH host key
+    // when the snapshot was taken. A restart only resumes a job on the same
+    // Deco, and a restore is refused on another one.
+    mode: text("mode", { enum: ["fake", "live"] })
+      .notNull()
+      .default("fake"),
+    hostKey: text("host_key"),
+    // End of the post-write lockout while router_busy (UTC epoch ms).
+    busyUntil: integer("busy_until"),
+    // The restore is attempted once; this marks it so a restart never repeats it.
+    restoreAttempted: integer("restore_attempted", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),

@@ -18,6 +18,7 @@
 //   events, ...) are skipped, never treated as a reply.
 
 import { createHash } from "node:crypto";
+import net from "node:net";
 import type { Duplex } from "node:stream";
 import { Client, type Algorithms, type ClientChannel } from "ssh2";
 import { limits } from "../limits.ts";
@@ -76,6 +77,24 @@ const STATUS_NAMES: Record<number, string> = {
 const hex = (opcode: number) => `0x${opcode.toString(16).padStart(4, "0")}`;
 
 // --- Errors ---
+
+// True when host:port accepts a TCP connection and the SSH server greets us
+// (its identification line, which it sends unprompted). We send nothing and
+// never start the handshake: no auth, no login, so it is safe to repeat while
+// the control port may be shut. A port that accepts and drops counts as shut.
+export function probePort(host: string, port: number, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (up: boolean) => {
+      socket.destroy();
+      resolve(up);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("data", () => done(true));
+    socket.once("error", () => done(false));
+    socket.once("close", () => done(false));
+  });
+}
 
 export class TransportError extends Error {
   override name = "TransportError";

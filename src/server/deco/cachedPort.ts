@@ -1,0 +1,38 @@
+// Cached-read fallback for the app's reads. While the write gate's lockout is
+// running (the control port is shut after a write) a read is answered from the
+// last successful read of that name instead of knocking on the locked port.
+// The gate itself reads through the raw port, never this wrapper.
+
+import type { RouterPort } from "./port.ts";
+
+export class RouterBusyError extends Error {
+  override name = "RouterBusyError";
+  constructor(name: string) {
+    super(`the Deco is busy after a write and "${name}" has no cached read yet`);
+  }
+}
+
+export type CachedPort = RouterPort & {
+  // True when the last read of `name` was served from cache.
+  isStale(name: string): boolean;
+};
+
+export function withReadCache(port: RouterPort, lockout: { locked(): boolean }): CachedPort {
+  const cache = new Map<string, unknown>();
+  const stale = new Set<string>();
+  return {
+    async read(name, opts) {
+      if (lockout.locked()) {
+        if (!cache.has(name)) throw new RouterBusyError(name);
+        stale.add(name);
+        return cache.get(name);
+      }
+      const value = await port.read(name, opts);
+      cache.set(name, value);
+      stale.delete(name);
+      return value;
+    },
+    write: (name, body, opts) => port.write(name, body, opts),
+    isStale: (name) => stale.has(name),
+  };
+}

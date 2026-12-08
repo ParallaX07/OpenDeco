@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { makeTempDb } from "./testDb.ts";
+import { readFileSync } from "node:fs";
+import { DB_FILE, closeDb, dbFileFor, openDb } from "./client.ts";
+import { MIGRATIONS_DIR, makeTempDb } from "./testDb.ts";
 
 const EXPECTED_TABLES = [
   "app_settings",
@@ -39,6 +41,28 @@ describe("migrations", () => {
     const count = reopened.$client
       .prepare("SELECT count(*) AS n FROM __drizzle_migrations")
       .get() as { n: number };
-    expect(count.n).toBe(1);
+    expect(count.n).toBe(2); // one row per migration file
+  });
+
+  it("keeps fake and live data in separate files", () => {
+    expect(dbFileFor("fake")).not.toBe(dbFileFor("live"));
+    expect(dbFileFor("live")).toBe(DB_FILE);
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const fakeDb = openDb(t.dir, MIGRATIONS_DIR, dbFileFor("fake"));
+    fakeDb.$client.exec("INSERT INTO app_settings VALUES ('k','1',1)");
+    const liveDb = openDb(t.dir, MIGRATIONS_DIR, dbFileFor("live"));
+    expect(liveDb.$client.prepare("SELECT count(*) AS n FROM app_settings").get()).toEqual({
+      n: 0,
+    });
+    closeDb(fakeDb);
+    closeDb(liveDb);
+  });
+
+  it("the server and `vp dev` both open the DB file chosen by the mode", () => {
+    for (const file of ["../index.ts", "../../../vite.config.ts"]) {
+      const text = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(text, file).toMatch(/openDb\([^)]*dbFileFor\(env\.DECO_MODE\)/);
+    }
   });
 });

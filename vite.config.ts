@@ -25,11 +25,11 @@ function honoDevServer(): Plugin {
           const { loadDotEnv, parseEnv } = await ssr.runner.import("/src/server/env.ts");
           const { registerSecrets } = await ssr.runner.import("/src/server/log.ts");
           const { createApp } = await ssr.runner.import("/src/server/app.ts");
-          const { openDb } = await ssr.runner.import("/src/server/db/client.ts");
+          const { dbFileFor, openDb } = await ssr.runner.import("/src/server/db/client.ts");
           loadDotEnv();
           const env = parseEnv();
           registerSecrets(env);
-          db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
+          db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor(env.DECO_MODE));
           // The fake Deco (default) or the live adapter, kept across requests.
           const { createRouter } = await ssr.runner.import("/src/server/deco/router.ts");
           router ??= createRouter(env, db) as NonNullable<typeof router>;

@@ -26,6 +26,7 @@ import {
   SshConnectError,
   Transport,
   holdsSession,
+  probePort,
   type ConnectOptions,
   type TmpReply,
 } from "./transport.ts";
@@ -55,6 +56,8 @@ export type SessionDeps = {
   // One login for the life of this session: once a link has existed, any later
   // need to log in throws SingleLoginEndedError instead. For live scripts.
   singleLogin?: boolean;
+  // TCP reachability check for probeReachable (a stub in tests).
+  probe?: (host: string, port: number, timeoutMs: number) => Promise<boolean>;
 };
 
 export type SessionState =
@@ -100,6 +103,7 @@ export type SessionRefusal =
   | "not_in_registry"
   | "wrong_kind"
   | "no_gate_ticket"
+  | "wrong_area"
   | "guarded"
   | "read_only";
 
@@ -121,6 +125,17 @@ export class SingleLoginEndedError extends SessionUnavailableError {
   }
 }
 
+// A failure that happened before anything reached the Deco: the session refused,
+// could not log in, or the connection failed before credentials were sent.
+export const failedBeforeSending = (err: unknown): boolean =>
+  err instanceof SessionRefusedError ||
+  err instanceof SessionUnavailableError ||
+  (err instanceof SshConnectError && !err.credentialsSent);
+
+// `existingLinkOnly`: use the live link or throw SessionUnavailableError; never
+// connect or log in for this request (the gate's read-back and same-link restore).
+export type LinkOptions = { existingLinkOnly?: boolean };
+
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
 export class DecoSession {
@@ -130,6 +145,7 @@ export class DecoSession {
   readonly #connect: (opts: ConnectOptions) => Promise<DecoLink>;
   readonly #hostKeySetting: string;
   readonly #singleLogin: boolean;
+  readonly #probe: NonNullable<SessionDeps["probe"]>;
   #hadLink = false;
 
   #link: DecoLink | undefined;
@@ -153,6 +169,7 @@ export class DecoSession {
     this.#connect = deps.connect ?? ((opts) => Transport.connect(opts));
     this.#hostKeySetting = deps.hostKeySetting ?? HOST_KEY_SETTING;
     this.#singleLogin = deps.singleLogin ?? false;
+    this.#probe = deps.probe ?? probePort;
   }
 
   status(): SessionStatus {
@@ -183,12 +200,12 @@ export class DecoSession {
 
   // A read of a registry opcode: an empty body (`{"config_version"}`). Opens the
   // session on demand, serialized with every other request, one login attempt.
-  async read(opcode: number): Promise<TmpReply> {
+  async read(opcode: number, opts: LinkOptions = {}): Promise<TmpReply> {
     const entry = REGISTRY.find((e) => e.opcode === opcode);
     if (!entry) throw new SessionRefusedError("not_in_registry", "opcode is not in the registry");
     if (entry.kind !== "read")
       throw new SessionRefusedError("wrong_kind", `${entry.name} is not a read`);
-    return this.#send(opcode, undefined, false);
+    return this.#send(opcode, undefined, false, opts);
   }
 
   // A write of a registry opcode, with the write gate's ticket. Refused while
@@ -198,6 +215,7 @@ export class DecoSession {
     opcode: number,
     body: Record<string, unknown>,
     ticket: GateTicket,
+    opts: LinkOptions = {},
   ): Promise<TmpReply> {
     if (!isGateTicket(ticket)) {
       throw new SessionRefusedError("no_gate_ticket", "writes go through the write gate only");
@@ -206,21 +224,28 @@ export class DecoSession {
     if (!entry) throw new SessionRefusedError("not_in_registry", "opcode is not in the registry");
     if (entry.kind !== "write")
       throw new SessionRefusedError("wrong_kind", `${entry.name} is not a write`);
+    if (ticket.area !== entry.area) {
+      throw new SessionRefusedError("wrong_area", "the ticket is for another write area");
+    }
     if ((entry.guarded || isGuardedOpcode(opcode)) && !ENABLED_GUARDED.has(opcode)) {
       throw new SessionRefusedError(
         "guarded",
         `${entry.name} is in the guarded tier and not enabled`,
       );
     }
-    return this.#send(opcode, body, true);
+    return this.#send(opcode, body, true, opts);
   }
 
   #send(
     opcode: number,
     body: Record<string, unknown> | undefined,
     isWrite: boolean,
+    opts: LinkOptions,
   ): Promise<TmpReply> {
     return this.#serial(async () => {
+      if (opts.existingLinkOnly && (!this.#link || this.#link.failure)) {
+        throw new SessionUnavailableError("disconnected", "there is no live Deco link to reuse");
+      }
       const link = await this.#ensureLink();
       try {
         if (isWrite && this.#readOnlyReason) {
@@ -239,6 +264,18 @@ export class DecoSession {
         this.#armIdleTimer();
       }
     });
+  }
+
+  // Is the control port accepting TCP connections? A TDP datagram finds the
+  // port (the SSH port can stay shut until one arrives), then a bare connect:
+  // no SSH, no login, no session slot. For the gate's post-write waits; callers
+  // space the calls at least `lockedPortProbeGapMs` apart.
+  async probeReachable(): Promise<boolean> {
+    const host = this.#config.host;
+    if (!host || this.#closed) return false;
+    const tdp = await this.#discover(host);
+    if (!tdp?.sshAccess) return false;
+    return this.#probe(host, tdp.port, limits.probeConnectTimeoutMs);
   }
 
   // "Release for the app": drop the Deco session now and stay away for

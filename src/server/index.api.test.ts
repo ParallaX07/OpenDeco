@@ -25,11 +25,12 @@ describe("GET /api/health", () => {
     });
   });
 
-  it("rejects any DECO_WRITES value other than off", () => {
-    expect(() => parseEnv({ DECO_WRITES: "led" })).toThrow(
-      /DECO_WRITES: DECO_WRITES must be "off"/,
-    );
+  it("parses DECO_WRITES as a list of known areas, off by default", () => {
+    expect(() => parseEnv({ DECO_WRITES: "wifi" })).toThrow(/DECO_WRITES/);
+    expect(() => parseEnv({ DECO_WRITES: "off,led" })).toThrow(/DECO_WRITES/);
     expect(parseEnv({ DECO_WRITES: " OFF " }).DECO_WRITES).toEqual([]);
+    expect(parseEnv({}).DECO_WRITES).toEqual([]);
+    expect(parseEnv({ DECO_WRITES: "led, LED" }).DECO_WRITES).toEqual(["led"]);
   });
 
   it("answers an unhandled route error with a generic 500", async () => {

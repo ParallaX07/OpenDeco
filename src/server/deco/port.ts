@@ -11,13 +11,14 @@
 
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
-import type { DecoSession } from "./session.ts";
+import type { DecoSession, LinkOptions } from "./session.ts";
 import { isGateTicket, type GateTicket } from "./ticket.ts";
 
 export type PortRefusal =
   | "no_gate_ticket"
   | "unknown_name"
   | "wrong_kind"
+  | "wrong_area"
   | "unverified"
   | "guarded"
   | "bad_body";
@@ -40,11 +41,11 @@ export type WriteOptions = {
   // Lets a write below m4-verified through. Only scripts/live/ may pass it,
   // with the user present. It never lifts the denylist or the guarded tier.
   allowUnverified?: boolean;
-};
+} & LinkOptions;
 
 export interface RouterPort {
   // The `result` of a read, parsed with the registry's schema when it has one.
-  read(name: string): Promise<unknown>;
+  read(name: string, opts?: LinkOptions): Promise<unknown>;
   write(name: string, body: WriteBody, opts: WriteOptions): Promise<unknown>;
 }
 
@@ -59,9 +60,9 @@ function lookup(name: string, kind: RegistryEntry["kind"]): RegistryEntry {
 
 export function createLivePort(session: Pick<DecoSession, "read" | "write">): RouterPort {
   return {
-    async read(name) {
+    async read(name, opts) {
       const entry = lookup(name, "read");
-      const reply = await session.read(entry.opcode);
+      const reply = await session.read(entry.opcode, opts);
       return entry.bodySchema ? entry.bodySchema.parse(reply.result) : reply.result;
     },
 
@@ -70,6 +71,12 @@ export function createLivePort(session: Pick<DecoSession, "read" | "write">): Ro
         throw new PortRefusedError("no_gate_ticket", "writes go through the write gate only");
       }
       const entry = lookup(name, "write");
+      if (opts.ticket.area !== entry.area) {
+        throw new PortRefusedError(
+          "wrong_area",
+          `the ticket is for "${opts.ticket.area}", "${name}" is in "${entry.area}"`,
+        );
+      }
       const unverifiable = entry.grade === "absent" || entry.grade === "rejected";
       if (unverifiable || (entry.grade !== "m4-verified" && !opts.allowUnverified)) {
         throw new PortRefusedError("unverified", `"${name}" is ${entry.grade}, below m4-verified`);
@@ -86,7 +93,9 @@ export function createLivePort(session: Pick<DecoSession, "read" | "write">): Ro
       ) {
         throw new PortRefusedError("bad_body", 'a write body is {"operation", "params"}');
       }
-      const reply = await session.write(entry.opcode, body, opts.ticket);
+      const reply = await session.write(entry.opcode, body, opts.ticket, {
+        existingLinkOnly: opts.existingLinkOnly,
+      });
       return reply.result;
     },
   };

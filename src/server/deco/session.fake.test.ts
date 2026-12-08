@@ -47,6 +47,7 @@ afterAll(() => fake.stop());
 beforeEach(() => {
   fake.set({ ...DEFAULT_BEHAVIOR });
   fake.resetStats();
+  fake.resetState();
   t = makeTempDb();
   // Real sockets, so real time: shrink the waits instead of faking the clock.
   restoreLimits = overrideLimits({
@@ -143,6 +144,18 @@ describe("session against the fake Deco", () => {
     await expect(session.read(OP_DEVICES)).rejects.toBeInstanceOf(SshConnectError);
     expect(fake.stats.authAttempts).toBe(1);
     expect(loginLockRepo.get(t.db).locked).toBe(true);
+  });
+
+  it("probeReachable is a bare TCP connect: no SSH login, false while the port is shut", async () => {
+    const session = makeSession();
+    expect(await session.probeReachable()).toBe(true);
+    expect(fake.stats).toMatchObject({ authAttempts: 0, logins: 0, channels: 0 });
+    fake.set({ lockoutMs: 400, lockoutCloseAfterMs: 100 });
+    await session.read(OP_DEVICES);
+    await session.write(OP_LED_SET, LED_ON, ticket());
+    await expect.poll(() => fake.openConnections()).toBe(0);
+    expect(await session.probeReachable()).toBe(false);
+    expect(fake.stats.authAttempts).toBe(1); // only the one real login
   });
 
   it("a refused connection (lockout window) is not a failed login: no lock, retry later", async () => {

@@ -1,0 +1,137 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { makeTempDb } from "../db/testDb.ts";
+import type { RouterPort } from "../deco/port.ts";
+import { REGISTRY } from "../deco/registry.ts";
+import { createGate, type WriteSpec } from "./jobs.ts";
+import { createLockout } from "./lockout.ts";
+import { GateRefusedError } from "./policy.ts";
+
+let cleanup: (() => void) | undefined;
+afterEach(() => cleanup?.());
+
+// A port that fails the test if anything reaches it.
+const touched: string[] = [];
+const port: RouterPort = {
+  read: async (n) => void touched.push(`read ${n}`),
+  write: async (n) => void touched.push(`write ${n}`),
+};
+
+function gateWith(over: { enabledAreas?: string[]; allowUnverified?: boolean } = {}) {
+  const t = makeTempDb();
+  cleanup = () => t.cleanup();
+  touched.length = 0;
+  const gate = createGate({
+    db: t.db,
+    port,
+    mode: "fake",
+    session: {
+      status: () => ({ readOnly: false, firmware: null }) as never,
+      probeReachable: async () => true,
+    },
+    lockout: createLockout(),
+    enabledAreas: over.enabledAreas ?? ["led"],
+    allowUnverified: over.allowUnverified,
+  });
+  return gate;
+}
+
+const spec = (over: Partial<WriteSpec> = {}): WriteSpec => ({
+  area: "led",
+  write: "AUTO_LED_SET",
+  read: "AUTO_LED_GET",
+  body: { operation: "set", params: { enable: false } },
+  paths: ["enable"],
+  restore: () => ({ operation: "set", params: { enable: true } }),
+  ...over,
+});
+
+const refusal = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (err) {
+    expect(err).toBeInstanceOf(GateRefusedError);
+    return (err as GateRefusedError).reason;
+  }
+  return "not refused";
+};
+
+describe("gate policy", () => {
+  it("refuses a write when its area is off (writes default to off)", () => {
+    expect(refusal(() => gateWith({ enabledAreas: [] }).submit(spec()))).toBe("area_off");
+    expect(touched).toEqual([]);
+  });
+
+  it("refuses a write below m4-verified unless the gate allows unverified", () => {
+    const entry = REGISTRY.find((e) => e.name === "AUTO_LED_SET")!;
+    expect(entry.grade).not.toBe("m4-verified");
+    expect(refusal(() => gateWith().submit(spec()))).toBe("unverified");
+    expect(touched).toEqual([]);
+  });
+
+  it("refuses a guarded opcode even with allowUnverified", () => {
+    const g = gateWith({ enabledAreas: ["ipv6"], allowUnverified: true });
+    expect(
+      refusal(() => g.submit(spec({ area: "ipv6", write: "IPV6_SET", read: "IPV6_GET" }))),
+    ).toBe("guarded");
+    expect(touched).toEqual([]);
+  });
+
+  it("refuses a spec whose area is not the write's registry area", () => {
+    const g = gateWith({ enabledAreas: ["led", "clients"], allowUnverified: true });
+    expect(refusal(() => g.submit(spec({ area: "clients" })))).toBe("wrong_area");
+    expect(touched).toEqual([]);
+  });
+
+  it("refuses names that are not registry writes/reads", () => {
+    const g = gateWith({ allowUnverified: true });
+    expect(refusal(() => g.submit(spec({ write: "AUTO_LED_GET" })))).toBe("unknown_write");
+    expect(refusal(() => g.submit(spec({ read: "AUTO_LED_SET" })))).toBe("unknown_read");
+    expect(refusal(() => g.submit(spec({ write: "NOPE" })))).toBe("unknown_write");
+  });
+
+  it("refuses a malformed spec before queueing anything", () => {
+    const g = gateWith({ allowUnverified: true });
+    expect(refusal(() => g.submit(spec({ restore: undefined })))).toBe("bad_spec");
+    expect(refusal(() => g.submit(spec({ paths: [] })))).toBe("bad_spec");
+    expect(refusal(() => g.submit(spec({ paths: ["time_begin"] })))).toBe("bad_spec");
+  });
+});
+
+describe("allowUnverified stays out of app code", () => {
+  const src = join(import.meta.dirname, "..", "..");
+  const files: { path: string; text: string }[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== "node_modules") walk(full);
+      } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+        files.push({ path: relative(src, full), text: readFileSync(full, "utf8") });
+      }
+    }
+  };
+  walk(src);
+
+  it("is mentioned only by the port, the gate and the env-free policy code", () => {
+    const allowlist = [
+      "server/deco/denylist.ts", // comment
+      "server/deco/port.ts",
+      "server/deco/registry.ts", // comment
+      "server/gate/jobs.ts",
+      "server/gate/policy.ts",
+    ];
+    const mentions = files.filter((f) => f.text.includes("allowUnverified")).map((f) => f.path);
+    expect(mentions.toSorted()).toEqual(allowlist);
+  });
+
+  it("no source file passes it to createGate", () => {
+    for (const f of files) {
+      if (f.path === "server/gate/jobs.ts") continue;
+      for (const m of f.text.matchAll(/createGate\(([\s\S]*?)\n?\}\);/g)) {
+        expect(m[1], f.path).not.toContain("allowUnverified");
+      }
+    }
+  });
+});

@@ -27,7 +27,7 @@ describe("read", () => {
     const s = fakeSession();
     const port = createLivePort(s);
     expect(await port.read("CLIENT_LIST_GET")).toEqual({ sent: true });
-    expect(s.read).toHaveBeenCalledWith(0x4012);
+    expect(s.read).toHaveBeenCalledWith(0x4012, undefined);
   });
 
   it("refuses unknown names and writes", async () => {
@@ -63,7 +63,20 @@ describe("write", () => {
     );
     expect(s.write).not.toHaveBeenCalled();
     await port.write("AUTO_LED_SET", BODY, { ticket: ticket(), allowUnverified: true });
-    expect(s.write).toHaveBeenCalledWith(0x401b, BODY, expect.anything());
+    expect(s.write).toHaveBeenCalledWith(0x401b, BODY, expect.anything(), {
+      existingLinkOnly: undefined,
+    });
+  });
+
+  it("refuses a ticket minted for another write area", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    const wrong = mintGateTicket({ area: "wifi", jobId: 1 });
+    const e = await refusal(
+      port.write("AUTO_LED_SET", BODY, { ticket: wrong, allowUnverified: true }),
+    );
+    expect(e.reason).toBe("wrong_area");
+    expect(s.write).not.toHaveBeenCalled();
   });
 
   it("refuses guarded writes even with a ticket and allowUnverified", async () => {
@@ -71,7 +84,10 @@ describe("write", () => {
     const port = createLivePort(s);
     for (const entry of REGISTRY.filter((e) => e.kind === "write" && GUARDED.has(e.opcode))) {
       const e = await refusal(
-        port.write(entry.name, BODY, { ticket: ticket(), allowUnverified: true }),
+        port.write(entry.name, BODY, {
+          ticket: mintGateTicket({ area: entry.area!, jobId: 1 }),
+          allowUnverified: true,
+        }),
       );
       expect(e.reason, entry.name).toBe("guarded");
     }

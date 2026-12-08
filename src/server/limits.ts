@@ -27,6 +27,19 @@ const values = {
   // headroom. Tighten with M4 canary timings in docs/capabilities.md.
   postWriteLockoutMs: 150 * SECOND,
 
+  // One bare TCP connect to the control port (no SSH) while it may be shut.
+  probeConnectTimeoutMs: 3 * SECOND,
+  // After a write the lock is held until the port has closed and reopened. If it
+  // never closes (the X55 closed 5-14 s after a write), the lock ends this long
+  // after the write. ceiling: 25 s, tune it after the M4 canary has measured
+  // when (and whether) the control port closes.
+  lockNeverClosedCutoffMs: 25 * SECOND,
+
+  // --- Write gate ---
+  // Rows `GET /api/audit` returns at most (newest first).
+  // ceiling: one screen of history; page by `before` id if more is needed.
+  auditListMax: 100,
+
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).
@@ -72,6 +85,8 @@ const values = {
   // Events (client join/leave, node up/down) are small; 90 days covers a
   // quarter of history for the activity views.
   eventRetentionMs: 90 * DAY,
+  // Finished write jobs and their audit rows (the change history).
+  writeJobRetentionMs: 90 * DAY,
   // How often the retention sweep runs (also once at start).
   retentionSweepMs: 6 * 60 * MINUTE,
 } as const;

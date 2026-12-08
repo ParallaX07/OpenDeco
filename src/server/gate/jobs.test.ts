@@ -1,0 +1,534 @@
+// The gate end to end: gate -> RouterPort -> DecoSession -> real ssh2 -> the
+// fake Deco, with a temp SQLite; plus a scripted port for the cases the fake
+// cannot make. Waits are shrunk through overrideLimits.
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { makeTempDb } from "../db/testDb.ts";
+import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "../deco/fake/index.ts";
+import { loadFixtures } from "../deco/fake/fixtures.ts";
+import { createLivePort, type RouterPort, type WriteBody } from "../deco/port.ts";
+import { DecoSession, SessionUnavailableError, SingleLoginEndedError } from "../deco/session.ts";
+import { discover } from "../deco/tdp.ts";
+import { SshConnectError } from "../deco/transport.ts";
+import { auditRepo } from "../repos/auditRepo.ts";
+import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
+import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
+import { overrideLimits } from "../testing/limits.ts";
+import { createGate, type WriteSpec } from "./jobs.ts";
+import { createLockout } from "./lockout.ts";
+
+const OP_LED_GET = 0x401a;
+const OP_LED_SET = 0x401b;
+const FIXTURE = loadFixtures().reads.get(OP_LED_GET) as Record<string, unknown>;
+
+let fake: FakeDeco;
+let t: ReturnType<typeof makeTempDb>;
+let restoreLimits: () => void;
+const sessions: DecoSession[] = [];
+
+beforeAll(async () => {
+  fake = await startFakeDeco();
+});
+afterAll(() => fake.stop());
+beforeEach(() => {
+  fake.set({ ...DEFAULT_BEHAVIOR });
+  fake.resetStats();
+  fake.resetState();
+  t = makeTempDb();
+  restoreLimits = overrideLimits({
+    minRequestGapMs: 0,
+    lockedPortProbeGapMs: 10,
+    postWriteLockoutMs: 2_000,
+    lockNeverClosedCutoffMs: 60,
+    probeConnectTimeoutMs: 500,
+    requestTimeoutMs: 2_000,
+  });
+});
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.close();
+  restoreLimits();
+  t.cleanup();
+});
+
+function setup(over: { enabledAreas?: string[]; mode?: "fake" | "live" } = {}) {
+  const session = new DecoSession({
+    db: t.db,
+    config: { host: fake.host, email: fake.email, password: fake.password },
+    discover: (host) => discover(host, { port: fake.tdpPort, timeoutMs: 1_000 }),
+  });
+  sessions.push(session);
+  const port = createLivePort(session);
+  const lockout = createLockout();
+  const gate = createGate({
+    db: t.db,
+    mode: over.mode ?? "fake",
+    port,
+    session,
+    lockout,
+    enabledAreas: over.enabledAreas ?? ["led"],
+    // AUTO_LED_SET is upstream-verified until the canary promotes it.
+    allowUnverified: true,
+  });
+  return { gate, port, session, lockout };
+}
+
+const ledBody = (enable: boolean): WriteBody => ({
+  operation: "set",
+  params: { ...FIXTURE, enable },
+});
+const ledSpec = (over: Partial<WriteSpec> = {}): WriteSpec => ({
+  area: "led",
+  write: "AUTO_LED_SET",
+  read: "AUTO_LED_GET",
+  body: ledBody(false),
+  paths: ["enable"],
+  restore: (snapshot) => ({ operation: "set", params: snapshot as Record<string, unknown> }),
+  ...over,
+});
+
+describe("write gate against the fake Deco", () => {
+  it("happy path: snapshot, send, immediate read-back, done, audited", async () => {
+    const { gate, port } = setup();
+    const { jobId, finished } = gate.submit(ledSpec());
+    const job = await finished;
+
+    expect(job).toMatchObject({ id: jobId, state: "done", error: null, name: "AUTO_LED_SET" });
+    expect(job).toMatchObject({ mode: "fake", disruptive: false });
+    expect(job.hostKey).toBe(sessions[0]!.status().pinnedFingerprint);
+    expect(fake.stats.writes).toBe(1);
+    expect(await port.read("AUTO_LED_GET")).toMatchObject({ enable: false });
+    const snap = snapshotsRepo.latest(t.db, OP_LED_GET)!;
+    expect(snap.json).toEqual(FIXTURE);
+    expect(job.snapshotId).toBe(snap.id);
+    const rows = auditRepo.list(t.db, { limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      result: "done",
+      jobId,
+      before: { enable: true },
+      after: { enable: false },
+    });
+  });
+
+  it("reads back at once on the same link: no wait, no second login", async () => {
+    restoreLimits();
+    restoreLimits = overrideLimits({
+      minRequestGapMs: 0,
+      lockedPortProbeGapMs: 1_000, // a wait before the read-back would show
+      lockNeverClosedCutoffMs: 1_000,
+      requestTimeoutMs: 2_000,
+    });
+    const { gate } = setup();
+    const started = Date.now();
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("done");
+    expect(Date.now() - started).toBeLessThan(800);
+    expect(fake.stats.logins).toBe(1);
+  });
+
+  it("holds the lock after the job until the port has reopened (or never closed)", async () => {
+    const { gate, lockout } = setup();
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("done");
+    // The port never closed: the lock lasts until the cutoff, then lets go.
+    expect(lockout.locked()).toBe(true);
+    await gate.submit(ledSpec({ body: ledBody(true) })).finished; // starts after the hold
+    expect(fake.stats.writes).toBe(2);
+  });
+
+  it("a write that does not apply is 'not applied': no restore is sent", async () => {
+    const { gate } = setup();
+    fake.set({ writesStick: false });
+    const job = await gate.submit(ledSpec()).finished;
+
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/not applied/);
+    expect(fake.stats.writes).toBe(1);
+    // until the canary has measured the read-after-ACK delay, even this stops writes
+    expect(gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
+  it("disruptive mismatch: no automatic action, writes stop until cleared", async () => {
+    const { gate } = setup();
+    fake.set({ writesStick: false });
+    const job = await gate.submit(ledSpec({ disruptive: true, restore: undefined })).finished;
+
+    expect(job.state).toBe("failed");
+    expect(job.disruptive).toBe(true);
+    expect(fake.stats.writes).toBe(1);
+    expect(gate.writesStopped()).toMatchObject({ jobId: job.id });
+    expect(() => gate.submit(ledSpec())).toThrow(/writes are stopped/);
+    gate.clearWritesStopped();
+    fake.set({ writesStick: true });
+    expect((await gate.submit(ledSpec()).finished).state).toBe("done");
+  });
+
+  it("a caller can only raise disruptive, never lower the registry's", async () => {
+    const { gate } = setup();
+    const raised = gate.submit(ledSpec({ disruptive: true, restore: undefined }));
+    expect((await raised.finished).disruptive).toBe(true);
+    expect(writeJobsRepo.get(t.db, raised.jobId)!.disruptive).toBe(true);
+  });
+
+  it("waits out a shut control port with connect-only probes, logging in once", async () => {
+    const { gate } = setup();
+    fake.set({ lockoutMs: 300, lockoutCloseAfterMs: 1 });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("done");
+    await gate.submit(ledSpec({ body: ledBody(true) })).finished; // waits for the hold
+    expect(fake.stats.refusedConnections).toBeGreaterThan(0);
+    // Two jobs, each one login (initial + after the port reopened), no probe logins.
+    expect(fake.stats.authAttempts).toBeLessThanOrEqual(3);
+  });
+
+  it("serializes jobs: the second starts after the first is done", async () => {
+    const { gate } = setup();
+    const a = gate.submit(ledSpec());
+    const b = gate.submit(ledSpec({ body: ledBody(true) }));
+    expect((await b.finished).state).toBe("done");
+    expect((await a.finished).state).toBe("done");
+    expect(writeJobsRepo.get(t.db, a.jobId)!.updatedAt).toBeLessThanOrEqual(
+      writeJobsRepo.get(t.db, b.jobId)!.updatedAt,
+    );
+  });
+
+  it("refuses to queue while another process has a job in flight", async () => {
+    const { gate } = setup();
+    const at = Date.now();
+    writeJobsRepo.create(t.db, {
+      area: "led",
+      name: "AUTO_LED_SET",
+      opcode: OP_LED_SET,
+      requestJson: "{}",
+      createdAt: at,
+      updatedAt: at,
+    }); // state queued, and not owned by this gate
+    expect(() => gate.submit(ledSpec())).toThrow(/another write job is in flight/);
+    expect(fake.stats.writes).toBe(0);
+  });
+
+  it("fails without sending when the firmware is not the verified one", async () => {
+    const { gate } = setup();
+    fake.set({ firmware: "9.9.9 Build 1" });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/read-only/);
+    expect(fake.stats.writes).toBe(0);
+  });
+});
+
+describe("restart (resume)", () => {
+  function sendingJob(over: { enable: boolean; mode?: "fake" | "live"; hostKey?: string }) {
+    const at = Date.now();
+    const snapshotId = snapshotsRepo.insert(t.db, {
+      opcode: OP_LED_GET,
+      name: "AUTO_LED_GET",
+      json: FIXTURE,
+      readAt: at,
+      firmware: null,
+    });
+    const id = writeJobsRepo.create(t.db, {
+      area: "led",
+      name: "AUTO_LED_SET",
+      opcode: OP_LED_SET,
+      disruptive: false,
+      mode: over.mode ?? "fake",
+      requestJson: JSON.stringify(ledBody(over.enable)),
+      readName: "AUTO_LED_GET",
+      pathsJson: JSON.stringify(["enable"]),
+      expectedJson: JSON.stringify({ enable: over.enable }),
+      createdAt: at,
+      updatedAt: at,
+    });
+    writeJobsRepo.update(
+      t.db,
+      id,
+      {
+        state: "sending",
+        snapshotId,
+        hostKey: over.hostKey ?? null,
+        restoreJson: JSON.stringify(ledBody(true)),
+      },
+      at,
+    );
+    return id;
+  }
+
+  it("verifies a job that was sending and never re-sends the write", async () => {
+    // The write had landed before the restart.
+    await setup().gate.submit(ledSpec()).finished;
+    fake.resetStats();
+    const id = sendingJob({ enable: false });
+    await setup().gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "done" });
+    expect(fake.stats.writes).toBe(0);
+  });
+
+  it("a mismatch on resume stops writes and sends no restore", async () => {
+    const id = sendingJob({ enable: false }); // the fake still has enable: true
+    const { gate } = setup();
+    await gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "failed" });
+    expect(fake.stats.writes).toBe(0);
+    expect(gate.writesStopped()).toMatchObject({ jobId: id });
+  });
+
+  it("a job made against another host key is failed and stops writes, never restored", async () => {
+    const id = sendingJob({ enable: false, hostKey: "SHA256:someoneelse" });
+    const { gate } = setup();
+    await gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "failed" });
+    expect(writeJobsRepo.get(t.db, id)!.error).toMatch(/host key/);
+    expect(fake.stats.writes).toBe(0);
+    expect(gate.writesStopped()).toBeDefined();
+  });
+
+  it("leaves a job from the other mode alone", async () => {
+    const id = sendingJob({ enable: false, mode: "live" });
+    await setup({ mode: "fake" }).gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "sending" });
+    expect(fake.stats.requests[OP_LED_GET] ?? 0).toBe(0);
+  });
+
+  it("drops a job that was never sent", async () => {
+    const { gate } = setup();
+    const at = Date.now();
+    const id = writeJobsRepo.create(t.db, {
+      area: "led",
+      name: "AUTO_LED_SET",
+      opcode: OP_LED_SET,
+      disruptive: false,
+      requestJson: JSON.stringify(ledBody(false)),
+      createdAt: at,
+      updatedAt: at,
+    });
+    await gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "failed" });
+    expect(fake.stats.writes).toBe(0);
+  });
+});
+
+// A scripted port: the cases the fake cannot make.
+describe("write gate with a scripted port", () => {
+  type Script = {
+    reads?: (name: string, n: number) => unknown;
+    onWrite?: (body: WriteBody, n: number) => void;
+    // Throws on a write/read that insists on the existing link (no link here).
+    noLink?: boolean;
+    reachable?: boolean;
+  };
+  function scripted(script: Script, specArea = "led") {
+    const sent: WriteBody[] = [];
+    const readNames: string[] = [];
+    const linkOnly: { reads: boolean[]; writes: boolean[] } = { reads: [], writes: [] };
+    const status = {
+      readOnly: false,
+      readOnlyReason: null,
+      firmware: "fw",
+      pinnedFingerprint: "fp",
+      state: "connected",
+    };
+    const port: RouterPort = {
+      read: async (name, opts) => {
+        linkOnly.reads.push(Boolean(opts?.existingLinkOnly));
+        readNames.push(name);
+        return script.reads!(name, readNames.length);
+      },
+      write: async (_name, body, opts) => {
+        linkOnly.writes.push(Boolean(opts.existingLinkOnly));
+        if (script.noLink && opts.existingLinkOnly) {
+          throw new SessionUnavailableError("disconnected", "no live link");
+        }
+        sent.push(body);
+        script.onWrite?.(body, sent.length);
+      },
+    };
+    const gate = createGate({
+      db: t.db,
+      mode: "fake",
+      port,
+      session: {
+        status: () => status as never,
+        probeReachable: async () => script.reachable ?? true,
+      },
+      lockout: createLockout(),
+      enabledAreas: [specArea],
+      allowUnverified: true,
+    });
+    return { gate, sent, readNames, status, linkOnly };
+  }
+  const led = (enable: unknown) => ({ ...FIXTURE, enable });
+
+  it("a different value is restored at once, once (restored)", async () => {
+    // snapshot true; read-back "weird" (neither); after the restore: true again
+    const values = [led(true), led("weird"), led(true)];
+    const { gate, sent } = scripted({ reads: () => values.shift() });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job).toMatchObject({ state: "restored", restoreAttempted: true });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.params).toEqual(FIXTURE);
+    expect(auditRepo.list(t.db, { limit: 10 }).map((r) => r.result)).toEqual([
+      "restored",
+      "mismatch",
+    ]);
+    expect(gate.writesStopped()).toBeUndefined();
+  });
+
+  it("the immediate read-back and the restore use only the existing link", async () => {
+    const values = [led(true), led("weird"), led(true)];
+    const s = scripted({ reads: () => values.shift() });
+    await s.gate.submit(ledSpec()).finished;
+    // reads: snapshot (any link), immediate read-back, post-restore read-back
+    expect(s.linkOnly.reads).toEqual([false, true, true]);
+    // writes: the write itself (may log in), then the same-link restore
+    expect(s.linkOnly.writes).toEqual([false, true]);
+  });
+
+  it("with no link to restore on, the restore fails and writes stop", async () => {
+    const values = [led(true), led("weird")];
+    const s = scripted({ reads: () => values.shift(), noLink: true });
+    // the first write is sent normally; only the restore insists on the link
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/restore was refused/);
+    expect(s.sent).toHaveLength(1);
+    expect(s.gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
+  it("a restore that does not verify ends failed and stops writes", async () => {
+    const values = [led(true), led("weird"), led("still weird")];
+    const { gate, sent } = scripted({ reads: () => values.shift() });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(sent).toHaveLength(2);
+    expect(gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
+  it("refuses to restore when the firmware changed since the snapshot", async () => {
+    const values = [led(true), led("weird")];
+    const s = scripted({
+      reads: () => values.shift(),
+      onWrite: () => void (s.status.firmware = "other"),
+    });
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/restore is refused/);
+    expect(s.sent).toHaveLength(1);
+    expect(s.gate.writesStopped()).toBeDefined();
+  });
+
+  it("stops writes when the host key changed under a job", async () => {
+    const values = [led(true), led(false)];
+    const s = scripted({
+      reads: () => values.shift(),
+      onWrite: () => void (s.status.pinnedFingerprint = "other"),
+    });
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/host key/);
+    expect(s.gate.writesStopped()).toBeDefined();
+  });
+
+  it("snapshots every read the write affects, plus the verify read", async () => {
+    const s = scripted(
+      {
+        reads: (name) =>
+          name === "CLIENT_LIST_GET" ? { client_list: [], marker: 1 } : { black_list: [] },
+        onWrite: () => undefined,
+      },
+      "clients",
+    );
+    const spec: WriteSpec = {
+      area: "clients",
+      write: "CLIENT_LIST_BLOCK",
+      read: "CLIENT_LIST_GET",
+      body: { operation: "block", params: { marker: 1 } },
+      paths: ["marker"],
+      restore: () => ({ operation: "unblock", params: {} }),
+    };
+    const job = await s.gate.submit(spec).finished;
+    // CLIENT_LIST_GET + BLOCKED_LIST_GET before the write, then the read-back.
+    expect(s.readNames.slice(0, 2).toSorted()).toEqual(["BLOCKED_LIST_GET", "CLIENT_LIST_GET"]);
+    const ids = JSON.parse(job.snapshotIdsJson) as number[];
+    expect(ids).toHaveLength(2);
+    expect(ids.map((id) => snapshotsRepo.get(t.db, id)!.name).toSorted()).toEqual([
+      "BLOCKED_LIST_GET",
+      "CLIENT_LIST_GET",
+    ]);
+    expect(snapshotsRepo.get(t.db, job.snapshotId!)!.name).toBe("CLIENT_LIST_GET");
+  });
+
+  it("a write that was sent but never verified stops writes", async () => {
+    restoreLimits();
+    restoreLimits = overrideLimits({ lockedPortProbeGapMs: 5, postWriteLockoutMs: 40 });
+    let afterWrite = false;
+    const s = scripted({
+      reads: () => {
+        if (afterWrite) throw new Error("port shut");
+        return led(true);
+      },
+      onWrite: () => void (afterWrite = true),
+      reachable: false,
+    });
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(s.gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
+  it("SingleLoginEndedError ends the wait at once instead of waiting out the window", async () => {
+    restoreLimits();
+    restoreLimits = overrideLimits({ lockedPortProbeGapMs: 5, postWriteLockoutMs: 60_000 });
+    let afterWrite = false;
+    const s = scripted({
+      reads: () => {
+        if (afterWrite) throw new SingleLoginEndedError();
+        return led(true);
+      },
+      onWrite: () => void (afterWrite = true),
+    });
+    const started = Date.now();
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(s.readNames).toHaveLength(3); // snapshot, immediate read-back, one probe
+  });
+
+  it("a connection that failed before credentials were sent counts as not sent", async () => {
+    const s = scripted({
+      reads: () => led(true),
+      onWrite: () => {
+        throw new SshConnectError("refused", false);
+      },
+    });
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("failed");
+    expect(s.readNames).toHaveLength(1); // no read-back: nothing was sent
+    expect(s.gate.writesStopped()).toBeUndefined();
+  });
+
+  it("a write that fails after credentials were sent is read back (it may have applied)", async () => {
+    const values = [led(true), led(false)];
+    const s = scripted({
+      reads: () => values.shift(),
+      onWrite: () => {
+        throw new SshConnectError("lost", true);
+      },
+    });
+    const job = await s.gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("done");
+  });
+
+  it("audit rows never hold a secret-looking value", async () => {
+    const values = [{ wifi: { password: "hunter2" } }, { wifi: { password: "new" } }];
+    const { gate } = scripted({ reads: () => values.shift() });
+    const spec = ledSpec({
+      body: { operation: "set", params: { wifi: { password: "new" } } },
+      paths: ["wifi.password"],
+    });
+    await gate.submit(spec).finished;
+    const text = JSON.stringify(auditRepo.list(t.db, { limit: 10 }));
+    expect(text).not.toContain("hunter2");
+    expect(text).not.toContain("new");
+    expect(text).toContain("[redacted]");
+  });
+});

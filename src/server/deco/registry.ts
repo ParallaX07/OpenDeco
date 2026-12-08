@@ -31,6 +31,13 @@ export type RegistryEntry = {
   grade: Grade;
   // Guarded tier (docs/safety.md): refused until a phase enables the opcode.
   guarded: boolean;
+  // Writes only. The write area (a DECO_WRITES entry) the gate checks the ticket
+  // and the caller against, whether the write can cut the user off or change the
+  // mesh (a caller can only raise this), and the reads the gate snapshots in
+  // full before sending (the write's own read is always one of them).
+  area?: string;
+  disruptive?: boolean;
+  snapshotReads?: readonly string[];
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -48,6 +55,7 @@ const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEnt
 const write = (
   name: string,
   opcode: number,
+  meta: { area: string; disruptive?: boolean; reads: readonly string[] },
   grade: Grade = "upstream-verified",
 ): RegistryEntry => ({
   name,
@@ -55,6 +63,9 @@ const write = (
   kind: "write",
   grade,
   guarded: GUARDED.has(opcode),
+  area: meta.area,
+  disruptive: meta.disruptive ?? false,
+  snapshotReads: meta.reads,
 });
 
 // Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
@@ -126,18 +137,30 @@ export const REGISTRY: readonly RegistryEntry[] = [
 
   // --- Writes (docs/capabilities.md, priority features) ---
   // None is m4-verified yet; the first is AUTO_LED_SET, promoted by the LED canary. Below m4-verified a write needs `allowUnverified` (live scripts only).
-  write("IPV6_SET", 0x4007), // X60 write-back (deco-local WRITES.md)
+  write("IPV6_SET", 0x4007, { area: "ipv6", disruptive: true, reads: ["IPV6_GET"] }), // X60 write-back (deco-local WRITES.md)
   // Guarded: not enabled yet. Guest/IoT partials will be normal writes; the
   // gate will tell them apart from main-network writes by body when the Wi-Fi
   // feature enables them.
-  write("WIRELESS_SET", 0x4008),
-  write("CLIENT_LIST_SET", 0x4013),
-  write("CLIENT_LIST_BLOCK", 0x4017),
-  write("BLOCKED_LIST_UNBLOCK", 0x4019),
-  write("AUTO_LED_SET", 0x401b),
-  write("IP_RESERVATION_LIST_ADD", 0x40c1),
-  write("IP_RESERVATION_MODIFY", 0x40c2),
-  write("IP_RESERVATION_LIST_REMOVE", 0x40c3),
+  write("WIRELESS_SET", 0x4008, { area: "wifi", disruptive: true, reads: ["WIRELESS_GET"] }),
+  write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }),
+  write("CLIENT_LIST_BLOCK", 0x4017, {
+    area: "clients",
+    reads: ["CLIENT_LIST_GET", "BLOCKED_LIST_GET"],
+  }),
+  write("BLOCKED_LIST_UNBLOCK", 0x4019, { area: "clients", reads: ["BLOCKED_LIST_GET"] }),
+  write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }),
+  write("IP_RESERVATION_LIST_ADD", 0x40c1, {
+    area: "reservations",
+    reads: ["IP_RESERVATION_LIST_GET"],
+  }),
+  write("IP_RESERVATION_MODIFY", 0x40c2, {
+    area: "reservations",
+    reads: ["IP_RESERVATION_LIST_GET"],
+  }),
+  write("IP_RESERVATION_LIST_REMOVE", 0x40c3, {
+    area: "reservations",
+    reads: ["IP_RESERVATION_LIST_GET"],
+  }),
 ];
 
 const BY_NAME: ReadonlyMap<string, RegistryEntry> = new Map(REGISTRY.map((e) => [e.name, e]));

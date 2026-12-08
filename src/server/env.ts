@@ -14,17 +14,27 @@ const passwordString = z
   .optional()
   .transform((v) => (v === undefined || v === "" ? undefined : v));
 
-// No write area exists yet, so only "off" (the default) is accepted. Parsed to
-// the list of enabled areas, which is empty while writes are off.
-// ceiling: replace with a comma-separated list of z.enum(known areas) when the
-// first write area lands and passes its Test Gate.
+// Write areas the gate knows (src/server/gate/). `led` is the first: the
+// harmless canary. Add an area here only when its Test Gate has passed.
+export const WRITE_AREAS = ["led"] as const;
+export type WriteArea = (typeof WRITE_AREAS)[number];
+
+// DECO_WRITES: "off" (the default, or empty) or a comma-separated list of
+// areas, e.g. "led". Parsed to the list of enabled areas. Never "all".
+// ceiling: an area is switched on by name only, so a new feature can never be
+// enabled by a stale value; revisit only if per-area switches get unwieldy.
 const writesAreas = z
   .string()
   .optional()
-  .refine((v) => ["", "off"].includes((v ?? "").trim().toLowerCase()), {
-    message: 'DECO_WRITES must be "off": no write area is available yet',
+  .transform((v) => {
+    const names = (v ?? "")
+      .split(",")
+      .map((n) => n.trim().toLowerCase())
+      .filter((n) => n !== "");
+    return names.length === 1 && names[0] === "off" ? [] : names;
   })
-  .transform((): string[] => []);
+  .pipe(z.array(z.enum(WRITE_AREAS)))
+  .transform((areas): WriteArea[] => [...new Set(areas)]);
 
 export const envSchema = z.object({
   DECO_MODE: z.enum(["fake", "live"]).default("fake"),

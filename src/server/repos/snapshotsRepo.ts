@@ -26,6 +26,11 @@ export const snapshotsRepo = {
     return row.id;
   },
 
+  get(db: Db, id: number): SnapshotRow | undefined {
+    const row = db.select().from(snapshots).where(eq(snapshots.id, id)).get();
+    return row && { ...row, json: JSON.parse(row.json) };
+  },
+
   // The newest snapshot of an opcode.
   latest(db: Db, opcode: number): SnapshotRow | undefined {
     const row = db

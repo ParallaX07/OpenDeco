@@ -37,6 +37,12 @@ export const FAKE_PASSWORD = "fake-deco-password";
 
 const OP_ALLOC = 0x0001;
 const OP_CLIENT_EVENT = 0x4015;
+// Writes the fake applies to their read: the params are merged into the
+// read's result, so a gate round-trip really verifies. Add a pair as a
+// feature's write gets a fixture-backed read.
+const WRITE_APPLIES_TO_READ: Readonly<Record<number, number>> = {
+  0x401b: 0x401a, // AUTO_LED_SET -> AUTO_LED_GET
+};
 const STATUS_NOT_IMPLEMENTED = 12;
 // Not a secret: the fake's session token.
 const FAKE_TOKEN = "0123456789abcdef0123456789abcdef";
@@ -74,6 +80,9 @@ export type FakeBehavior = {
   // After a write: hang up and refuse connections for this long.
   lockoutMs: number;
   lockoutCloseAfterMs: number;
+  // false: a write is acknowledged but its read does not change (a write that
+  // "doesn't stick"), for the gate's verify-mismatch tests.
+  writesStick: boolean;
   // TDP: stay silent, or merge keys into the discovery result.
   tdpSilent: boolean;
   tdpOverrides: Record<string, unknown>;
@@ -96,6 +105,7 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   firmware: undefined,
   lockoutMs: 0,
   lockoutCloseAfterMs: 50,
+  writesStick: true,
   tdpSilent: false,
   tdpOverrides: {},
 };
@@ -139,6 +149,8 @@ export type FakeDeco = {
   set(change: Partial<FakeBehavior>): void;
   stats: FakeStats;
   resetStats(): void;
+  // Puts every read the writes changed back to its fixture and ends a lockout.
+  resetState(): void;
   // SSH connections open right now.
   openConnections(): number;
   // Ends every open SSH connection (the Deco rebooting, say).
@@ -179,6 +191,8 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
   const behavior: FakeBehavior = { ...DEFAULT_BEHAVIOR, ...opts.behavior };
   let stats = newStats();
   let lockedUntil = 0;
+  // Reads as the router now holds them: the fixtures plus applied writes.
+  let reads = new Map(fixtures.reads);
   const connections = new Set<Connection>();
   const sockets = new Set<net.Socket>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -252,14 +266,20 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           typeof (body as { params?: unknown }).params === "object";
         if (!ok) return json({ error_code: 1, msg: "invalid args" });
         stats.writes++;
+        const target = WRITE_APPLIES_TO_READ[opcode];
+        const current = target === undefined ? undefined : reads.get(target);
+        if (behavior.writesStick && current && typeof current === "object") {
+          const { params } = body as { params: Record<string, unknown> };
+          reads.set(target!, { ...current, ...structuredClone(params) });
+        }
         if (behavior.lockoutMs > 0) {
           lockedUntil = Date.now() + behavior.lockoutMs;
           later(behavior.lockoutCloseAfterMs, () => client.end());
         }
         return json({ error_code: 0, result: {} });
       }
-      if (behavior.absentOpcodes.includes(opcode) || !fixtures.reads.has(opcode)) return "absent";
-      let result = fixtures.reads.get(opcode);
+      if (behavior.absentOpcodes.includes(opcode) || !reads.has(opcode)) return "absent";
+      let result = reads.get(opcode);
       if (behavior.firmware) result = withFirmware(result, behavior.firmware);
       return json({ error_code: 0, result });
     };
@@ -443,6 +463,10 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
     },
     resetStats: () => {
       stats = newStats();
+    },
+    resetState: () => {
+      reads = new Map(fixtures.reads);
+      lockedUntil = 0;
     },
     openConnections: () => connections.size,
     dropConnections: () => {

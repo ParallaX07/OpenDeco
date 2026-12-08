@@ -1,0 +1,403 @@
+// The write gate. Every router write goes through submit(): serialized (one job
+// at a time, and never beside another process's job), snapshots of every
+// affected read saved before, send with a ticket, read back, verify, audit.
+// Jobs persist in write_jobs; after a restart resume() verifies any job that
+// was already sending.
+//
+//   queued -> snapshotting -> sending -> router_busy (countdown) -> verifying
+//          -> done | restored | failed
+//
+// Right after the write is acknowledged the gate reads back once on the same
+// link (no wait). A mismatch on a non-disruptive write is restored at once, on
+// that link, once (restored, or failed if that does not verify), unless the
+// read-back still equals the snapshot (not applied: nothing to restore). A
+// disruptive mismatch, a restore that fails, or a job that was sent and never
+// verified stops all writes. The lock (cached reads) is held until the control
+// port has closed and reopened, or a never-closed cutoff passes.
+//
+// Before sending, every read in the write's registry `snapshotReads` (plus the
+// verify read) is saved to `snapshots`. After a restart, resume() only
+// verifies: a mismatch there stops writes and never sends a restore.
+
+import type { Db } from "../db/client.ts";
+import type { WriteJobState } from "../db/schema.ts";
+import { PortRefusedError, type RouterPort, type WriteBody } from "../deco/port.ts";
+import { getEntry } from "../deco/registry.ts";
+import {
+  SingleLoginEndedError,
+  SessionUnavailableError,
+  failedBeforeSending,
+  type DecoSession,
+} from "../deco/session.ts";
+import { mintGateTicket } from "../deco/ticket.ts";
+import { limits } from "../limits.ts";
+import { log, redact } from "../log.ts";
+import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
+import { writeJobsRepo, type WriteJobPatch, type WriteJobRow } from "../repos/writeJobsRepo.ts";
+import { writeAudit } from "./audit.ts";
+import type { Lockout } from "./lockout.ts";
+import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
+import { buildRestoreBody } from "./restore.ts";
+import { getPath, mismatches, pickPaths, sameValue } from "./verify.ts";
+
+export type WriteSpec = {
+  area: string;
+  // Registry name of the write, and of the read used for verify (it is
+  // snapshotted along with the write's registry snapshotReads).
+  write: string;
+  read: string;
+  body: WriteBody;
+  // Changed-field paths in the read result. Each is compared with the same path
+  // in body.params unless `expected` gives the value (e.g. base64 text).
+  paths: string[];
+  expected?: Record<string, unknown>;
+  // A caller can only raise this: the registry's `disruptive` always applies.
+  // Disruptive writes are never restored automatically (mismatch stops writes).
+  disruptive?: boolean;
+  // Builds the body that puts the snapshot value back. Required unless disruptive.
+  restore?: (snapshot: unknown) => WriteBody;
+};
+
+export type GateDeps = {
+  db: Db;
+  // Which Deco the data belongs to; jobs and restores never cross modes.
+  mode: "fake" | "live";
+  // The raw port, not the cached one: the gate must see the router itself.
+  port: RouterPort;
+  session: Pick<DecoSession, "status" | "probeReachable">;
+  lockout: Lockout;
+  // DECO_WRITES, read on every submit.
+  enabledAreas: readonly string[];
+  // Lets writes below m4-verified through. Only scripts/live/ builds a gate
+  // with this on (a test scans src/ for it); the app's gate never does.
+  allowUnverified?: boolean;
+  now?: () => number;
+};
+
+export type Submitted = { jobId: number; finished: Promise<WriteJobRow> };
+
+export type Gate = {
+  // Policy-checks, queues and runs the job. Throws GateRefusedError (nothing
+  // queued) when a policy check fails or another gate has a job in flight.
+  submit(spec: WriteSpec): Submitted;
+  // Startup: verify jobs a restart interrupted (never restores). Returns when
+  // they are done.
+  resume(): Promise<void>;
+  writesStopped(): WritesStopped | undefined;
+  clearWritesStopped(): void;
+};
+
+const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
+const NEVER_SENT: WriteJobState[] = ["queued", "snapshotting"];
+
+const notSent = (err: unknown) => err instanceof PortRefusedError || failedBeforeSending(err);
+
+// Waiting for the port cannot help when the session will not log in again.
+const fatalWait = (err: unknown) =>
+  err instanceof SingleLoginEndedError ||
+  (err instanceof SessionUnavailableError &&
+    ["login_locked", "host_key_changed", "not_configured", "tls_only"].includes(err.state));
+
+const errorText = (err: unknown) =>
+  redact(err instanceof Error ? `${err.name}: ${err.message}` : err).slice(0, 500);
+
+export function createGate(deps: GateDeps): Gate {
+  const { db, port, lockout, session } = deps;
+  const now = deps.now ?? Date.now;
+  // Jobs this gate runs. Any other job in flight belongs to another process.
+  const owned = new Set<number>();
+  let tail: Promise<unknown> = Promise.resolve();
+  const reachable = () => session.probeReachable();
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = tail.then(task);
+    // The next job starts only once the port is back (or the cutoff passed).
+    tail = run
+      .catch(() => undefined)
+      .then(() => lockout.settle(reachable))
+      .catch((err) => log.warn(`lock hold ended with an error: ${errorText(err)}`));
+    return run;
+  };
+
+  const update = (id: number, patch: WriteJobPatch) => writeJobsRepo.update(db, id, patch, now());
+
+  const stopWrites = (job: WriteJobRow, reason: string) => {
+    policyRepo.stop(db, { reason, jobId: job.id, at: now() });
+    log.error(`writes stopped after job ${job.id} (${job.name}): ${reason}`);
+  };
+
+  const snapshotValues = (job: WriteJobRow) => {
+    const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
+    return pickPaths(snap?.json, JSON.parse(job.pathsJson) as string[]);
+  };
+
+  const audit = (
+    job: WriteJobRow,
+    result: string,
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+  ) => writeAudit(db, { jobId: job.id, opcode: job.opcode, before, after, result, at: now() });
+
+  // Ends a job as failed. `current` is the last read-back, when there is one.
+  function fail(
+    job: WriteJobRow,
+    err: unknown,
+    opts: { stop?: boolean; current?: Record<string, unknown> } = {},
+  ): WriteJobRow {
+    const error = errorText(err);
+    const done = update(job.id, { state: "failed", error, busyUntil: null });
+    audit(done, "failed", snapshotValues(done), opts.current ?? {});
+    if (opts.stop) stopWrites(done, error);
+    return done;
+  }
+
+  // Sends one write with a fresh ticket and starts the lock. Throws only when
+  // nothing reached the router. Any other error means the Deco may or may not
+  // have applied it, so the caller reads back.
+  async function send(job: WriteJobRow, body: WriteBody, existingLinkOnly = false): Promise<void> {
+    const ticket = mintGateTicket({ area: job.area, jobId: job.id });
+    try {
+      await port.write(job.name, body, {
+        ticket,
+        allowUnverified: deps.allowUnverified,
+        existingLinkOnly,
+      });
+    } catch (err) {
+      if (notSent(err)) throw err;
+      log.warn(`write ${job.name} (job ${job.id}) ended with an error: ${errorText(err)}`);
+    }
+    lockout.start();
+  }
+
+  // The first read-back after a write (or restore): on the existing link at
+  // once when there is one, else wait for the port with connect-only probes and
+  // log in once it accepts. `verifyOnly` is a resume: no link, no restore.
+  async function confirm(start: WriteJobRow, verifyOnly = false): Promise<WriteJobRow> {
+    let job = start;
+    const paths = JSON.parse(job.pathsJson) as string[];
+
+    let current: unknown;
+    let got = false;
+    if (!verifyOnly && session.status().state === "connected") {
+      try {
+        current = await port.read(job.readName, { existingLinkOnly: true });
+        got = true;
+      } catch {
+        // The link closed under us (the port shutting): wait for it below.
+      }
+    }
+    if (!got) {
+      const busyUntil = job.busyUntil ?? now() + limits.postWriteLockoutMs;
+      job = update(job.id, { state: "router_busy", busyUntil });
+      lockout.start(Math.max(0, busyUntil - now()));
+      const probe = async () => {
+        if (!(await reachable())) throw new Error("the control port is shut");
+        return port.read(job.readName);
+      };
+      try {
+        current = await lockout.waitReady(probe, { fatal: fatalWait });
+      } catch (err) {
+        // Sent and never verified: the Deco may hold a changed setting.
+        return fail(job, err, { stop: true });
+      }
+    }
+    job = update(job.id, { state: "verifying", busyUntil: null });
+
+    const status = session.status();
+    if (job.hostKey && status.pinnedFingerprint !== job.hostKey) {
+      return fail(job, "the Deco's host key differs from the one the job was made against", {
+        stop: true,
+      });
+    }
+
+    const before = snapshotValues(job);
+    const after = pickPaths(current, paths);
+    const expected = job.restoreAttempted
+      ? before
+      : (JSON.parse(job.expectedJson) as Record<string, unknown>);
+    const bad = mismatches(after, expected);
+    if (bad.length === 0) {
+      job = update(job.id, { state: job.restoreAttempted ? "restored" : "done" });
+      audit(job, job.state, before, after);
+      return job;
+    }
+
+    audit(job, "mismatch", before, after);
+    const why = `read-back of ${bad.join(", ")} did not match`;
+    if (verifyOnly) {
+      return fail(job, `${why} (found after a restart; nothing was re-sent)`, {
+        stop: true,
+        current: after,
+      });
+    }
+    if (job.restoreAttempted) {
+      return fail(job, `the restore did not verify: ${why}`, { stop: true, current: after });
+    }
+    // Still the snapshot value on every path: the write did not take, so there
+    // is nothing to put back and no reason to send another write.
+    if (paths.every((p) => sameValue(after[p], before[p]))) {
+      // ceiling: every "not applied" stops writes until the canary has measured
+      // how soon after the ACK the M4 shows a write in a read (it may just be
+      // slow, and the write could land later). Relax to disruptive-only once the
+      // read-after-ACK delay is recorded in docs/capabilities.md.
+      return fail(job, `not applied: ${why}`, { stop: true, current: after });
+    }
+    if (job.disruptive) {
+      return fail(job, `${why}; writes stopped`, { stop: true, current: after });
+    }
+    const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
+    if (
+      !job.restoreJson ||
+      !snap ||
+      job.mode !== deps.mode ||
+      job.hostKey !== status.pinnedFingerprint ||
+      snap.firmware !== status.firmware
+    ) {
+      return fail(
+        job,
+        `${why}; the restore is refused (snapshot is from another Deco or firmware)`,
+        {
+          stop: true,
+          current: after,
+        },
+      );
+    }
+    job = update(job.id, { restoreAttempted: true, state: "sending", error: why, busyUntil: null });
+    try {
+      await send(job, JSON.parse(job.restoreJson!) as WriteBody, true);
+    } catch (err) {
+      return fail(job, `${why}; the restore was refused: ${errorText(err)}`, {
+        stop: true,
+        current: after,
+      });
+    }
+    return confirm(job);
+  }
+
+  async function execute(id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> {
+    let job = writeJobsRepo.get(db, id)!;
+    if (!NEVER_SENT.includes(job.state)) return confirm(job, verifyOnly);
+    if (!spec) return fail(job, "interrupted by a restart before the write was sent");
+
+    job = update(id, { state: "snapshotting" });
+    // Every read the write affects, fresh, saved before anything is sent.
+    const entry = getEntry(job.name)!;
+    const reads = [...new Set([job.readName, ...(entry.snapshotReads ?? [])])];
+    const ids: number[] = [];
+    const values = new Map<string, unknown>();
+    let snapshotId: number | null = null;
+    for (const name of reads) {
+      const value = await port.read(name);
+      const status = session.status();
+      const sid = snapshotsRepo.insert(db, {
+        opcode: getEntry(name)!.opcode,
+        name,
+        json: value,
+        readAt: now(),
+        firmware: status.firmware,
+      });
+      ids.push(sid);
+      values.set(name, value);
+      if (name === job.readName) snapshotId = sid;
+    }
+    const status = session.status();
+    job = update(id, {
+      snapshotId,
+      snapshotIdsJson: JSON.stringify(ids),
+      hostKey: status.pinnedFingerprint,
+    });
+    if (status.readOnly) return fail(job, `the session is read-only: ${status.readOnlyReason}`);
+    const snapshot = values.get(job.readName);
+    const paths = JSON.parse(job.pathsJson) as string[];
+    if (paths.some((p) => getPath(snapshot, p) === undefined)) {
+      return fail(job, "the snapshot read lacks a changed field");
+    }
+    const restoreJson = job.disruptive
+      ? null
+      : JSON.stringify(buildRestoreBody(spec.restore, snapshot));
+    job = update(id, { state: "sending", restoreJson });
+    try {
+      await send(job, JSON.parse(job.requestJson) as WriteBody);
+    } catch (err) {
+      return fail(job, err);
+    }
+    return confirm(job);
+  }
+
+  const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {
+    try {
+      return await execute(id, spec, verifyOnly);
+    } catch (err) {
+      log.error(`write job ${id} failed: ${errorText(err)}`);
+      const job = writeJobsRepo.get(db, id)!;
+      // Past the point of sending, the Deco may hold a half-applied write.
+      return fail(job, err, { stop: !NEVER_SENT.includes(job.state) });
+    } finally {
+      owned.delete(id);
+    }
+  };
+
+  return {
+    submit(spec) {
+      const entry = checkPolicy({
+        area: spec.area,
+        write: spec.write,
+        read: spec.read,
+        enabledAreas: deps.enabledAreas,
+        allowUnverified: deps.allowUnverified ?? false,
+        stopped: policyRepo.stopped(db),
+      });
+      const params: unknown = spec.body?.params;
+      if (
+        typeof spec.body?.operation !== "string" ||
+        typeof params !== "object" ||
+        params === null ||
+        spec.paths.length === 0
+      ) {
+        throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
+      }
+      const disruptive = Boolean(entry.disruptive || spec.disruptive);
+      if (!disruptive && !spec.restore) {
+        throw new GateRefusedError("bad_spec", "a non-disruptive write needs a restore");
+      }
+      const expected = spec.expected ?? pickPaths(params, spec.paths);
+      if (spec.paths.some((p) => expected[p] === undefined)) {
+        throw new GateRefusedError("bad_spec", "a changed field has no expected value");
+      }
+      const at = now();
+      const id = writeJobsRepo.createIfIdle(
+        db,
+        {
+          area: spec.area,
+          name: entry.name,
+          opcode: entry.opcode,
+          disruptive,
+          mode: deps.mode,
+          requestJson: JSON.stringify(spec.body),
+          readName: spec.read,
+          pathsJson: JSON.stringify(spec.paths),
+          expectedJson: JSON.stringify(expected),
+          createdAt: at,
+          updatedAt: at,
+        },
+        owned,
+      );
+      if (id === undefined) {
+        throw new GateRefusedError("busy", "another write job is in flight (another process?)");
+      }
+      owned.add(id);
+      return { jobId: id, finished: enqueue(() => run(id, spec)) };
+    },
+
+    async resume() {
+      const jobs = writeJobsRepo
+        .listByStates(db, [...NEVER_SENT, ...RESUME_STATES])
+        // Only this Deco's jobs; a job from the other mode is left alone.
+        .filter((j) => j.mode === deps.mode);
+      for (const j of jobs) owned.add(j.id);
+      await Promise.all(jobs.map((j) => enqueue(() => run(j.id, undefined, true))));
+    },
+
+    writesStopped: () => policyRepo.stopped(db),
+    clearWritesStopped: () => policyRepo.clear(db),
+  };
+}
