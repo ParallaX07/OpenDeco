@@ -24,3 +24,9 @@ describe("loadDotEnv", () => {
     expect(() => loadDotEnv(file)).toThrow(/DECO_MODE=live must not be set in .env/);
   });
 });
+
+describe("PORT", () => {
+  it("defaults to 47780, not the commonly taken 8080", () => {
+    expect(parseEnv({}).PORT).toBe(47780);
+  });
+});

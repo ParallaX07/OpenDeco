@@ -44,7 +44,7 @@ export const envSchema = z.object({
   // Folder with the drizzle-kit migrations; copied next to the server in Docker.
   MIGRATIONS_DIR: z.string().trim().min(1).default("./drizzle"),
   HOST: z.string().trim().min(1).default("0.0.0.0"),
-  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  PORT: z.coerce.number().int().min(1).max(65535).default(47780),
   CLIENT_DIR: z.string().trim().min(1).default("dist/client"),
   // Secrets: optional until the features that need them land. Never log them
   // (log.ts redacts them) and never return them from the API.
