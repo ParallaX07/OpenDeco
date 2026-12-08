@@ -288,12 +288,11 @@ export class DecoSession {
     });
   }
 
-  // Ends a release pause or an app back-off early. It does not clear the login
-  // lock or an unaccepted host key.
+  // Ends the panel's own release pause early. It leaves the app back-off and
+  // its growth alone (only a successful request resets that), and does not
+  // clear the login lock or an unaccepted host key.
   resume(): void {
     this.#pausedUntil = 0;
-    this.#blockedUntil = 0;
-    this.#backoffMs = 0;
   }
 
   // The user accepted the Deco's new SSH host key. They must pass the exact

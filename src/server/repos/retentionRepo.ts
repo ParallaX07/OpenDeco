@@ -1,13 +1,16 @@
 import { and, inArray, lt } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { auditLog, events, snapshots, writeJobs } from "../db/schema.ts";
+import { auditLog, events, sessions, snapshots, writeJobs } from "../db/schema.ts";
 import { limits } from "../limits.ts";
 
 export const retentionRepo = {
   // Deletes snapshots, events and finished write jobs (with their audit rows)
-  // older than their retention. Jobs still in flight are never touched.
+  // older than their retention, and expired panel login sessions. Jobs still in flight are never touched.
   // `now` is epoch ms.
-  sweep(db: Db, now: number): { snapshots: number; events: number; writeJobs: number } {
+  sweep(
+    db: Db,
+    now: number,
+  ): { snapshots: number; events: number; writeJobs: number; sessions: number } {
     const s = db
       .delete(snapshots)
       .where(lt(snapshots.readAt, now - limits.snapshotRetentionMs))
@@ -31,6 +34,7 @@ export const retentionRepo = {
       db.delete(auditLog).where(inArray(auditLog.jobId, old)).run();
       db.delete(writeJobs).where(inArray(writeJobs.id, old)).run();
     }
-    return { snapshots: s.changes, events: e.changes, writeJobs: old.length };
+    const expired = db.delete(sessions).where(lt(sessions.expiresAt, now)).run().changes;
+    return { snapshots: s.changes, events: e.changes, writeJobs: old.length, sessions: expired };
   },
 };

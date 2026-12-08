@@ -4,6 +4,7 @@ import { createApp } from "./app.ts";
 import type { Db } from "./db/client.ts";
 import { makeTempDb } from "./db/testDb.ts";
 import { parseEnv } from "./env.ts";
+import { authed, login, panelEnv } from "./testing/panel.ts";
 
 let temp: ReturnType<typeof makeTempDb>;
 let db: Db;
@@ -57,7 +58,10 @@ describe("GET /api/health", () => {
   });
 
   it("answers unknown /api paths with a JSON 404", async () => {
-    const res = await createApp(parseEnv({}), { db }).request("/api/nope");
+    const app = createApp(await panelEnv(), { db });
+    const res = await authed(app, await login(app))("/api/nope");
     expect(res.status).toBe(404);
+    // Not logged in: nothing under /api reveals which paths exist.
+    expect((await app.request("/api/nope")).status).toBe(401);
   });
 });

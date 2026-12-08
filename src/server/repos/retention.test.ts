@@ -30,10 +30,20 @@ describe("retentionRepo.sweep", () => {
       ])
       .run();
 
-    expect(retentionRepo.sweep(db, now)).toEqual({ snapshots: 1, events: 1, writeJobs: 0 });
+    expect(retentionRepo.sweep(db, now)).toEqual({
+      snapshots: 1,
+      events: 1,
+      writeJobs: 0,
+      sessions: 0,
+    });
     expect(db.select().from(snapshots).all()).toHaveLength(2);
     expect(db.select().from(events).all()).toHaveLength(2);
-    expect(retentionRepo.sweep(db, now)).toEqual({ snapshots: 0, events: 0, writeJobs: 0 });
+    expect(retentionRepo.sweep(db, now)).toEqual({
+      snapshots: 0,
+      events: 0,
+      writeJobs: 0,
+      sessions: 0,
+    });
   });
 
   it("removes old finished write jobs with their audit rows, never jobs in flight", () => {

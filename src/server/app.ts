@@ -4,6 +4,8 @@ import { auditListSchema, jobViewSchema } from "../shared/schemas/jobs.ts";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
+import { mountAuth } from "./auth/panelAuth.ts";
+import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
 import { limits } from "./limits.ts";
 import { log } from "./log.ts";
@@ -18,6 +20,12 @@ export type AppOptions = {
   // Directory with the built web app. Set in production; the dev server serves
   // the client itself, so the dev plugin leaves it out.
   clientDir?: string;
+  // The Deco session and the write gate, for /api/status and the control
+  // routes. Narrow views: routes never reach the router any other way.
+  session?: SessionControl;
+  gate?: GateControl;
+  // Clock, for tests of session expiry and lockouts.
+  now?: () => number;
 };
 
 export function createApp(env: Env, options: AppOptions = {}) {
@@ -35,6 +43,14 @@ export function createApp(env: Env, options: AppOptions = {}) {
   });
 
   const { db } = options;
+  const now = options.now ?? Date.now;
+  // Every /api route except health and the auth routes needs a panel session.
+  // Without a db there is nothing to check a session against, so only health
+  // is served then.
+  if (db) mountAuth(app, { env, db, now });
+  if (db && options.session && options.gate) {
+    mountControl(app, { env, db, session: options.session, gate: options.gate, now });
+  }
   if (db) {
     // Polled by the UI for the live write status. No request or restore body.
     app.get("/api/jobs/:id", (c) => {

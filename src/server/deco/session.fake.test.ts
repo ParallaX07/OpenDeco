@@ -54,8 +54,11 @@ beforeEach(() => {
     minRequestGapMs: 0,
     lockedPortProbeGapMs: 0,
     requestTimeoutMs: 2_000,
+    appHoldsSessionBackoffMinMs: 60,
   });
 });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 afterEach(async () => {
   for (const s of sessions.splice(0)) await s.close();
   restoreLimits();
@@ -209,7 +212,10 @@ describe("session against the fake Deco", () => {
     expect(fake.stats.connections).toBe(1);
 
     fake.set({ bye: undefined });
+    // resume() ends only the panel's own release pause, not the app back-off.
     session.resume();
+    await expect(session.read(OP_DEVICES)).rejects.toMatchObject({ state: "app_holds_session" });
+    await sleep(100);
     await expect(session.read(OP_DEVICES)).resolves.toBeTruthy();
   });
 
@@ -229,7 +235,7 @@ describe("session against the fake Deco", () => {
     await expect(session.read(OP_CLIENTS)).rejects.toBeInstanceOf(DeviceByeError);
     expect(session.status().state).toBe("app_holds_session");
 
-    session.resume();
+    await sleep(100);
     fake.set({ bye: undefined });
     await session.read(OP_DEVICES);
     fake.set({ bye: { reason: 4, on: "request" } });

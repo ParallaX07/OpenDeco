@@ -84,6 +84,34 @@ const values = {
   // retrying risks an account lockout, so a timer here would be unsafe.
   loginAttemptsBeforeLock: 1,
 
+  // --- Panel login (the panel's own password, not the TP-Link ID) ---
+  // Idle expiry of a panel session, renewed while it is used.
+  // ceiling: 7 days; a LAN-only panel on the user's own devices. Shorten if the
+  // panel is ever shared between people.
+  panelSessionIdleMs: 7 * DAY,
+  // Hard cap on a session's life however busy it is. ceiling: 30 days, then the
+  // user logs in again.
+  panelSessionMaxMs: 30 * DAY,
+  // A session's expiry is only pushed forward when last seen this long ago, so
+  // the UI's polling does not write to SQLite on every request.
+  panelSessionTouchMs: 1 * MINUTE,
+  // N wrong panel passwords inside the window refuse every login for the cool-down.
+  // Persisted in SQLite, so a restart does not reset it. ceiling: 5 / 15 min /
+  // 15 min; scrypt already slows a guesser, this stops a LAN script from trying
+  // millions. Revisit if the owner is locked out too often.
+  panelLoginMaxFailures: 5,
+  panelLoginWindowMs: 15 * MINUTE,
+  panelLoginCooldownMs: 15 * MINUTE,
+  // Least time the Deco login lock must have stood before the panel lets the
+  // user clear it. ceiling: 15 min, the wait in the docs/safety.md runbook for
+  // a rejected login; revisit only if the router's own lockout is measured shorter.
+  loginUnlockMinWaitMs: 15 * MINUTE,
+  // Wrong DECO_PASSWORD entries at the unlock prompt. ceiling: 3 per 15 min,
+  // then 1 h; the prompt is a way to confirm a typed password, not to guess one.
+  unlockMaxFailures: 3,
+  unlockWindowMs: 15 * MINUTE,
+  unlockCooldownMs: 60 * MINUTE,
+
   // --- Retention (swept by the repos' retention job) ---
   // Snapshots are the write gate's undo data plus change history, and are big.
   // 30 days keeps a month of restore points without unbounded growth.

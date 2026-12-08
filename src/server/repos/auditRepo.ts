@@ -16,7 +16,8 @@ export type AuditRow = {
 };
 
 export type NewAudit = {
-  jobId: number;
+  // Null for a panel action that belongs to no write job (opcode 0 then).
+  jobId: number | null;
   opcode: number;
   before: unknown;
   after: unknown;

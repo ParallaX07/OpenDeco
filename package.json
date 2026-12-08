@@ -8,6 +8,7 @@
     "start": "node dist/server/index.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",
+    "hash-password": "node --experimental-strip-types scripts/hash-password.ts",
     "live:snapshot": "node --experimental-strip-types scripts/live/snapshot.ts",
     "live:canary-led": "node --experimental-strip-types scripts/live/canary-led.ts"
   },
