@@ -5,7 +5,7 @@
 //
 //   vp run live:ipv6-change --step off --link ethernet --confirm ipv6 [--yes] [--dry-run]
 //   vp run live:ipv6-change --step on  ...        (off -> on with the last on-snapshot's settings)
-//   vp run live:ipv6-change --step assigned --to <nd_proxy|slaac|dhcpv6|rdnss> ...
+//   vp run live:ipv6-change --step assigned --to <slaac|dhcpv6> ...
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
 //   app first; the panel host on Ethernet; the user at home; no panel server running.
@@ -33,7 +33,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import {
-  ASSIGNED_TYPES,
+  WRITABLE_ASSIGNED_TYPES,
   ipv6ReadSchema,
   type Ipv6Settings,
 } from "../../src/shared/schemas/ipv6.ts";
@@ -104,8 +104,11 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
 
   const step = deps.step as Step | undefined;
   if (!step || !STEPS.includes(step)) return refuse(`pass --step ${STEPS.join("|")}.`);
-  if (step === "assigned" && !(ASSIGNED_TYPES as readonly string[]).includes(deps.to ?? "")) {
-    return refuse(`--step assigned needs --to ${ASSIGNED_TYPES.join("|")}.`);
+  if (
+    step === "assigned" &&
+    !(WRITABLE_ASSIGNED_TYPES as readonly string[]).includes(deps.to ?? "")
+  ) {
+    return refuse(`--step assigned needs --to ${WRITABLE_ASSIGNED_TYPES.join("|")}.`);
   }
   if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
   if (!deps.dryRun && !deps.confirm) {

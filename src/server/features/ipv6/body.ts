@@ -4,7 +4,7 @@
 // (ip_info.ip, lan.ip, lan.prefix, wan_version).
 
 import type { WriteBody } from "../../deco/port.ts";
-import type { Ipv6Settings } from "../../../shared/schemas/ipv6.ts";
+import { WRITABLE_ASSIGNED_TYPES, type Ipv6Settings } from "../../../shared/schemas/ipv6.ts";
 
 export type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj =>
@@ -102,6 +102,10 @@ export function buildWritebackBody(read: unknown): BodyResult {
     if (typeof lan.assigned_type !== "string" || !ASSIGNED_TYPES.includes(lan.assigned_type)) {
       return no("lan.assigned_type is missing or not a known value");
     }
+    // ceiling: same as buildSetBody, slaac/dhcpv6 only.
+    if (!(WRITABLE_ASSIGNED_TYPES as readonly string[]).includes(lan.assigned_type)) {
+      return no(`lan.assigned_type "${lan.assigned_type}" is not supported (slaac, dhcpv6)`);
+    }
     params.lan = { assigned_type: lan.assigned_type };
   }
   return envelope(params, "on");
@@ -140,6 +144,11 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   }
   if (d.getAddrType !== "auto") {
     return no(`Get IPv6 Address "${d.getAddrType}" is not supported: only Auto has run on the M4`);
+  }
+  // ceiling: Assigned Type slaac/dhcpv6 only (M4 jobs 10-13); nd_proxy and rdnss
+  // have never run. Widen after a live run.
+  if (!WRITABLE_ASSIGNED_TYPES.includes(d.assignedType)) {
+    return no(`Assigned Type "${d.assignedType}" is not supported: it has never run on the M4`);
   }
   if (!d.prefixDelegation) {
     return no("Prefix Delegation off is not supported: it has never run on the M4");

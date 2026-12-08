@@ -8,6 +8,7 @@ import {
   GET_ADDR_TYPES,
   IPV6_CONFIRM,
   UNSUPPORTED_HINT,
+  WRITABLE_ASSIGNED_TYPES,
   WRITABLE_DIAL_TYPES,
   WRITABLE_GET_ADDR_TYPES,
   ipv6SettingsSchema,
@@ -191,7 +192,7 @@ export function SettingsForm(p: {
       </p>
       <Button
         type="submit"
-        className="h-11 w-full rounded-full bg-brand px-5 text-brand-fg"
+        className="h-11 w-full rounded-full bg-brand px-5 text-brand-fg disabled:bg-surface-2 disabled:text-ink-muted disabled:opacity-100"
         disabled={locked || !f.formState.isDirty || p.pending}
       >
         Save
@@ -228,7 +229,12 @@ export function SettingsForm(p: {
         onOpenChange={(o) => !o && setPicker(null)}
         title="Assigned Type"
         value={w.assignedType}
-        options={ASSIGNED_TYPES.map((t) => ({ value: t, label: ASSIGNED_LABELS[t] }))}
+        options={ASSIGNED_TYPES.map((t) => ({
+          value: t,
+          label: ASSIGNED_LABELS[t],
+          disabled: !WRITABLE_ASSIGNED_TYPES.includes(t),
+          hint: WRITABLE_ASSIGNED_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
+        }))}
         onSelect={(v) => f.setValue("assignedType", v, { shouldDirty: true })}
       />
       <OptionPicker

@@ -7,7 +7,8 @@ import { Card, SectionLabel } from "./rows";
 export function firewallBlockReason(view: FirewallView, writesOn: boolean): string | null {
   if (!view.ipv6Enabled)
     return "IPv6 is off. Turn it on first: a rule added now could not be removed.";
-  if (!writesOn) return "Writes for IPv6 are off, so the rule list is read-only.";
+  if (!writesOn)
+    return "Adding and removing rules is not enabled yet: it has not been tested on this Deco.";
   if (view.limit !== null && view.rules.length >= view.limit) return "The rule list is full.";
   return null;
 }

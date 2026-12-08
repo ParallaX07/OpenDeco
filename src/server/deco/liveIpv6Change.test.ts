@@ -152,7 +152,7 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     await start();
     const r = await run({
       step: "assigned",
-      to: "rdnss",
+      to: "dhcpv6",
       dryRun: true,
       link: undefined,
       confirm: undefined,

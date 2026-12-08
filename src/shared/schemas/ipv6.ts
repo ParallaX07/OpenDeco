@@ -17,6 +17,12 @@ export const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"] as const;
 // has run on the M4 and been recorded in docs/capabilities.md.
 export const WRITABLE_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = ["pppoev6"];
 export const WRITABLE_GET_ADDR_TYPES: readonly (typeof GET_ADDR_TYPES)[number][] = ["auto"];
+// Assigned Type: only slaac and dhcpv6 have run on the M4 (jobs 10-13);
+// nd_proxy and rdnss are labelled but never sent.
+export const WRITABLE_ASSIGNED_TYPES: readonly (typeof ASSIGNED_TYPES)[number][] = [
+  "slaac",
+  "dhcpv6",
+];
 export const UNSUPPORTED_HINT = "Not supported yet";
 
 export const DIAL_TYPE_LABELS: Record<(typeof DIAL_TYPES)[number], string> = {

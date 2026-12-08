@@ -1,4 +1,4 @@
-import { Switch } from "@base-ui/react/switch";
+import { Switch } from "@/components/ui/switch";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 
@@ -62,15 +62,16 @@ export function SwitchRow(p: {
         <div className="text-base font-medium">{p.label}</div>
         {p.helper && <div className="text-[13px] text-ink-muted">{p.helper}</div>}
       </div>
-      <Switch.Root
+      <Switch
+        size="lg"
         checked={p.checked}
         onCheckedChange={p.onChange}
         disabled={p.disabled}
         aria-label={p.label}
-        className="relative h-7 w-12 shrink-0 rounded-full bg-line outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-brand data-disabled:opacity-60"
-      >
-        <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-surface transition-transform data-checked:translate-x-6 motion-reduce:transition-none" />
-      </Switch.Root>
+        // Tokens only: a visible off track in both themes; a disabled-on switch
+        // goes grey, not teal, so it reads as disabled.
+        className="data-unchecked:bg-ink-muted/40 data-disabled:data-checked:bg-ink-muted"
+      />
     </div>
   );
 }

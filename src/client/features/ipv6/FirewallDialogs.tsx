@@ -17,11 +17,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { toastFirstFieldError } from "@/lib/forms";
-import { cn } from "cn";
 
 const EMPTY = { ip: "", port: undefined as unknown as number, protocol: "tcp", name: "" } as const;
 
@@ -71,27 +71,23 @@ function RuleForm({ onSubmit }: { onSubmit: (rule: FirewallRule) => void }) {
             control={f.control}
             name="protocol"
             render={({ field }) => (
-              <div
-                role="radiogroup"
+              <ToggleGroup
                 aria-labelledby="fw-proto"
-                className="flex gap-1 rounded-full bg-surface-2 p-1"
+                value={[field.value]}
+                onValueChange={(v) => v[0] && field.onChange(v[0])}
+                spacing={1}
+                className="rounded-full bg-surface-2 p-1"
               >
                 {FIREWALL_PROTOCOLS.map((p) => (
-                  <button
+                  <ToggleGroupItem
                     key={p}
-                    type="button"
-                    role="radio"
-                    aria-checked={field.value === p}
-                    onClick={() => field.onChange(p)}
-                    className={cn(
-                      "h-9 min-w-14 rounded-full px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      field.value === p ? "bg-surface text-ink" : "text-ink-muted",
-                    )}
+                    value={p}
+                    className="h-9 min-w-14 rounded-full px-3 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
                   >
                     {p.toUpperCase()}
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
             )}
           />
         </div>

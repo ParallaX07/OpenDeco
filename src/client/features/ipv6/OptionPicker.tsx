@@ -1,8 +1,14 @@
-import { Check } from "lucide-react";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
-import { cn } from "cn";
 
 export type Option<T extends string> = {
   value: T;
@@ -19,31 +25,31 @@ function List<T extends string>(p: {
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={p.label} className="divide-y divide-line">
+    <RadioGroup
+      aria-label={p.label}
+      value={p.value}
+      onValueChange={(v) => p.onSelect(v as T)}
+      className="gap-0 divide-y divide-line"
+    >
       {p.options.map((o) => (
-        <button
+        <FieldLabel
           key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={o.value === p.value}
-          disabled={o.disabled}
-          onClick={() => p.onSelect(o.value)}
-          className={cn(
-            "flex min-h-14 w-full items-center justify-between gap-3 px-1 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            o.disabled && "opacity-50",
-          )}
+          className="has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0"
         >
-          <span className="min-w-0">
-            <span className="block text-base font-medium">{o.label}</span>
-            {o.hint && <span className="block text-[13px] text-ink-muted">{o.hint}</span>}
-          </span>
-          <Check
-            className={cn("size-5 shrink-0 text-brand-ink", o.value !== p.value && "invisible")}
-            aria-hidden
-          />
-        </button>
+          <Field
+            orientation="horizontal"
+            data-disabled={o.disabled}
+            className="min-h-14 items-center px-1 py-2"
+          >
+            <FieldContent>
+              <FieldTitle className="text-base">{o.label}</FieldTitle>
+              {o.hint && <FieldDescription className="text-[13px]">{o.hint}</FieldDescription>}
+            </FieldContent>
+            <RadioGroupItem value={o.value} disabled={o.disabled} />
+          </Field>
+        </FieldLabel>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
