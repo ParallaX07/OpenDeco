@@ -188,7 +188,7 @@ describe("read coalescing", () => {
       createApp(env, { db: t.db, port: c.port, session, gate: stubGate(t.db), reads });
     const cookie = await login(fresh());
     await Promise.all(
-      Array.from({ length: 6 }, (_, i) =>
+      Array.from({ length: 6 }, async (_, i) =>
         authed(fresh(), cookie)(i % 2 ? "/api/clients" : "/api/overview"),
       ),
     );
