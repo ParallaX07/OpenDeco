@@ -1,23 +1,34 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { TabTitle } from "@/components/PageHeader";
+import { Freshness } from "@/components/Freshness";
+import { Unavailable } from "@/components/shell/Unavailable";
 import { Skeleton } from "@/components/ui/skeleton";
+import { OverviewView } from "@/features/overview/OverviewView";
+import { useClients, useOverview } from "@/hooks/useNetwork";
 
 export const Route = createFileRoute("/_app/")({ component: Overview });
 
-// Placeholder until the overview feature lands: skeletons sized like the final
-// topology card and summary cards (wide topology beside the cards on lg).
 function Overview() {
+  const overview = useOverview();
+  const clients = useClients();
+  const o = overview.data;
   return (
     <div>
       <TabTitle>Overview</TabTitle>
-      <div className="grid gap-3 lg:grid-cols-[2fr_1fr] lg:gap-4" aria-busy="true">
-        <Skeleton className="h-72 rounded-2xl" />
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:gap-4">
-          <Skeleton className="h-28 rounded-2xl" />
-          <Skeleton className="h-28 rounded-2xl" />
+      <Freshness readAt={o?.readAt} stale={o?.stale} />
+      {o ? (
+        <OverviewView overview={o} clients={clients.data?.clients ?? []} />
+      ) : overview.isPending ? (
+        <div className="grid gap-3 lg:grid-cols-[2fr_1fr] lg:gap-4" aria-busy="true">
+          <Skeleton className="h-80 rounded-2xl" />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:gap-4">
+            <Skeleton className="h-20 rounded-2xl" />
+            <Skeleton className="h-56 rounded-2xl sm:col-span-2 lg:col-span-1" />
+          </div>
         </div>
-      </div>
-      <p className="mt-3 px-1 text-[13px] text-ink-muted">The network overview is coming next.</p>
+      ) : (
+        <Unavailable error={overview.error} />
+      )}
     </div>
   );
 }

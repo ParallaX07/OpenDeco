@@ -1,0 +1,138 @@
+// The read layer feature services use instead of calling the port directly, so
+// HTTP requests never translate 1:1 into router reads. Each registry read is
+// fetched at most once per window (limits.fastPollMs for live data, slowPollMs
+// for config-type reads); concurrent requests share one in-flight read; the
+// answer is the cached value with its read time and a `stale` flag. It still
+// reads through the lockout-aware cached port, and never reads while the
+// session is unusable (released for the app, the app holds it, login locked...).
+
+import type { RouterPort } from "../deco/port.ts";
+import type { SessionState, SessionStatus } from "../deco/session.ts";
+import { SessionUnavailableError } from "../deco/session.ts";
+import { limits } from "../limits.ts";
+import { log } from "../log.ts";
+
+export type ReadResult = { value: unknown; readAt: number; stale: boolean };
+
+// Nothing cached and nothing readable now. Carries the session state for the 503.
+export class ReadsUnavailableError extends Error {
+  override name = "ReadsUnavailableError";
+  readonly state: SessionState;
+  readonly retryAt: number | null;
+  constructor(state: SessionState, retryAt: number | null, message: string) {
+    super(message);
+    this.state = state;
+    this.retryAt = retryAt;
+  }
+}
+
+// Live data, polled on the fast window. Every other read is config-type.
+const FAST_READS: ReadonlySet<string> = new Set([
+  "CLIENT_LIST_GET",
+  "CLIENT_LIST_SPEED_GET",
+  "DEVICE_LIST_GET",
+  "DEVICE_LIST_SPEED_GET",
+  "INTERNET_GET",
+]);
+
+// "disconnected" is the idle-released session: the next read logs in again.
+const READABLE: ReadonlySet<SessionState> = new Set(["connected", "disconnected"]);
+
+export type ReadsPort = RouterPort & { isStale?(name: string): boolean };
+
+export type Reads = { get(name: string): Promise<ReadResult> };
+
+export function createReads(deps: {
+  port: ReadsPort;
+  session: { status(): SessionStatus };
+  now?: () => number;
+}): Reads {
+  const { port, session } = deps;
+  const now = deps.now ?? Date.now;
+  const entries = new Map<string, { value: unknown; readAt: number }>();
+  const inflight = new Map<string, Promise<ReadResult>>();
+  const failedAt = new Map<string, number>();
+
+  const fallback = (name: string, state: SessionState, retryAt: number | null): ReadResult => {
+    const e = entries.get(name);
+    if (e) return { value: e.value, readAt: e.readAt, stale: true };
+    throw new ReadsUnavailableError(state, retryAt, `no data yet: the Deco link is ${state}`);
+  };
+
+  async function fetchOne(name: string): Promise<ReadResult> {
+    try {
+      const value = await port.read(name);
+      // Served from the cached port's last read (write lockout): no router traffic.
+      if (port.isStale?.(name)) {
+        const e = entries.get(name);
+        return { value, readAt: e?.readAt ?? now(), stale: true };
+      }
+      const readAt = now();
+      entries.set(name, { value, readAt });
+      failedAt.delete(name);
+      return { value, readAt, stale: false };
+    } catch (err) {
+      failedAt.set(name, now());
+      const st = session.status();
+      const state = err instanceof SessionUnavailableError ? err.state : st.state;
+      log.warn(`read ${name} failed`, err instanceof Error ? err.name : "error");
+      return fallback(
+        name,
+        state,
+        err instanceof SessionUnavailableError ? err.retryAt : st.retryAt,
+      );
+    } finally {
+      inflight.delete(name);
+    }
+  }
+
+  return {
+    async get(name) {
+      const t = now();
+      const e = entries.get(name);
+      const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
+      if (e && t - e.readAt < ttl) return { value: e.value, readAt: e.readAt, stale: false };
+      const pending = inflight.get(name);
+      if (pending) return pending;
+      const st = session.status();
+      if (!READABLE.has(st.state)) return fallback(name, st.state, st.retryAt);
+      const failed = failedAt.get(name);
+      if (failed !== undefined && t - failed < limits.readFailureBackoffMs) {
+        return fallback(name, st.state, st.retryAt);
+      }
+      const p = fetchOne(name);
+      inflight.set(name, p);
+      return p;
+    },
+  };
+}
+
+// The 503 body: session state and retry time, no secrets.
+export function unavailableBody(err: ReadsUnavailableError) {
+  return {
+    error: "the Deco is not reachable right now",
+    session: { state: err.state, retryAt: err.retryAt },
+  };
+}
+
+// Oldest read time and whether any read was stale, over a set of results.
+export function readMeta(results: readonly (ReadResult | null)[]): {
+  readAt: number;
+  stale: boolean;
+} {
+  const got = results.filter((r): r is ReadResult => r !== null);
+  return {
+    readAt: Math.min(...got.map((r) => r.readAt)),
+    stale: got.some((r) => r.stale),
+  };
+}
+
+// Optional reads: a failure becomes null instead of failing the view.
+export async function tryGet(reads: Reads, name: string): Promise<ReadResult | null> {
+  try {
+    return await reads.get(name);
+  } catch (err) {
+    if (err instanceof ReadsUnavailableError) return null;
+    throw err;
+  }
+}

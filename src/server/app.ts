@@ -5,6 +5,8 @@ import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
+import { createReads, type ReadsPort } from "./features/reads.ts";
+import { mountReadRoutes } from "./features/routes.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
 import { limits } from "./limits.ts";
@@ -50,6 +52,12 @@ export function createApp(env: Env, options: AppOptions = {}) {
   if (db) mountAuth(app, { env, db, now });
   if (db && options.session && options.gate) {
     mountControl(app, { env, db, session: options.session, gate: options.gate, now });
+  }
+  if (db && options.port && options.session) {
+    mountReadRoutes(
+      app,
+      createReads({ port: options.port as ReadsPort, session: options.session, now }),
+    );
   }
   if (db) {
     // Polled by the UI for the live write status. No request or restore body.

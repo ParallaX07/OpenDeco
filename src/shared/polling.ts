@@ -9,3 +9,9 @@ export const JOB_POLL_MS = 1_000;
 // How long a finished (done) job stays in the status area before it clears.
 // Restored and failed jobs stay until dismissed.
 export const DONE_LINGER_MS = 6_000;
+
+// Overview and client list refetch. These DO reach the Deco, but only through
+// the server's read layer, which fetches each read at most once per
+// limits.fastPollMs (30 s). Keep this equal to it: faster polling just
+// re-reads the cached value.
+export const NETWORK_POLL_MS = 30_000;

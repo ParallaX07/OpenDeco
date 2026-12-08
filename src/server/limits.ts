@@ -14,6 +14,10 @@ const values = {
   fastPollMs: 30 * SECOND,
   // ceiling: slow loop (config-type reads) at 5 min, same reasoning.
   slowPollMs: 5 * MINUTE,
+  // After a failed router read, the same read is not retried for this long;
+  // requests meanwhile get the last cached value (stale) or a 503.
+  // ceiling: 10 s, shorter than the fast loop so a blip heals within one poll.
+  readFailureBackoffMs: 10 * SECOND,
   // Minimum gap between any two requests on the control channel.
   // ceiling: 400 ms, the spacing the upstream clients use.
   minRequestGapMs: 400,

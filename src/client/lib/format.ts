@@ -15,3 +15,9 @@ export function formatDate(ms: number): string {
 export function writesLabel(writes: readonly string[]): string {
   return writes.length ? writes.join(", ") : "off";
 }
+
+// Router speeds are KB/s. "0 KB/s", "812 KB/s", "1.4 MB/s".
+export function formatSpeed(kbps: number): string {
+  if (kbps < 1000) return `${Math.round(kbps)} KB/s`;
+  return `${(kbps / 1024).toFixed(1)} MB/s`;
+}

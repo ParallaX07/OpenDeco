@@ -5,7 +5,18 @@ import { z } from "zod";
 export const deviceListResultSchema = z.looseObject({
   device_list: z.array(
     z.looseObject({
+      device_id: z.string().optional(),
+      nickname: z.string().optional(), // base64
       role: z.string().optional(), // "master" | "slave"
+      device_model: z.string().optional(),
+      ip: z.string().optional(),
+      mac: z.string().optional(),
+      group_status: z.string().optional(), // "connected" | ...
+      inet_status: z.string().optional(),
+      connection_type: z.array(z.string()).optional(), // satellite backhaul: ["wired"] | ["band5"] | ["band2_4"]
+      signal_level: z
+        .looseObject({ band5: z.string().optional(), band2_4: z.string().optional() })
+        .optional(),
       software_ver: z.string().optional(), // "1.8.2 Build 20251027 Rel. 36869"
     }),
   ),
