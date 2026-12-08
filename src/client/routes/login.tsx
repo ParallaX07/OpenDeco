@@ -74,11 +74,7 @@ function Login() {
             {...register("password")}
           />
         </Field>
-        <Button
-          type="submit"
-          disabled={login.isPending}
-          className="h-11 w-full rounded-full bg-brand text-base text-brand-fg"
-        >
+        <Button type="submit" disabled={login.isPending} size="pill" className="w-full text-base">
           Sign in
         </Button>
       </form>

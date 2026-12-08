@@ -12,6 +12,7 @@ import {
   Tv,
   type LucideIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { formatSpeed } from "@/lib/format";
 
 export const TYPE_ICON: Record<ClientType, LucideIcon> = {
@@ -105,8 +106,8 @@ export function Speeds({ client }: { client: ClientView }) {
 
 export function MeTag() {
   return (
-    <span className="rounded-full bg-tag-me-bg px-2 py-0.5 text-[11px] font-medium text-tag-me">
+    <Badge variant="me" className="h-auto text-[11px]">
       Me
-    </span>
+    </Badge>
   );
 }

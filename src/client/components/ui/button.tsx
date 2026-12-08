@@ -30,6 +30,9 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        // App pill (DESIGN.md "Buttons") and a 44px round icon touch target.
+        pill: "h-11 gap-1.5 rounded-full px-5",
+        "icon-touch": "size-11 rounded-full [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {

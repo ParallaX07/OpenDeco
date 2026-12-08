@@ -1,5 +1,6 @@
 import type { ClientView } from "@shared/schemas/clients";
 import { Link } from "@tanstack/react-router";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { cn } from "cn";
 import { connectedTo, MeTag, SignalIcon, Speeds, TypeIcon } from "./clientUi";
 
@@ -15,30 +16,31 @@ export function ClientRow({
 }) {
   const sub = connectedTo(client);
   return (
-    <Link
-      to={to}
-      search={{ mac: client.mac }}
-      aria-current={selected ? "true" : undefined}
+    <Item
+      size="row"
+      render={
+        <Link to={to} search={{ mac: client.mac }} aria-current={selected ? "true" : undefined} />
+      }
       className={cn(
-        "flex min-h-14 items-center gap-3 border-b border-line px-4 py-2 outline-none last:border-b-0 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring",
+        "hover:bg-surface-2",
         selected && "bg-brand-tonal",
         !client.online && "text-ink-muted",
       )}
     >
-      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-brand-ink">
-        <TypeIcon type={client.type} className="size-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-[15px] font-medium text-ink">{client.name}</span>
+      <ItemMedia variant="circle" className="bg-surface-2 text-brand-ink">
+        <TypeIcon type={client.type} />
+      </ItemMedia>
+      <ItemContent className="min-w-0 gap-0">
+        <ItemTitle className="w-full text-[15px] text-ink">
+          <span className="truncate">{client.name}</span>
           {client.isMe ? <MeTag /> : null}
-        </span>
-        <span className="block truncate text-[13px] text-ink-muted">
+        </ItemTitle>
+        <ItemDescription className="block truncate text-[13px] text-ink-muted">
           {client.online ? <Speeds client={client} /> : "Offline"}
           {sub ? <span className="block truncate">{sub}</span> : null}
-        </span>
-      </span>
+        </ItemDescription>
+      </ItemContent>
       {client.online ? <SignalIcon client={client} /> : null}
-    </Link>
+    </Item>
   );
 }

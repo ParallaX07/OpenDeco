@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 
 export type TypedConfirmDialogProps = {
   open: boolean;
@@ -42,11 +42,11 @@ export function TypedConfirmDialog(p: TypedConfirmDialogProps) {
           <DialogTitle>{p.title}</DialogTitle>
           <DialogDescription render={<div />}>{p.description}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="typed-confirm">
+        <Field>
+          <FieldLabel htmlFor="typed-confirm">
             Type <code className="break-all rounded bg-surface-2 px-1">{p.expected}</code> to
             confirm
-          </Label>
+          </FieldLabel>
           <Input
             id="typed-confirm"
             value={typed}
@@ -56,10 +56,11 @@ export function TypedConfirmDialog(p: TypedConfirmDialogProps) {
             spellCheck={false}
             className="h-11"
           />
-        </div>
+        </Field>
         <DialogFooter>
           <Button
-            className="h-11 rounded-full bg-danger px-5 text-brand-fg hover:bg-danger/90"
+            size="pill"
+            className="bg-danger text-brand-fg hover:bg-danger/90"
             disabled={!matches || p.pending}
             onClick={() => p.onConfirm(typed)}
           >

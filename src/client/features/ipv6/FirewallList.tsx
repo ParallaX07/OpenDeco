@@ -1,6 +1,8 @@
 import type { FirewallView } from "@shared/schemas/ipv6";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Card, SectionLabel } from "./rows";
 
 // Why add and remove are unavailable, or null when they are not.
@@ -27,27 +29,31 @@ export function FirewallList(p: {
       <SectionLabel>Firewall Rules</SectionLabel>
       <Card>
         {p.view.rules.length === 0 && (
-          <p className="px-4 py-6 text-sm text-ink-muted">No IPv6 firewall rules.</p>
+          <Empty>
+            <EmptyDescription>No IPv6 firewall rules.</EmptyDescription>
+          </Empty>
         )}
         {p.view.rules.map((r) => (
-          <div key={r.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-base font-medium">{r.name || "Unnamed rule"}</div>
-              <div className="text-sm break-all text-ink-muted tabular-nums">
+          <Item key={r.id} size="row">
+            <ItemContent className="min-w-0 gap-0">
+              <ItemTitle className="w-full text-base">{r.name || "Unnamed rule"}</ItemTitle>
+              <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
                 {r.ip} · {r.protocol.toUpperCase()} {r.port}
-              </div>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-11 text-danger"
-              disabled={removeBlocked}
-              aria-label={`Remove ${r.name || r.ip}`}
-              onClick={() => p.onRemove(r.id, r.name)}
-            >
-              <Trash2 aria-hidden />
-            </Button>
-          </div>
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                variant="ghost"
+                size="icon-touch"
+                className="text-danger"
+                disabled={removeBlocked}
+                aria-label={`Remove ${r.name || r.ip}`}
+                onClick={() => p.onRemove(r.id, r.name)}
+              >
+                <Trash2 aria-hidden />
+              </Button>
+            </ItemActions>
+          </Item>
         ))}
       </Card>
       <p className="min-h-5 px-1 text-[13px] text-ink-muted" data-testid="firewall-reason">
@@ -55,7 +61,9 @@ export function FirewallList(p: {
           `${p.view.rules.length}${p.view.limit !== null ? ` of ${p.view.limit}` : ""} rules. A rule opens a port to that device from the internet.`}
       </p>
       <Button
-        className="h-11 self-start rounded-full bg-brand-tonal px-5 text-brand-ink"
+        variant="secondary"
+        size="pill"
+        className="self-start"
         disabled={reason !== null}
         onClick={p.onAdd}
       >

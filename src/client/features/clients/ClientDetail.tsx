@@ -1,6 +1,8 @@
 import type { ClientView } from "@shared/schemas/clients";
 import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { formatSpeed } from "@/lib/format";
 import { bandLabel, MeTag, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
@@ -56,15 +58,16 @@ export function ClientDetail({ client }: { client: ClientView }) {
           <span className="text-ink select-all" data-testid="client-mac">
             {macShown ? client.mac : "••:••:••:••:••:••"}
           </span>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
             onClick={() => setRevealed(macShown ? null : client.mac)}
             aria-label={macShown ? "Hide MAC" : "Show MAC"}
             aria-pressed={macShown}
-            className="grid size-8 place-items-center rounded-full outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {macShown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
+            {macShown ? <EyeOff /> : <Eye />}
+          </Button>
         </p>
         <Fact label="IP" value={client.ip} />
       </div>
@@ -95,18 +98,17 @@ export function ClientDetail({ client }: { client: ClientView }) {
           {client.signalDbm} dBm
         </p>
       ) : null}
-      <ul className="overflow-hidden rounded-2xl bg-surface-2">
+      <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface-2">
         {COMING.map((label) => (
-          <li
-            key={label}
-            className="flex min-h-12 items-center gap-3 border-b border-line px-4 last:border-b-0"
-          >
-            <span className="flex-1 text-[15px] text-ink-muted">{label}</span>
-            <span className="text-[12px] text-ink-muted">Coming</span>
-            <ChevronRight className="size-4 text-ink-muted" aria-hidden />
-          </li>
+          <Item key={label} size="row" className="min-h-12 text-ink-muted">
+            <ItemTitle className="flex-1 text-[15px] font-normal">{label}</ItemTitle>
+            <ItemActions className="text-[12px]">
+              Coming
+              <ChevronRight className="size-4" aria-hidden />
+            </ItemActions>
+          </Item>
         ))}
-      </ul>
+      </ItemGroup>
     </div>
   );
 }

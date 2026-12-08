@@ -1,6 +1,7 @@
 import type { Status } from "@shared/schemas/status";
 import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "cn";
 import { buildNotices, type Notice, type NoticeAction, type NoticeSeverity } from "./notices";
@@ -88,21 +89,24 @@ export function SessionBannerView(p: SessionBannerViewProps) {
   return (
     <div data-testid="session-banner" className={frame} role="status">
       <Icon className={cn("size-5 shrink-0", cls)} aria-hidden />
-      <button
-        type="button"
-        onClick={p.onToggleExpanded}
-        aria-expanded={p.expanded}
-        title={primary.text}
-        className="min-h-11 min-w-0 flex-1 truncate rounded-md text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {primary.text}
-        {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
-      </button>
-      {actionNotice && actionButton(actionNotice, true)}
-      {p.expanded && (
-        <div
+      <Popover open={p.expanded} onOpenChange={(o) => o !== p.expanded && p.onToggleExpanded()}>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              title={primary.text}
+              className="min-h-11 min-w-0 flex-1 justify-start truncate text-left font-normal"
+            />
+          }
+        >
+          {primary.text}
+          {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          sideOffset={8}
           data-testid="session-banner-detail"
-          className="absolute top-full left-0 z-40 mt-2 w-full rounded-2xl border border-line bg-surface p-3 shadow-lg"
+          className="w-[min(40rem,calc(100vw-2rem))] gap-0 rounded-2xl border border-line bg-surface p-3 shadow-lg"
         >
           <ul className="flex flex-col gap-3">
             {notices.map((n) => {
@@ -123,8 +127,9 @@ export function SessionBannerView(p: SessionBannerViewProps) {
               );
             })}
           </ul>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
+      {actionNotice && actionButton(actionNotice, true)}
     </div>
   );
 }

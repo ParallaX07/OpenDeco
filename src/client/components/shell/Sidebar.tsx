@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { LogOut, PanelLeft, PanelLeftClose } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useLogout } from "@/hooks/useLogout";
 import { useUiStore } from "@/stores/ui";
 import { cn } from "cn";
@@ -25,18 +26,19 @@ export function Sidebar() {
       className="group/side fixed inset-y-0 left-0 z-40 hidden w-16 flex-col border-r border-line bg-surface pt-[env(safe-area-inset-top)] data-[expanded=true]:w-64 data-[expanded=true]:shadow-lg md:flex lg:w-64 lg:shadow-none"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-touch"
           aria-label={expanded ? "Collapse menu" : "Expand menu"}
           onClick={() => setExpanded(!expanded)}
-          className="grid size-11 shrink-0 place-items-center rounded-full text-ink outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+          className="text-ink lg:hidden"
         >
           {expanded ? (
             <PanelLeftClose className="size-5" aria-hidden />
           ) : (
             <PanelLeft className="size-5" aria-hidden />
           )}
-        </button>
+        </Button>
         <span className={cn(SHOW, "truncate px-1 text-lg font-semibold lg:px-2")}>Deco Panel</span>
       </div>
 
@@ -71,15 +73,16 @@ export function Sidebar() {
 
       <div className="flex shrink-0 flex-col gap-2 border-t border-line p-3">
         <ThemeSelect iconsOnly className="hidden group-data-[expanded=true]/side:flex lg:flex" />
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="pill"
           onClick={() => logout.mutate()}
           title="Sign out"
-          className="flex min-h-11 items-center gap-3 rounded-full px-3 text-sm text-ink-muted outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+          className="justify-start gap-3 px-3 font-normal text-ink-muted"
         >
           <LogOut className="size-5 shrink-0" aria-hidden />
           <span className={SHOW}>Sign out</span>
-        </button>
+        </Button>
       </div>
     </aside>
   );

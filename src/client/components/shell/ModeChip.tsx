@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { useStatus } from "@/hooks/useStatus";
 import { writesLabel } from "@/lib/format";
 import { cn } from "cn";
@@ -7,14 +8,12 @@ import { cn } from "cn";
 export function ModeChip({ className }: { className?: string }) {
   const { data } = useStatus();
   return (
-    <span
+    <Badge
+      variant="muted"
       data-testid="mode-chip"
-      className={cn(
-        "inline-flex h-8 min-w-24 shrink-0 items-center justify-center rounded-full bg-surface-2 px-3 text-[13px] text-ink-muted tabular-nums",
-        className,
-      )}
+      className={cn("h-8 min-w-24 px-3 text-[13px] tabular-nums", className)}
     >
       {data ? `${data.decoMode} · writes ${writesLabel(data.writes)}` : " "}
-    </span>
+    </Badge>
   );
 }

@@ -2,7 +2,10 @@ import type { ClientView } from "@shared/schemas/clients";
 import { ChevronDown, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Input } from "@/components/ui/input";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { ItemGroup } from "@/components/ui/item";
 import { ClientRow } from "./ClientRow";
 
 export type SortKey = "name" | "down" | "up";
@@ -53,20 +56,18 @@ export function ClientList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"
-            aria-hidden
-          />
-          <Input
+        <InputGroup className="h-11 min-w-0 flex-1 bg-surface">
+          <InputGroupInput
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search clients"
             aria-label="Search clients"
-            className="h-11 bg-surface pl-9"
           />
-        </div>
+          <InputGroupAddon className="pl-3 text-ink-muted">
+            <Search aria-hidden />
+          </InputGroupAddon>
+        </InputGroup>
         <NativeSelect
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
@@ -83,36 +84,39 @@ export function ClientList({
 
       <section aria-label="Online clients">
         <h2 className="px-1 pb-2 text-[15px] font-semibold">Online Clients ({online.length})</h2>
-        <div className="overflow-hidden rounded-2xl bg-surface">
+        <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
           {online.length ? (
             online.map((c) => <ClientRow key={c.mac} client={c} selected={selected(c)} />)
           ) : (
-            <p className="px-4 py-6 text-sm text-ink-muted">No online clients match.</p>
+            <Empty className="p-6">
+              <EmptyDescription>No online clients match.</EmptyDescription>
+            </Empty>
           )}
-        </div>
+        </ItemGroup>
       </section>
 
-      <section aria-label="Offline clients">
-        <button
-          type="button"
-          onClick={() => setOfflineOpen((o) => !o)}
-          aria-expanded={showOffline}
-          className="flex min-h-12 w-full items-center justify-between rounded-2xl bg-surface px-4 text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+      <Collapsible
+        render={<section aria-label="Offline clients" />}
+        open={showOffline}
+        onOpenChange={setOfflineOpen}
+      >
+        <CollapsibleTrigger className="flex min-h-12 w-full items-center justify-between rounded-2xl bg-surface px-4 text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Offline Clients ({offline.length})
           <ChevronDown
             className={`size-5 text-ink-muted ${showOffline ? "rotate-180" : ""}`}
             aria-hidden
           />
-        </button>
-        {showOffline && offline.length ? (
-          <div className="mt-2 overflow-hidden rounded-2xl bg-surface">
-            {offline.map((c) => (
-              <ClientRow key={c.mac} client={c} selected={selected(c)} />
-            ))}
-          </div>
+        </CollapsibleTrigger>
+        {offline.length ? (
+          <CollapsibleContent>
+            <ItemGroup className="mt-2 gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+              {offline.map((c) => (
+                <ClientRow key={c.mac} client={c} selected={selected(c)} />
+              ))}
+            </ItemGroup>
+          </CollapsibleContent>
         ) : null}
-      </section>
+      </Collapsible>
     </div>
   );
 }

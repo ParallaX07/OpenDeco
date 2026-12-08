@@ -1,13 +1,23 @@
-import { Switch } from "@/components/ui/switch";
 import { ChevronRight } from "lucide-react";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "cn";
 
 // Grouped-list card and rows (DESIGN.md "Grouped list card").
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("divide-y divide-line overflow-hidden rounded-2xl bg-surface", className)}>
+    <ItemGroup
+      className={cn("gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface", className)}
+    >
       {children}
-    </div>
+    </ItemGroup>
   );
 }
 
@@ -17,12 +27,12 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
 
 export function InfoRow({ label, value }: { label: string; value: string | null }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
-      <span className="text-base font-medium">{label}</span>
+    <Item size="row" className="justify-between gap-4">
+      <ItemTitle className="line-clamp-none text-base">{label}</ItemTitle>
       <span className="min-w-0 text-right text-sm break-all text-ink-muted tabular-nums">
         {value ?? "Not set"}
       </span>
-    </div>
+    </Item>
   );
 }
 
@@ -34,18 +44,17 @@ export function ChoiceRow(p: {
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      onClick={p.onClick}
-      disabled={p.disabled}
-      className="flex min-h-14 w-full items-center justify-between gap-4 px-4 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+    <Item
+      size="row"
+      render={<button type="button" onClick={p.onClick} disabled={p.disabled} />}
+      className="justify-between gap-4 text-left hover:bg-surface-2 disabled:opacity-60 disabled:hover:bg-transparent"
     >
-      <span className="text-base font-medium">{p.label}</span>
-      <span className="flex min-w-0 items-center gap-1 text-sm text-ink-muted">
+      <ItemTitle className="line-clamp-none text-base">{p.label}</ItemTitle>
+      <ItemActions className="min-w-0 gap-1 text-sm text-ink-muted">
         <span className="truncate">{p.value}</span>
         <ChevronRight className="size-5 shrink-0" aria-hidden />
-      </span>
-    </button>
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -57,21 +66,25 @@ export function SwitchRow(p: {
   disabled?: boolean;
 }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
-      <div className="min-w-0">
-        <div className="text-base font-medium">{p.label}</div>
-        {p.helper && <div className="text-[13px] text-ink-muted">{p.helper}</div>}
-      </div>
-      <Switch
-        size="lg"
-        checked={p.checked}
-        onCheckedChange={p.onChange}
-        disabled={p.disabled}
-        aria-label={p.label}
-        // Tokens only: a visible off track in both themes; a disabled-on switch
-        // goes grey, not teal, so it reads as disabled.
-        className="data-unchecked:bg-ink-muted/40 data-disabled:data-checked:bg-ink-muted"
-      />
-    </div>
+    <Item size="row" className="justify-between gap-4">
+      <ItemContent className="min-w-0 gap-0">
+        <ItemTitle className="line-clamp-none text-base">{p.label}</ItemTitle>
+        {p.helper && (
+          <ItemDescription className="text-[13px] text-ink-muted">{p.helper}</ItemDescription>
+        )}
+      </ItemContent>
+      <ItemActions>
+        <Switch
+          size="lg"
+          checked={p.checked}
+          onCheckedChange={p.onChange}
+          disabled={p.disabled}
+          aria-label={p.label}
+          // Tokens only: a visible off track in both themes; a disabled-on switch
+          // goes grey, not teal, so it reads as disabled.
+          className="data-unchecked:bg-ink-muted/40 data-disabled:data-checked:bg-ink-muted"
+        />
+      </ItemActions>
+    </Item>
   );
 }

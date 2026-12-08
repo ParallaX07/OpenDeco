@@ -48,7 +48,7 @@ describe("OverviewView loading", () => {
     const { container } = render(
       <OverviewView overview={makeOverview()} clients={[]} clientsLoading />,
     );
-    expect(container.querySelectorAll('section [data-slot="skeleton"]')).toHaveLength(10);
+    expect(container.querySelectorAll('[role="region"] [data-slot="skeleton"]')).toHaveLength(10);
   });
 });
 

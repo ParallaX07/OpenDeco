@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
+import { Item, ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStatus } from "@/hooks/useStatus";
 import { isTerminal, useJobsStore } from "@/stores/jobs";
@@ -43,13 +44,16 @@ function Skeletons() {
   return (
     <div className="flex flex-col gap-3" aria-busy="true">
       {[4, 2, 3].map((rows, i) => (
-        <div key={i} className="overflow-hidden rounded-2xl bg-surface">
+        <ItemGroup
+          key={i}
+          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
+        >
           {Array.from({ length: rows }, (_, j) => (
-            <div key={j} className="flex h-14 items-center border-b border-line px-4">
+            <Item key={j} size="row">
               <Skeleton className="h-4 w-1/2" />
-            </div>
+            </Item>
           ))}
-        </div>
+        </ItemGroup>
       ))}
     </div>
   );

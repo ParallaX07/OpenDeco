@@ -1,42 +1,50 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { cn } from "cn";
 import { filterMenu, menuGroups, moreMenu, statusLabel, type MenuItem } from "./menu";
 
 function Tag({ item }: { item: MenuItem }) {
   const label = statusLabel(item.status);
   return label ? (
-    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[13px] text-ink-muted">
+    <Badge variant="muted" className="h-auto text-[13px] font-normal">
       {label}
-    </span>
+    </Badge>
   ) : null;
 }
 
 export function MenuRow({ item, link = true }: { item: MenuItem; link?: boolean }) {
   const Icon = item.icon;
   const muted = item.status === "unavailable" || item.status === "coming";
-  const className = cn(
-    "flex min-h-14 items-center gap-3 px-4 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    muted ? "text-ink-muted" : "text-ink",
-  );
-  const body = (
-    <>
-      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-tonal text-brand-ink">
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1 text-base leading-tight font-medium">{item.title}</span>
-      <Tag item={item} />
-      {link && <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />}
-    </>
-  );
-  return link ? (
-    <Link to="/more/$item" params={{ item: item.id }} className={className}>
-      {body}
-    </Link>
-  ) : (
-    <div className={className}>{body}</div>
+  return (
+    <Item
+      size="row"
+      render={link ? <Link to="/more/$item" params={{ item: item.id }} /> : undefined}
+      className={cn(muted ? "text-ink-muted" : "text-ink", link && "hover:bg-surface-2")}
+    >
+      <ItemMedia variant="circle" className="bg-brand-tonal text-brand-ink">
+        <Icon aria-hidden />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="line-clamp-none text-base leading-tight">{item.title}</ItemTitle>
+      </ItemContent>
+      <ItemActions>
+        <Tag item={item} />
+        {link && <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />}
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -53,41 +61,41 @@ export function MenuCard({
   if (!items.length) return null;
   return (
     <section aria-label={label}>
-      <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+      <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
         {items.map((i) => (
-          <li key={i.id}>
-            <MenuRow item={i} link={links} />
-          </li>
+          <MenuRow key={i.id} item={i} link={links} />
         ))}
-      </ul>
+      </ItemGroup>
     </section>
   );
 }
 
 function Tiles({ items }: { items: MenuItem[] }) {
   return (
-    <ul className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-3">
       {items.map((i) => {
         const Icon = i.icon;
         return (
-          <li key={i.id}>
-            <Link
-              to="/more/$item"
-              params={{ item: i.id }}
-              className="flex min-h-20 items-center gap-3 rounded-2xl bg-brand-tonal p-4 text-brand-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Icon className="size-6 shrink-0" aria-hidden />
-              <span className="min-w-0">
-                <span className="block truncate text-base font-medium">{i.title}</span>
-                {statusLabel(i.status) && (
-                  <span className="block text-[13px] text-ink-muted">{statusLabel(i.status)}</span>
-                )}
-              </span>
-            </Link>
-          </li>
+          <Item
+            key={i.id}
+            render={<Link to="/more/$item" params={{ item: i.id }} />}
+            className="min-h-20 flex-nowrap gap-3 rounded-2xl bg-brand-tonal p-4 text-brand-ink hover:bg-brand-tonal/80"
+          >
+            <ItemMedia>
+              <Icon className="size-6" aria-hidden />
+            </ItemMedia>
+            <ItemContent className="min-w-0 gap-0">
+              <ItemTitle className="block w-full truncate text-base">{i.title}</ItemTitle>
+              {statusLabel(i.status) && (
+                <ItemDescription className="text-[13px] text-ink-muted">
+                  {statusLabel(i.status)}
+                </ItemDescription>
+              )}
+            </ItemContent>
+          </Item>
         );
       })}
-    </ul>
+    </div>
   );
 }
 
@@ -98,25 +106,25 @@ export function MoreMenu() {
   const results = filterMenu([...moreMenu.tiles, ...moreMenu.group1, ...moreMenu.group2], query);
   return (
     <div className="flex flex-col gap-4">
-      <label className="relative block">
-        <span className="sr-only">Search for a feature</span>
-        <Search
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"
-          aria-hidden
-        />
-        <Input
+      <InputGroup className="h-11 rounded-full border-0 bg-surface-2">
+        <InputGroupInput
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search for a feature"
-          className="h-11 rounded-full border-0 bg-surface-2 pl-9"
+          aria-label="Search for a feature"
         />
-      </label>
+        <InputGroupAddon className="pl-3 text-ink-muted">
+          <Search aria-hidden />
+        </InputGroupAddon>
+      </InputGroup>
       {searching ? (
         results.length ? (
           <MenuCard items={flatResults(results)} label="Search results" />
         ) : (
-          <p className="px-1 text-sm text-ink-muted">No feature matches "{query.trim()}".</p>
+          <Empty className="p-4">
+            <EmptyDescription>No feature matches "{query.trim()}".</EmptyDescription>
+          </Empty>
         )
       ) : (
         <>

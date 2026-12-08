@@ -16,9 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { toastFirstFieldError } from "@/lib/forms";
@@ -31,75 +31,70 @@ function RuleForm({ onSubmit }: { onSubmit: (rule: FirewallRule) => void }) {
     defaultValues: EMPTY,
   });
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={f.handleSubmit(onSubmit, toastFirstFieldError)}
-      noValidate
-    >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="fw-name">Name</Label>
-        <Input id="fw-name" className="h-11" autoComplete="off" {...f.register("name")} />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="fw-ip">IPv6 address of the device</Label>
-        <Input
-          id="fw-ip"
-          className="h-11"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder="2001:db8::10"
-          {...f.register("ip")}
-        />
-      </div>
-      <div className="flex gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Label htmlFor="fw-port">Port</Label>
+    <form onSubmit={f.handleSubmit(onSubmit, toastFirstFieldError)} noValidate>
+      <FieldGroup className="gap-3">
+        <Field>
+          <FieldLabel htmlFor="fw-name">Name</FieldLabel>
+          <Input id="fw-name" className="h-11" autoComplete="off" {...f.register("name")} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="fw-ip">IPv6 address of the device</FieldLabel>
           <Input
-            id="fw-port"
+            id="fw-ip"
             className="h-11"
-            inputMode="numeric"
             autoComplete="off"
-            {...f.register("port", {
-              setValueAs: (v: string) => (v === "" ? Number.NaN : Number(v)),
-            })}
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder="2001:db8::10"
+            {...f.register("ip")}
           />
+        </Field>
+        <div className="flex gap-3">
+          <Field className="min-w-0 flex-1">
+            <FieldLabel htmlFor="fw-port">Port</FieldLabel>
+            <Input
+              id="fw-port"
+              className="h-11"
+              inputMode="numeric"
+              autoComplete="off"
+              {...f.register("port", {
+                setValueAs: (v: string) => (v === "" ? Number.NaN : Number(v)),
+              })}
+            />
+          </Field>
+          <Field className="w-auto">
+            <FieldLabel id="fw-proto">Protocol</FieldLabel>
+            <Controller
+              control={f.control}
+              name="protocol"
+              render={({ field }) => (
+                <ToggleGroup
+                  aria-labelledby="fw-proto"
+                  value={[field.value]}
+                  onValueChange={(v) => v[0] && field.onChange(v[0])}
+                  spacing={1}
+                  className="rounded-full bg-surface-2 p-1"
+                >
+                  {FIREWALL_PROTOCOLS.map((p) => (
+                    <ToggleGroupItem
+                      key={p}
+                      value={p}
+                      className="h-9 min-w-14 rounded-full px-3 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
+                    >
+                      {p.toUpperCase()}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
+            />
+          </Field>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label id="fw-proto">Protocol</Label>
-          <Controller
-            control={f.control}
-            name="protocol"
-            render={({ field }) => (
-              <ToggleGroup
-                aria-labelledby="fw-proto"
-                value={[field.value]}
-                onValueChange={(v) => v[0] && field.onChange(v[0])}
-                spacing={1}
-                className="rounded-full bg-surface-2 p-1"
-              >
-                {FIREWALL_PROTOCOLS.map((p) => (
-                  <ToggleGroupItem
-                    key={p}
-                    value={p}
-                    className="h-9 min-w-14 rounded-full px-3 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
-                  >
-                    {p.toUpperCase()}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-          />
-        </div>
-      </div>
-      <p className="text-[13px] text-ink-muted">
-        The rule opens this port on that device to the internet over IPv6.
-      </p>
+        <p className="text-[13px] text-ink-muted">
+          The rule opens this port on that device to the internet over IPv6.
+        </p>
+      </FieldGroup>
       <DialogFooter>
-        <Button
-          type="submit"
-          className="h-11 w-full rounded-full bg-brand px-5 text-brand-fg sm:w-auto"
-        >
+        <Button type="submit" size="pill" className="w-full sm:w-auto">
           Continue
         </Button>
       </DialogFooter>

@@ -1,5 +1,7 @@
 import type { JobView, WriteJobState } from "@shared/schemas/jobs";
 import { CircleCheck, Loader, OctagonAlert, TriangleAlert, Undo2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 
 // Same height idle or busy: the region is reserved, so nothing shifts.
@@ -65,10 +67,16 @@ export function WriteStatusView({ job, secondsLeft, onDismiss, className }: Writ
       role="status"
       aria-live="polite"
     >
-      <Icon
-        className={cn("size-4 shrink-0", cls, spin && "animate-spin motion-reduce:animate-none")}
-        aria-hidden
-      />
+      {spin ? (
+        <Spinner
+          role={undefined}
+          aria-label={undefined}
+          aria-hidden
+          className={cn("shrink-0", cls, "motion-reduce:animate-none")}
+        />
+      ) : (
+        <Icon className={cn("size-4 shrink-0", cls)} aria-hidden />
+      )}
       <span className="min-w-0 flex-1 truncate tabular-nums" title={text}>
         {text}
       </span>
@@ -76,14 +84,15 @@ export function WriteStatusView({ job, secondsLeft, onDismiss, className }: Writ
         <TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden />
       )}
       {sticky && onDismiss && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-touch"
+          className="shrink-0 text-ink-muted"
           onClick={onDismiss}
           aria-label="Dismiss"
-          className="grid size-11 shrink-0 place-items-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X className="size-4" aria-hidden />
-        </button>
+        </Button>
       )}
     </div>
   );

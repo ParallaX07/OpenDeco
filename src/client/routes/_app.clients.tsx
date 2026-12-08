@@ -3,6 +3,9 @@ import { z } from "zod";
 import { TabTitle } from "@/components/PageHeader";
 import { Freshness } from "@/components/Freshness";
 import { Unavailable } from "@/components/shell/Unavailable";
+import { Card, CardContent } from "@/components/ui/card";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClientDetail } from "@/features/clients/ClientDetail";
@@ -18,14 +21,19 @@ export const Route = createFileRoute("/_app/clients")({
 
 function ListSkeleton() {
   return (
-    <div className="overflow-hidden rounded-2xl bg-surface" aria-busy="true">
+    <ItemGroup
+      className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
+      aria-busy="true"
+    >
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex h-14 items-center gap-3 border-b border-line px-4">
-          <Skeleton className="size-10 shrink-0 rounded-full" />
+        <Item key={i} size="row">
+          <ItemMedia variant="circle">
+            <Skeleton className="size-10 rounded-full" />
+          </ItemMedia>
           <Skeleton className="h-4 w-1/2" />
-        </div>
+        </Item>
       ))}
-    </div>
+    </ItemGroup>
   );
 }
 
@@ -52,15 +60,19 @@ function Clients() {
           )}
         </div>
         {desktop ? (
-          <aside className="min-h-80 rounded-2xl bg-surface p-4" aria-label="Client detail">
-            {selected ? (
-              <ClientDetail client={selected} />
-            ) : (
-              <p className="py-10 text-center text-sm text-ink-muted">
-                Select a client to see its details.
-              </p>
-            )}
-          </aside>
+          <Card role="complementary" aria-label="Client detail" className="min-h-80">
+            <CardContent>
+              {selected ? (
+                <ClientDetail client={selected} />
+              ) : (
+                <Empty className="py-10">
+                  <EmptyDescription className="text-ink-muted">
+                    Select a client to see its details.
+                  </EmptyDescription>
+                </Empty>
+              )}
+            </CardContent>
+          </Card>
         ) : (
           <Sheet open={selected !== undefined} onOpenChange={(open) => !open && close()}>
             <SheetContent>

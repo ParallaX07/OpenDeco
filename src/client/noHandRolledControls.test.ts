@@ -20,6 +20,10 @@ const FORBIDDEN: [string, RegExp][] = [
   ["@base-ui/react import", /from\s+["']@base-ui\/react/],
   ["raw <input type=checkbox|radio>", /<input[^>]*type=["'](checkbox|radio)["']/],
   ["raw <select>", /<select[\s>]/],
+  // A raw element is fine only as the render target of a shadcn part (Item render={<button />}).
+  ["raw <button> (use Button)", /(?<!render=\{)<button[\s>]/],
+  ["raw <label> (use Label or FieldLabel)", /(?<!render=\{)<label[\s>]/],
+  ["raw <input> (use Input or InputGroupInput)", /(?<!render=\{)<input[\s>]/],
   [
     "hand-made ARIA control role",
     /role=["'](switch|radio|radiogroup|checkbox|tab|tablist|slider|listbox|menu)["']/,

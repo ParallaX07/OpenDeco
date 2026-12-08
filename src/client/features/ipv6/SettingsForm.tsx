@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { toastFirstFieldError } from "@/lib/forms";
 import { OptionPicker, type Option } from "./OptionPicker";
@@ -147,31 +148,31 @@ export function SettingsForm(p: {
                 onClick={() => setPicker("dns")}
               />
               {!w.autoDns && (
-                <div className="flex flex-col gap-2 px-4 py-3">
-                  <label className="text-sm font-medium" htmlFor="dns1">
-                    Primary DNS
-                  </label>
-                  <Input
-                    id="dns1"
-                    className="h-11"
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={locked}
-                    placeholder="2001:db8::53"
-                    {...f.register("dns1")}
-                  />
-                  <label className="text-sm font-medium" htmlFor="dns2">
-                    Secondary DNS (optional)
-                  </label>
-                  <Input
-                    id="dns2"
-                    className="h-11"
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={locked}
-                    {...f.register("dns2")}
-                  />
-                </div>
+                <FieldGroup className="gap-3 px-4 py-3">
+                  <Field>
+                    <FieldLabel htmlFor="dns1">Primary DNS</FieldLabel>
+                    <Input
+                      id="dns1"
+                      className="h-11"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={locked}
+                      placeholder="2001:db8::53"
+                      {...f.register("dns1")}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="dns2">Secondary DNS (optional)</FieldLabel>
+                    <Input
+                      id="dns2"
+                      className="h-11"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={locked}
+                      {...f.register("dns2")}
+                    />
+                  </Field>
+                </FieldGroup>
               )}
             </Card>
           )}
@@ -192,7 +193,8 @@ export function SettingsForm(p: {
       </p>
       <Button
         type="submit"
-        className="h-11 w-full rounded-full bg-brand px-5 text-brand-fg disabled:bg-surface-2 disabled:text-ink-muted disabled:opacity-100"
+        size="pill"
+        className="w-full disabled:bg-surface-2 disabled:text-ink-muted disabled:opacity-100"
         disabled={locked || !f.formState.isDirty || p.pending}
       >
         Save

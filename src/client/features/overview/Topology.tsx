@@ -1,4 +1,5 @@
 import type { NodeView } from "@shared/schemas/overview";
+import { Badge } from "@/components/ui/badge";
 import { Cable, Globe, Wifi } from "lucide-react";
 
 // Our own simple drawing of a round mesh unit: a disc with a soft ring and a
@@ -27,20 +28,20 @@ function NodeCard({ node }: { node: NodeView }) {
     <div className="flex min-w-0 flex-col items-center gap-1 text-center">
       <div className="relative">
         <Unit online={node.online} />
-        <span
-          className="absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold text-brand-fg tabular-nums"
+        <Badge
+          className="absolute -top-1 -right-1 h-auto min-w-5 px-1 text-[11px] font-semibold tabular-nums"
           aria-label={`${node.clientCount} clients`}
         >
           {node.clientCount}
-        </span>
+        </Badge>
       </div>
       <span className="line-clamp-2 w-full text-[11px] leading-tight font-medium break-words sm:text-[13px]">
         {node.name}
       </span>
       {node.role === "main" ? (
-        <span className="rounded-full bg-tag-main px-2 py-0.5 text-[11px] font-medium text-tag-main-fg">
+        <Badge variant="main" className="h-auto text-[11px]">
           Main
-        </span>
+        </Badge>
       ) : null}
     </div>
   );

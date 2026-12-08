@@ -98,11 +98,7 @@ export function UnlockLoginDialog({
             You can try again at the time shown if it is too soon.
           </FieldDescription>
           <DialogFooter>
-            <Button
-              type="submit"
-              className="h-11 rounded-full bg-brand px-5 text-brand-fg"
-              disabled={!confirmed || !filled || pending}
-            >
+            <Button type="submit" size="pill" disabled={!confirmed || !filled || pending}>
               Unlock
             </Button>
           </DialogFooter>

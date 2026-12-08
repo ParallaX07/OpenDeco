@@ -1,3 +1,4 @@
+import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // Placeholder body for a screen that lands in a later version. Skeleton rows
@@ -6,17 +7,19 @@ export function ComingSoon({ message, rows = 4 }: { message: string; rows?: numb
   return (
     <div className="flex flex-col gap-3">
       <p className="px-1 text-sm text-ink-muted">{message}</p>
-      <div className="overflow-hidden rounded-2xl bg-surface" aria-hidden>
+      <ItemGroup
+        className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
+        aria-hidden
+      >
         {Array.from({ length: rows }, (_, i) => (
-          <div
-            key={i}
-            className="flex h-14 items-center gap-3 border-b border-line px-4 last:border-b-0"
-          >
-            <Skeleton className="size-10 shrink-0 rounded-full" />
+          <Item key={i} size="row">
+            <ItemMedia variant="circle">
+              <Skeleton className="size-10 rounded-full" />
+            </ItemMedia>
             <Skeleton className="h-4 w-1/2" />
-          </div>
+          </Item>
         ))}
-      </div>
+      </ItemGroup>
     </div>
   );
 }
