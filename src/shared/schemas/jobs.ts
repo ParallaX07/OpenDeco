@@ -1,21 +1,26 @@
 import { z } from "zod";
 
+// queued -> snapshotting -> sending -> router_busy -> verifying
+// -> done | restored | failed. The one definition: db/schema.ts imports it.
+export const WRITE_JOB_STATES = [
+  "queued",
+  "snapshotting",
+  "sending",
+  "router_busy",
+  "verifying",
+  "done",
+  "restored",
+  "failed",
+] as const;
+export type WriteJobState = (typeof WRITE_JOB_STATES)[number];
+
 // GET /api/jobs/:id: what the UI polls for the live write status. It never
 // carries the request or restore bodies (they can hold secrets).
 export const jobViewSchema = z.object({
   id: z.number().int(),
   area: z.string(),
   name: z.string(),
-  state: z.enum([
-    "queued",
-    "snapshotting",
-    "sending",
-    "router_busy",
-    "verifying",
-    "done",
-    "restored",
-    "failed",
-  ]),
+  state: z.enum(WRITE_JOB_STATES),
   disruptive: z.boolean(),
   // Changed-field paths the job verifies.
   paths: z.array(z.string()),

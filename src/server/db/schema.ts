@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { WRITE_JOB_STATES, type WriteJobState } from "../../shared/schemas/jobs.ts";
 
 // All instants are UTC epoch milliseconds (integer columns named *_at).
 // JSON columns are text holding JSON; parse them with the shared Zod schemas.
@@ -49,17 +50,7 @@ export const snapshots = sqliteTable(
 
 // queued -> snapshotting -> sending -> router_busy (countdown) -> verifying
 // -> done | restored | failed. See src/server/gate/jobs.ts.
-export const WRITE_JOB_STATES = [
-  "queued",
-  "snapshotting",
-  "sending",
-  "router_busy",
-  "verifying",
-  "done",
-  "restored",
-  "failed",
-] as const;
-export type WriteJobState = (typeof WRITE_JOB_STATES)[number];
+export { WRITE_JOB_STATES, type WriteJobState };
 
 export const writeJobs = sqliteTable(
   "write_jobs",

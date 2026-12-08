@@ -42,6 +42,9 @@ const values = {
   // Rows `GET /api/audit` returns at most (newest first).
   // ceiling: one screen of history; page by `before` id if more is needed.
   auditListMax: 100,
+  // Longest error text kept on a job row. ceiling: 500 chars bounds the row and
+  // the API view; raise it if real router errors are cut off.
+  jobErrorMaxChars: 500,
 
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only

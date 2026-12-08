@@ -108,7 +108,10 @@ const fatalWait = (err: unknown) =>
     ["login_locked", "host_key_changed", "not_configured", "tls_only"].includes(err.state));
 
 const errorText = (err: unknown) =>
-  redact(err instanceof Error ? `${err.name}: ${err.message}` : err).slice(0, 500);
+  redact(err instanceof Error ? `${err.name}: ${err.message}` : err).slice(
+    0,
+    limits.jobErrorMaxChars,
+  );
 
 export function createGate(deps: GateDeps): Gate {
   const { db, port, lockout, session } = deps;
@@ -166,6 +169,8 @@ export function createGate(deps: GateDeps): Gate {
   // have applied it, so the caller reads back.
   async function send(job: WriteJobRow, body: WriteBody, existingLinkOnly = false): Promise<void> {
     const ticket = mintGateTicket({ area: job.area, jobId: job.id });
+    const wasLocked = lockout.locked();
+    lockout.start();
     try {
       await port.write(job.name, body, {
         ticket,
@@ -173,10 +178,12 @@ export function createGate(deps: GateDeps): Gate {
         existingLinkOnly,
       });
     } catch (err) {
-      if (notSent(err)) throw err;
+      if (notSent(err)) {
+        if (!wasLocked) lockout.clear();
+        throw err;
+      }
       log.warn(`write ${job.name} (job ${job.id}) ended with an error: ${errorText(err)}`);
     }
-    lockout.start();
   }
 
   // The first read-back after a write (or restore): on the existing link at
@@ -287,6 +294,13 @@ export function createGate(deps: GateDeps): Gate {
     let job = writeJobsRepo.get(db, id)!;
     if (!NEVER_SENT.includes(job.state)) return confirm(job, verifyOnly);
     if (!spec) return fail(job, "interrupted by a restart before the write was sent");
+    // A stop set while this job was queued must reach it: nothing is sent.
+    const stoppedNow = () => {
+      const s = policyRepo.stopped(db);
+      return s ? `writes are stopped (job ${s.jobId}): ${s.reason}` : undefined;
+    };
+    const stoppedBefore = stoppedNow();
+    if (stoppedBefore) return fail(job, stoppedBefore);
 
     job = update(id, { state: "snapshotting" });
     // Every read the write affects, fresh, saved before anything is sent.
@@ -324,6 +338,8 @@ export function createGate(deps: GateDeps): Gate {
     const restoreJson = job.disruptive
       ? null
       : JSON.stringify(buildRestoreBody(spec.restore, snapshot));
+    const stoppedLate = stoppedNow();
+    if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson });
     try {
       await send(job, JSON.parse(job.requestJson) as WriteBody);

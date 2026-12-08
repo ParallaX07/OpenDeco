@@ -111,6 +111,19 @@ describe("write gate against the fake Deco", () => {
     });
   });
 
+  it("a stop set by an earlier job reaches a job already queued: nothing is sent", async () => {
+    fake.set({ writesStick: false });
+    const { gate } = setup();
+    const a = gate.submit(ledSpec({ disruptive: true, restore: undefined }));
+    const b = gate.submit(ledSpec());
+    const [ja, jb] = [await a.finished, await b.finished];
+    expect(ja.state).toBe("failed");
+    expect(jb.state).toBe("failed");
+    expect(jb.error).toMatch(/writes are stopped/);
+    expect(fake.stats.writes).toBe(1);
+    expect(gate.writesStopped()).toMatchObject({ jobId: ja.id });
+  });
+
   it("AUTO_LED_SET is m4-verified: it goes through the gate without allowUnverified", async () => {
     const { gate } = setup({ allowUnverified: false });
     const job = await gate.submit(ledSpec()).finished;

@@ -3,14 +3,16 @@
 //
 //   vp run live:canary-led --link wifi|ethernet [--yes]   (needs DECO_MODE=live, DECO_HOST,
 //                                     DECO_EMAIL, DECO_PASSWORD; close the Deco
-//                                     app first, panel host on Ethernet)
+//                                     app first; Ethernet preferred, Wi-Fi accepted
+//                                     for this cosmetic write)
 //
 // Body shape: docs/protocol/led.md (deco-local `set_auto_led`): the full 4-key
 // AUTO_LED_GET result echoed back with one field changed, no config_version.
 //
 // Safety: both writes go through the write gate (snapshot, verify, audit). The
-// gate here is built with `allowUnverified` because AUTO_LED_SET is still
-// upstream-verified; that is allowed in scripts/live/ only. One login, never
+// gate here is still built with `allowUnverified` (AUTO_LED_SET is now
+// m4-verified, so it is not needed; kept for the scan that confines it to
+// scripts/live/). One login, never
 // retried (the persisted login lock stays in force). The script refuses to start
 // when writes are stopped, the login is locked or a job is in flight.
 //
