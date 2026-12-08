@@ -11,7 +11,8 @@
     "hash-password": "node --experimental-strip-types scripts/hash-password.ts",
     "live:snapshot": "node --experimental-strip-types scripts/live/snapshot.ts",
     "live:canary-led": "node --experimental-strip-types scripts/live/canary-led.ts",
-    "live:ipv6-writeback": "node --experimental-strip-types scripts/live/ipv6-writeback.ts"
+    "live:ipv6-writeback": "node --experimental-strip-types scripts/live/ipv6-writeback.ts",
+    "live:ipv6-change": "node --experimental-strip-types scripts/live/ipv6-change.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

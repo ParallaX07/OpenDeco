@@ -60,6 +60,14 @@ const ipInfo = z.looseObject({
 
 export const internetResultSchema = z.looseObject({
   link_status: z.string().optional(), // "plugged" | "unplugged"
+  // Status only (the settings are IPV6_GET). Same fields as `ipv4`.
+  ipv6: z
+    .looseObject({
+      connect_type: z.string().optional(),
+      inet_status: z.string().optional(),
+      ip_info: z.looseObject({ ip: z.string().optional() }).optional(),
+    })
+    .optional(),
   ipv4: z
     .looseObject({
       connect_type: z.string().optional(),

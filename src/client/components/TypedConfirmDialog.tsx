@@ -20,7 +20,8 @@ export type TypedConfirmDialogProps = {
   expected: string;
   confirmLabel: string;
   pending?: boolean;
-  onConfirm: () => void;
+  // Gets the text the user typed (the confirmation word, as the server checks it).
+  onConfirm: (typed: string) => void;
 };
 
 // Destructive-style confirmation: the button stays disabled until the typed
@@ -60,7 +61,7 @@ export function TypedConfirmDialog(p: TypedConfirmDialogProps) {
           <Button
             className="h-11 rounded-full bg-danger px-5 text-brand-fg hover:bg-danger/90"
             disabled={!matches || p.pending}
-            onClick={p.onConfirm}
+            onClick={() => p.onConfirm(typed)}
           >
             {p.confirmLabel}
           </Button>

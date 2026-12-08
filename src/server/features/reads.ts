@@ -40,7 +40,11 @@ const READABLE: ReadonlySet<SessionState> = new Set(["connected", "disconnected"
 
 export type ReadsPort = RouterPort & { isStale?(name: string): boolean };
 
-export type Reads = { get(name: string): Promise<ReadResult> };
+export type Reads = {
+  get(name: string): Promise<ReadResult>;
+  // Drops cached answers (after a write), so the next get() reads the Deco.
+  invalidate(...names: string[]): void;
+};
 
 export function createReads(deps: {
   port: ReadsPort;
@@ -91,6 +95,12 @@ export function createReads(deps: {
   }
 
   return {
+    invalidate(...names) {
+      for (const n of names) {
+        entries.delete(n);
+        failedAt.delete(n);
+      }
+    },
     async get(name) {
       const t = now();
       const e = entries.get(name);

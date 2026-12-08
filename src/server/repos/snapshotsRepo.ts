@@ -43,6 +43,25 @@ export const snapshotsRepo = {
     return row && { ...row, json: JSON.parse(row.json) };
   },
 
+  // The newest snapshot of an opcode whose json passes `keep`, looking back at
+  // most `scan` snapshots.
+  latestWhere(
+    db: Db,
+    opcode: number,
+    keep: (json: unknown) => boolean,
+    scan = 50,
+  ): SnapshotRow | undefined {
+    return db
+      .select()
+      .from(snapshots)
+      .where(eq(snapshots.opcode, opcode))
+      .orderBy(desc(snapshots.readAt), desc(snapshots.id))
+      .limit(scan)
+      .all()
+      .map((row) => ({ ...row, json: JSON.parse(row.json) as unknown }))
+      .find((row) => keep(row.json));
+  },
+
   list(db: Db, opcode: number): SnapshotRow[] {
     return db
       .select()

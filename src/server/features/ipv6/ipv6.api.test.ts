@@ -1,0 +1,407 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  IPV6_CONFIRM,
+  IPV6_FIREWALL_CONFIRM,
+  firewallViewSchema,
+  ipv6ViewSchema,
+  type Ipv6Settings,
+} from "../../../shared/schemas/ipv6.ts";
+import { createApp } from "../../app.ts";
+import { makeTempDb } from "../../db/testDb.ts";
+import { FIXTURES_DIR, loadFixtures } from "../../deco/fake/fixtures.ts";
+import type { RouterPort, WriteBody } from "../../deco/port.ts";
+import { getEntry } from "../../deco/registry.ts";
+import { createGate } from "../../gate/jobs.ts";
+import { createLockout } from "../../gate/lockout.ts";
+import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
+import { overrideLimits } from "../../testing/limits.ts";
+import { snapshotsRepo } from "../../repos/snapshotsRepo.ts";
+
+const fixtures = loadFixtures();
+const OFF = JSON.parse(
+  readFileSync(join(FIXTURES_DIR, "variants/0x4006_IPV6_GET.off.json"), "utf8"),
+);
+
+// An in-memory Deco: reads from the fixtures; IPV6_SET replaces the top-level
+// keys it carries; the firewall add/remove edit the list (ids assigned here).
+function memoryDeco(initial: Record<string, unknown> = {}) {
+  const flags = { ignoreWrites: false, mangleAddName: false };
+  const state = new Map<string, any>();
+  const sent: { name: string; body: WriteBody }[] = [];
+  const get = (name: string) => {
+    if (!state.has(name))
+      state.set(name, structuredClone(initial[name] ?? fixtures.reads.get(getEntry(name)!.opcode)));
+    return state.get(name);
+  };
+  let nextId = 100;
+  const port: RouterPort = {
+    async read(name) {
+      await Promise.resolve();
+      return structuredClone(get(name));
+    },
+    async write(name, body) {
+      sent.push({ name, body: structuredClone(body) });
+      if (flags.ignoreWrites) return;
+      if (name === "IPV6_SET") Object.assign(get("IPV6_GET"), structuredClone(body.params));
+      if (name === "IPV6_FIREWALL_LIST_ADD") {
+        const l = get("IPV6_FIREWALL_LIST_GET");
+        for (const e of body.params.firewall_list as object[])
+          l.firewall_list.push({
+            id: String(nextId++),
+            ...e,
+            ...(flags.mangleAddName && { name: "eA==" }),
+          });
+      }
+      if (name === "IPV6_FIREWALL_LIST_REMOVE") {
+        const l = get("IPV6_FIREWALL_LIST_GET");
+        const ids = (body.params.firewall_list as { id: string }[]).map((e) => e.id);
+        l.firewall_list = l.firewall_list.filter((e: { id: string }) => !ids.includes(e.id));
+      }
+    },
+  };
+  return { port, sent, state, get, flags };
+}
+
+let t: ReturnType<typeof makeTempDb>;
+let restore: () => void;
+beforeEach(() => {
+  t = makeTempDb();
+  restore = overrideLimits({
+    postWriteLockoutMs: 200,
+    lockNeverClosedCutoffMs: 10,
+    lockedPortProbeGapMs: 5,
+    minRequestGapMs: 0,
+  });
+});
+afterEach(() => {
+  restore();
+  t.cleanup();
+});
+
+async function mk(
+  initial: Record<string, unknown> = {},
+  enabledAreas: string[] = ["ipv6", "ipv6-firewall"],
+) {
+  const deco = memoryDeco(initial);
+  const session = stubSession();
+  const gate = createGate({
+    db: t.db,
+    mode: "fake",
+    port: deco.port,
+    session: { status: () => session.status() as never, probeReachable: async () => true },
+    lockout: createLockout(),
+    enabledAreas,
+    allowUnverified: true, // tests only: IPV6_SET is below m4-verified until the live run
+  });
+  const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
+  const api = authed(app, await login(app));
+  return { app, api, deco, gate };
+}
+
+const form = (over: Partial<Ipv6Settings> = {}): Ipv6Settings => ({
+  enabled: true,
+  connectionType: "pppoev6",
+  syncIpv4Account: true,
+  getAddrType: "auto",
+  prefixDelegation: true,
+  autoDns: true,
+  dns1: "",
+  dns2: "",
+  assignedType: "slaac",
+  ...over,
+});
+
+async function view(api: Awaited<ReturnType<typeof mk>>["api"]) {
+  return ipv6ViewSchema.parse(await (await api("/api/ipv6")).json());
+}
+async function waitFor(cond: () => boolean) {
+  for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(cond()).toBe(true);
+}
+const save = (api: Awaited<ReturnType<typeof mk>>["api"], body: unknown) =>
+  api("/api/ipv6/settings", { method: "POST", body });
+
+describe("GET /api/ipv6", () => {
+  it("needs a panel login", async () => {
+    const { app } = await mk();
+    expect((await app.request("/api/ipv6")).status).toBe(401);
+  });
+
+  it("shows the M4's on-read: status, settings and the raw read", async () => {
+    const { api } = await mk();
+    const v = await view(api);
+    expect(v).toMatchObject({
+      enabled: true,
+      status: { connectionType: "pppoev6", address: "2001:db8::1" },
+      lan: { prefix: null, address: "2001:db8::2" },
+      settings: { enabled: true, connectionType: "pppoev6", syncIpv4Account: true },
+    });
+    expect(v.read).toEqual(fixtures.reads.get(0x4006));
+  });
+
+  it("while off, seeds the form from the last saved on-read; none saved leaves it unseeded", async () => {
+    const { api } = await mk({ IPV6_GET: OFF });
+    expect((await view(api)).seed).toBeNull();
+    snapshotsRepo.insert(t.db, {
+      opcode: 0x4006,
+      name: "IPV6_GET",
+      json: fixtures.reads.get(0x4006),
+      readAt: 1,
+      firmware: "1.8.2",
+    });
+    snapshotsRepo.insert(t.db, {
+      opcode: 0x4006,
+      name: "IPV6_GET",
+      json: OFF,
+      readAt: 2,
+      firmware: "1.8.2",
+    });
+    const v = await view(api);
+    expect(v.settings).toMatchObject({ enabled: false });
+    expect(v.seed).toMatchObject({
+      enabled: true,
+      connectionType: "pppoev6",
+      syncIpv4Account: true,
+      assignedType: "slaac",
+    });
+  });
+
+  it("an on-read missing a key the type sends shows no form and no defaults", async () => {
+    const on = structuredClone(fixtures.reads.get(0x4006)) as any;
+    delete on.wan.enable_prefix_delegation;
+    const { api } = await mk({ IPV6_GET: on });
+    const v = await view(api);
+    expect(v.settings).toBeNull();
+    expect(v.settingsNote).toMatch(/enable_prefix_delegation/);
+  });
+
+  it("shows IPv6 off with form defaults", async () => {
+    const { api } = await mk({ IPV6_GET: OFF });
+    expect(await view(api)).toMatchObject({ enabled: false, settings: { enabled: false } });
+  });
+});
+
+describe("POST /api/ipv6/settings", () => {
+  it("is refused while the ipv6 area is off, nothing sent", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF }, []);
+    const v = await view(api);
+    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "area_off" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("is refused without the typed word", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    const res = await save(api, { settings: form(), basedOn: v.read, confirm: "yes" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: "unconfirmed" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses a form based on an older read (route check)", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form(),
+      basedOn: { ...v.read, wan_version: 9 },
+      confirm: IPV6_CONFIRM,
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "stale" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses when the Deco changed after the cached read (gate expectedBefore)", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OFF });
+    const v = await view(api); // primes the read cache
+    deco.get("IPV6_GET").enable_ipv6 = true; // the Deco changed behind the cache
+    deco.get("IPV6_GET").lan = { assigned_type: "slaac" };
+    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await gate.settled();
+    const job = (await (await api(`/api/jobs/${jobId}`)).json()) as {
+      error: string;
+      state: string;
+    };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/changed since the body was built/);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses an unsupported type with a reason", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form({ connectionType: "6to4" }),
+      basedOn: v.read,
+      confirm: IPV6_CONFIRM,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: "unsupported" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("turning IPv6 on sends the app's two requests, each verified as its own job", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    expect(res.status).toBe(202);
+    const { jobId, jobIds, warning } = (await res.json()) as {
+      jobId: number;
+      jobIds: number[];
+      warning: string | null;
+    };
+    expect(jobIds).toHaveLength(2);
+    expect(warning).toBeNull();
+    await waitFor(() => deco.sent.length === 2);
+    await gate.settled();
+    expect(deco.sent.map((s) => Object.keys(s.body.params))).toEqual([
+      ["enable_ipv6", "wan"],
+      ["enable_ipv6", "wan", "lan"],
+    ]);
+    const states = t.db.$client.prepare("SELECT state FROM write_jobs ORDER BY id").all() as {
+      state: string;
+    }[];
+    expect(states.map((s) => s.state)).toEqual(["done", "done"]);
+    expect(jobId).toBe(1);
+    const after = await view(api);
+    expect(after).toMatchObject({ enabled: true, settings: { connectionType: "pppoev6" } });
+  });
+
+  it("does not send the second request when the first does not end done", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    deco.flags.ignoreWrites = true; // the read-back will not match
+    const res = await save(api, { settings: form(), basedOn: v.read, confirm: IPV6_CONFIRM });
+    expect(res.status).toBe(202);
+    const { jobIds } = (await res.json()) as { jobIds: number[] };
+    await gate.settled();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(deco.sent).toHaveLength(1);
+    const second = (await (await api(`/api/jobs/${jobIds[1]}`)).json()) as {
+      state: string;
+      error: string;
+    };
+    expect(second.state).toBe("failed");
+    expect(second.error).toMatch(/Step 1 of 2 is applied/);
+    expect(second.error).toMatch(/enable_ipv6":false/);
+  });
+
+  it("turning IPv6 off is one {enable_ipv6:false} body", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form({ enabled: false }),
+      basedOn: v.read,
+      confirm: IPV6_CONFIRM,
+    });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent.map((s) => s.body)).toEqual([
+      { operation: "set", params: { enable_ipv6: false } },
+    ]);
+  });
+});
+
+describe("IPv6 firewall", () => {
+  const fw = async (api: Awaited<ReturnType<typeof mk>>["api"]) =>
+    firewallViewSchema.parse(await (await api("/api/ipv6/firewall")).json());
+  const rule = { ip: "2001:db8::10", port: 8080, protocol: "tcp", name: "web" };
+  const post = (api: Awaited<ReturnType<typeof mk>>["api"], path: string, body: unknown) =>
+    api(`/api/ipv6/firewall/${path}`, { method: "POST", body });
+
+  it("lists the rules and the limit", async () => {
+    const { api } = await mk();
+    expect(await fw(api)).toMatchObject({ ipv6Enabled: true, limit: 32, rules: [] });
+  });
+
+  it("add and remove are refused while IPv6 is off (409), nothing sent", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF });
+    const v = await fw(api);
+    expect(v.ipv6Enabled).toBe(false);
+    const add = await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
+    expect(add.status).toBe(409);
+    expect(await add.json()).toMatchObject({ reason: "ipv6_off" });
+    const rm = await post(api, "remove", {
+      id: "1",
+      basedOn: v.read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(rm.status).toBe(409);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("needs the ipv6-firewall word and the ipv6-firewall area", async () => {
+    const a = await mk();
+    const v = await fw(a.api);
+    const bad = await post(a.api, "add", { rule, basedOn: v.read, confirm: "ipv6" });
+    expect(bad.status).toBe(400);
+    const off = await mk({}, ["ipv6"]);
+    const ok = await post(off.api, "add", {
+      rule,
+      basedOn: v.read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(ok.status).toBe(409);
+    expect(await ok.json()).toMatchObject({ reason: "area_off" });
+  });
+
+  it("a stale cached 'IPv6 on' does not let a rule through: the fresh read says off", async () => {
+    const { api, deco } = await mk();
+    const v = await fw(api); // primes the cache with IPv6 on
+    deco.get("IPV6_GET").enable_ipv6 = false;
+    const res = await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "ipv6_off" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("an add whose rule does not read back as sent fails the job and stops writes", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await fw(api);
+    deco.flags.mangleAddName = true;
+    const res = await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await gate.settled();
+    const job = (await (await api(`/api/jobs/${jobId}`)).json()) as {
+      state: string;
+      error: string;
+    };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/new rule is not in the list/);
+    expect(gate.writesStopped()).toBeTruthy();
+  });
+
+  it("adds a rule (name base64 on the wire, port an int) and removes it by id", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await fw(api);
+    const res = await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent[0]!.body).toEqual({
+      operation: "add",
+      params: {
+        firewall_list: [{ ip: "2001:db8::10", port: 8080, protocol: "tcp", name: "d2Vi" }],
+      },
+    });
+    const listed = await fw(api);
+    expect(listed.rules).toEqual([{ id: "100", ...rule }]);
+    const rm = await post(api, "remove", {
+      id: "100",
+      basedOn: listed.read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(rm.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent[1]!.body).toEqual({
+      operation: "remove",
+      params: { firewall_list: [{ id: "100" }] },
+    });
+    expect((await fw(api)).rules).toEqual([]);
+  });
+});

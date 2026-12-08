@@ -61,9 +61,9 @@ export const moreMenu = {
     item("guest-network", "Guest Network", UserRound, "coming"),
     item("iot-network", "IoT Network", CircuitBoard, "coming"),
     item("wps", "WPS", Plug, "coming"),
-    item("internet-connection", "Internet Connection", Globe, "coming", [
+    item("internet-connection", "Internet Connection", Globe, "built", [
       sub("internet-ipv4", "IPv4"),
-      sub("internet-ipv6", "IPv6"),
+      sub("internet-ipv6", "IPv6", "built"),
     ]),
     item("block-list", "Block List", Ban, "coming"),
     item("device-isolation", "Device Isolation", ShieldOff, "coming"),

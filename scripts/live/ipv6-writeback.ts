@@ -44,6 +44,7 @@ import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
+import { buildWritebackBody, isObj } from "../../src/server/features/ipv6/body.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import type { PhaseTiming } from "./canary-led.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
@@ -55,121 +56,9 @@ export const RUNBOOK =
   '{"operation":"set","params":{"enable_ipv6":false}}). Check IPv4 internet is still up. ' +
   "Don't retry the write-back.";
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
-
-export type BodyResult =
-  | { ok: true; kind: "off" | "on"; body: WriteBody }
-  | { ok: false; why: string };
-
-const DIAL_TYPES = ["dynamic_ipv6", "pppoev6", "6to4", "bridge"];
-const GET_ADDR_TYPES = ["auto", "stateful", "stateless", "non_address"];
-const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"];
-const TOP_KEYS = ["enable_ipv6", "wan_version", "wan", "lan"];
-const WAN_KEYS = [
-  "dial_type",
-  "get_addr_type",
-  "enable_prefix_delegation",
-  "enable_auto_dns",
-  "enable_share_ipv4",
-  "user_info",
-  "ip_info",
-];
-const LAN_KEYS = ["assigned_type", "ip", "prefix"];
-const IP_INFO_KEYS = ["ip", "dns1", "dns2"];
-
-const unknownKeys = (o: Obj, known: string[]) => Object.keys(o).filter((k) => !known.includes(k));
-
-// The write-back body for an IPV6_GET result, from the read alone, in the
-// app's shape (docs/protocol/ipv6.md "ON: the app sends ..."). Pure.
-export function buildWritebackBody(read: unknown): BodyResult {
-  const no = (why: string): BodyResult => ({ ok: false, why });
-  if (!isObj(read)) return no("the read is not an object");
-  const extra = unknownKeys(read, TOP_KEYS);
-  if (extra.length > 0) return no(`unknown top-level keys: ${extra.join(", ")}`);
-  if (typeof read.enable_ipv6 !== "boolean") return no("enable_ipv6 is not a boolean");
-  const envelope = (params: Obj, kind: "off" | "on"): BodyResult => ({
-    ok: true,
-    kind,
-    body: { operation: "set", params },
-  });
-  if (!read.enable_ipv6) {
-    // Off: the only live-verified shape, and only for exactly this read.
-    return Object.keys(read).length === 1
-      ? envelope({ enable_ipv6: false }, "off")
-      : no("IPv6 is off but the read carries more than enable_ipv6; not mapped");
-  }
-
-  // On. Older firmware (wan_version < 1) takes two requests: not supported.
-  // Absent is accepted only with a `lan` object: our M4 (fw 1.8.2, on-read
-  // 2026-12-08, docs/capabilities.md) reports `lan` and no `wan_version`, so it
-  // is "v2" by the lan test and takes the one full {enable_ipv6, wan, lan} body.
-  if (read.wan_version === undefined) {
-    if (!isObj(read.lan)) return no("wan_version absent and no lan object; v2/older undecided");
-  } else if (typeof read.wan_version !== "number" || read.wan_version < 1) {
-    return no("wan_version < 1 (older firmware needs two requests); not supported");
-  }
-  const wan = read.wan;
-  if (!isObj(wan)) return no("IPv6 is on but the read has no wan object");
-  const wanExtra = unknownKeys(wan, WAN_KEYS);
-  if (wanExtra.length > 0) return no(`unknown wan keys: ${wanExtra.join(", ")}`);
-  const dial = wan.dial_type;
-  if (typeof dial !== "string" || !DIAL_TYPES.includes(dial)) {
-    return no(`wan.dial_type "${String(dial)}" is not one of ${DIAL_TYPES.join(", ")}`);
-  }
-  const bool = (k: string) => typeof wan[k] === "boolean";
-  const sent: Obj = { dial_type: dial };
-
-  if (dial !== "bridge") {
-    if (!bool("enable_auto_dns")) return no("wan.enable_auto_dns is missing or not a boolean");
-    sent.enable_auto_dns = wan.enable_auto_dns;
-    if (wan.enable_auto_dns === false) {
-      const ip = wan.ip_info;
-      if (!isObj(ip) || unknownKeys(ip, IP_INFO_KEYS).length > 0) {
-        return no("manual DNS: wan.ip_info is missing or has unknown keys");
-      }
-      if (typeof ip.dns1 !== "string" || ip.dns1 === "") return no("manual DNS without dns1");
-      sent.ip_info = {
-        dns1: ip.dns1,
-        ...(typeof ip.dns2 === "string" && { dns2: ip.dns2 }),
-      };
-    } else if (isObj(wan.ip_info) && unknownKeys(wan.ip_info, IP_INFO_KEYS).length > 0) {
-      return no("wan.ip_info has unknown keys");
-    }
-  }
-  if (dial === "dynamic_ipv6" || dial === "pppoev6") {
-    if (typeof wan.get_addr_type !== "string" || !GET_ADDR_TYPES.includes(wan.get_addr_type)) {
-      return no("wan.get_addr_type is missing or not a known value");
-    }
-    sent.get_addr_type = wan.get_addr_type;
-    if (wan.enable_prefix_delegation !== undefined) {
-      if (!bool("enable_prefix_delegation")) return no("wan.enable_prefix_delegation not boolean");
-      sent.enable_prefix_delegation = wan.enable_prefix_delegation;
-    }
-  }
-  if (dial === "pppoev6") {
-    // Credentials' encoding is unsettled (docs/protocol/ipv6.md): only the
-    // Sync IPv4 Account case, which sends none.
-    if (wan.enable_share_ipv4 !== true) {
-      return no("pppoev6 without Sync IPv4 Account needs credentials; not supported");
-    }
-    sent.enable_share_ipv4 = true;
-  }
-  if (wan.user_info !== undefined && !(dial === "pppoev6" && wan.enable_share_ipv4 === true)) {
-    return no("wan.user_info present; credentials are never echoed");
-  }
-
-  const params: Obj = { enable_ipv6: true, wan: sent };
-  if (read.lan !== undefined && dial !== "bridge") {
-    const lan = read.lan;
-    if (!isObj(lan) || unknownKeys(lan, LAN_KEYS).length > 0) return no("lan has unknown keys");
-    if (typeof lan.assigned_type !== "string" || !ASSIGNED_TYPES.includes(lan.assigned_type)) {
-      return no("lan.assigned_type is missing or not a known value");
-    }
-    params.lan = { assigned_type: lan.assigned_type };
-  }
-  return envelope(params, "on");
-}
+// Kept here: the live tests import it from this script.
+export { buildWritebackBody };
+export type { BodyResult } from "../../src/server/features/ipv6/body.ts";
 
 export type Ipv6Deps = {
   env: Env;

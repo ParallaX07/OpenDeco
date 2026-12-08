@@ -66,6 +66,22 @@ export type WriteSpec = {
   expectedBefore?: { read: string; value: unknown };
   // Typed confirmation word for an enabled guarded write (registry confirmWord).
   confirm?: string;
+  // Precondition on a few keys only: in the gate's fresh snapshot of `read`,
+  // each path must equal its value (checked with expectedBefore, before
+  // anything is sent). For a job that builds on an earlier one: its verified
+  // keys must still hold. `read` is snapshotted even when it is not one of the
+  // write's own reads.
+  expectedPaths?: { read: string; values: Record<string, unknown> };
+  // The write may add keys the snapshot lacks (IPv6 off -> on). Without it a
+  // changed path missing from the snapshot refuses the job, so a typo cannot
+  // pass as "verified".
+  allowNewKeys?: boolean;
+  // Extra check on the first read-back after the path compare passes: returns
+  // why it failed, or null. For lists, where the router assigns ids and the
+  // changed field has no stable path. A failure is handled like a mismatch.
+  verify?: (current: unknown) => string | null;
+  // Appended to the error when this job ends failed (what state the Deco is in).
+  failureNote?: string;
 };
 
 export type GateDeps = {
@@ -203,7 +219,11 @@ export function createGate(deps: GateDeps): Gate {
   // The first read-back after a write (or restore): on the existing link at
   // once when there is one, else wait for the port with connect-only probes and
   // log in once it accepts. `verifyOnly` is a resume: no link, no restore.
-  async function confirm(start: WriteJobRow, verifyOnly = false): Promise<WriteJobRow> {
+  async function confirm(
+    start: WriteJobRow,
+    verifyOnly = false,
+    spec?: WriteSpec,
+  ): Promise<WriteJobRow> {
     let job = start;
     const paths = JSON.parse(job.pathsJson) as string[];
 
@@ -247,14 +267,16 @@ export function createGate(deps: GateDeps): Gate {
       ? before
       : (JSON.parse(job.expectedJson) as Record<string, unknown>);
     const bad = mismatches(after, expected);
-    if (bad.length === 0) {
+    const customBad =
+      bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
+    if (bad.length === 0 && !customBad) {
       job = update(job.id, { state: job.restoreAttempted ? "restored" : "done" });
       audit(job, job.state, before, after);
       return job;
     }
 
     audit(job, "mismatch", before, after);
-    const why = `read-back of ${bad.join(", ")} did not match`;
+    const why = customBad ?? `read-back of ${bad.join(", ")} did not match`;
     if (verifyOnly) {
       return fail(job, `${why} (found after a restart; nothing was re-sent)`, {
         stop: true,
@@ -324,6 +346,7 @@ export function createGate(deps: GateDeps): Gate {
         job.readName,
         ...(entry.snapshotReads ?? []),
         ...(spec.expectedBefore ? [spec.expectedBefore.read] : []),
+        ...(spec.expectedPaths ? [spec.expectedPaths.read] : []),
       ]),
     ];
     const ids: number[] = [];
@@ -359,9 +382,21 @@ export function createGate(deps: GateDeps): Gate {
         `${spec.expectedBefore.read} changed since the body was built; nothing sent`,
       );
     }
+    if (spec.expectedPaths) {
+      const fresh = values.get(spec.expectedPaths.read);
+      const off = Object.entries(spec.expectedPaths.values)
+        .filter(([path, want]) => !sameValue(getPath(fresh, path), want))
+        .map(([path]) => path);
+      if (off.length > 0) {
+        return fail(
+          job,
+          `${spec.expectedPaths.read} no longer holds ${off.join(", ")}; nothing sent`,
+        );
+      }
+    }
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
-    if (paths.some((p) => getPath(snapshot, p) === undefined)) {
+    if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
     const restoreJson = job.disruptive
@@ -375,7 +410,7 @@ export function createGate(deps: GateDeps): Gate {
     } catch (err) {
       return fail(job, err);
     }
-    return confirm(job);
+    return confirm(job, false, spec);
   }
 
   const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {
@@ -389,6 +424,11 @@ export function createGate(deps: GateDeps): Gate {
       job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
+    }
+    if (spec?.failureNote && job.state === "failed") {
+      job = update(job.id, {
+        error: `${spec.failureNote} (${job.error ?? "failed"})`.slice(0, limits.jobErrorMaxChars),
+      });
     }
     if (spec?.stopOnFailure && job.state === "failed" && !policyRepo.stopped(db)) {
       stopWrites(job, job.error ?? "a job that must not fail failed");

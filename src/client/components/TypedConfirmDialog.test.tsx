@@ -36,6 +36,7 @@ describe("TypedConfirmDialog", () => {
     expect(disabled()).toBe(false);
     fireEvent.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith(CLEAR_WRITES_CONFIRM);
   });
 
   it("host key: the seen fingerprint must be typed exactly", () => {

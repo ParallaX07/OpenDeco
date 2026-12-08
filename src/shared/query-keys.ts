@@ -5,5 +5,7 @@ export const queryKeys = {
   status: ["status"] as const,
   overview: ["overview"] as const,
   clients: ["clients"] as const,
+  ipv6: ["ipv6"] as const,
+  ipv6Firewall: ["ipv6", "firewall"] as const,
   job: (id: number) => ["job", id] as const,
 };

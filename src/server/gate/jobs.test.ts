@@ -529,6 +529,84 @@ describe("write gate with a scripted port", () => {
     expect(bad.sent).toHaveLength(1); // disruptive: no automatic restore
   });
 
+  it("a changed key missing from the snapshot is refused unless the spec allowNewKeys", async () => {
+    const params = { enable_ipv6: true, wan: { dial_type: "dynamic_ipv6" } };
+    const spec = (over: Partial<WriteSpec> = {}): WriteSpec => ({
+      area: "ipv6",
+      write: "IPV6_SET",
+      read: "IPV6_GET",
+      body: { operation: "set", params },
+      paths: leafPaths(params),
+      confirm: "ipv6",
+      ...over,
+    });
+    const make = () => {
+      let wrote = false;
+      return scripted(
+        {
+          reads: () => (wrote ? params : { enable_ipv6: false }),
+          onWrite: () => void (wrote = true),
+        },
+        "ipv6",
+      );
+    };
+    const refused = make();
+    const bad = await refused.gate.submit(spec()).finished;
+    expect(bad.state).toBe("failed");
+    expect(bad.error).toMatch(/lacks a changed field/);
+    expect(refused.sent).toHaveLength(0);
+    const ok = make();
+    const job = await ok.gate.submit(spec({ allowNewKeys: true })).finished;
+    expect(job.state).toBe("done");
+    expect(ok.sent).toHaveLength(1);
+  });
+
+  it("expectedPaths: a key that no longer holds sends nothing; one that holds goes through", async () => {
+    const params = { enable_ipv6: false };
+    const spec = (values: Record<string, unknown>): WriteSpec => ({
+      area: "ipv6",
+      write: "IPV6_SET",
+      read: "IPV6_GET",
+      body: { operation: "set", params },
+      paths: ["enable_ipv6"],
+      confirm: "ipv6",
+      expectedPaths: { read: "IPV6_GET", values },
+    });
+    const s = scripted(
+      { reads: () => ({ enable_ipv6: true, wan: { dial_type: "pppoev6" } }) },
+      "ipv6",
+    );
+    const stale = await s.gate.submit(spec({ "wan.dial_type": "dynamic_ipv6" })).finished;
+    expect(stale.state).toBe("failed");
+    expect(stale.error).toMatch(/no longer holds wan\.dial_type/);
+    expect(s.sent).toHaveLength(0);
+  });
+
+  it("a verify predicate that fails after the read-back fails the job and stops writes", async () => {
+    const params = { enable_ipv6: false };
+    let wrote = false;
+    const s = scripted(
+      {
+        reads: () => (wrote ? { enable_ipv6: false, list: [] } : { enable_ipv6: true, list: [] }),
+        onWrite: () => void (wrote = true),
+      },
+      "ipv6",
+    );
+    const job = await s.gate.submit({
+      area: "ipv6",
+      write: "IPV6_SET",
+      read: "IPV6_GET",
+      body: { operation: "set", params },
+      paths: ["enable_ipv6"],
+      confirm: "ipv6",
+      verify: () => "the entry is missing",
+      failureNote: "Step 1 is applied.",
+    }).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/^Step 1 is applied\. \(.*the entry is missing/);
+    expect(s.gate.writesStopped()).toBeTruthy();
+  });
+
   it("expectedBefore: a snapshot that differs from the read the body was built from sends nothing", async () => {
     const s = scripted({ reads: () => led(true) });
     const stale = await s.gate.submit(

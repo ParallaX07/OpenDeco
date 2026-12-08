@@ -6,11 +6,15 @@ import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
 import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
+import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountReadRoutes } from "./features/routes.ts";
+import type { Gate } from "./gate/jobs.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
 import { limits } from "./limits.ts";
 import { log } from "./log.ts";
+import { getEntry } from "./deco/registry.ts";
+import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
 import { auditRepo } from "./repos/auditRepo.ts";
 import { writeJobsRepo } from "./repos/writeJobsRepo.ts";
 
@@ -25,7 +29,8 @@ export type AppOptions = {
   // The Deco session and the write gate, for /api/status and the control
   // routes. Narrow views: routes never reach the router any other way.
   session?: SessionControl;
-  gate?: GateControl;
+  // The full gate (createWiring) also carries submit(); feature write routes need it.
+  gate?: GateControl & Partial<Pick<Gate, "submit">>;
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
@@ -57,11 +62,21 @@ export function createApp(env: Env, options: AppOptions = {}) {
     mountControl(app, { env, db, session: options.session, gate: options.gate, now });
   }
   if (db && options.port && options.session) {
-    mountReadRoutes(
-      app,
+    const reads =
       options.reads ??
-        createReads({ port: options.port as ReadsPort, session: options.session, now }),
-    );
+      createReads({ port: options.port as ReadsPort, session: options.session, now });
+    mountReadRoutes(app, reads);
+    const submit = options.gate?.submit?.bind(options.gate);
+    if (submit && db) {
+      // The last IPV6_GET saved with IPv6 on (the gate's snapshots), never a new read.
+      const lastOn = () =>
+        snapshotsRepo.latestWhere(
+          db,
+          getEntry("IPV6_GET")!.opcode,
+          (j) => (j as { enable_ipv6?: unknown } | null)?.enable_ipv6 === true,
+        )?.json;
+      mountIpv6Routes(app, { reads, gate: { submit }, lastOn });
+    }
   }
   if (db) {
     // Polled by the UI for the live write status. No request or restore body.
