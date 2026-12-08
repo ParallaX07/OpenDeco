@@ -17,6 +17,8 @@ const linkedDeviceInfo = z.looseObject({
 });
 
 export const clientListResultSchema = z.looseObject({
+  // Most clients that can have priority on at once (16 on the M4).
+  priority_count_max: z.number().optional(),
   client_list: z.array(
     z.looseObject({
       mac: z.string(),
@@ -26,6 +28,8 @@ export const clientListResultSchema = z.looseObject({
       interface: z.string().optional(), // "main" | "guest" | ...
       ip: z.string().optional(),
       online: z.boolean().optional(),
+      enable_priority: z.boolean().optional(),
+      remain_time: z.number().optional(),
       linked_device_info: linkedDeviceInfo.optional(),
     }),
   ),
@@ -81,4 +85,46 @@ export const internetResultSchema = z.looseObject({
 
 export const ipv4ResultSchema = z.looseObject({
   wan: z.looseObject({ dial_type: z.string().optional(), ip_info: ipInfo.optional() }).optional(),
+});
+
+// 0x4018. An empty list is {"client_list": [], ...} on TMP; some firmwares send
+// {} (docs/protocol/clients.md), so every key defaults.
+export const blockedListResultSchema = z.looseObject({
+  client_list: z
+    .array(
+      z.looseObject({
+        mac: z.string(),
+        name: z.string().optional(), // base64
+        client_type: z.string().optional(),
+      }),
+    )
+    .default([]),
+  max_count: z.number().optional(),
+});
+
+// 0x40C0. Entries carry no name: the app joins on the client list.
+export const reservationListResultSchema = z.looseObject({
+  reservation_list: z.array(z.looseObject({ mac: z.string(), ip: z.string() })).default([]),
+  reservation_list_max_count: z.number().optional(),
+});
+
+// 0x4211 (the Deco's LAN address and mask) and 0x4213 (DHCP).
+export const lanIpResultSchema = z.looseObject({
+  lan_ip: z.looseObject({ ip: z.string(), mask: z.string() }),
+});
+export const dhcpResultSchema = z.looseObject({
+  start_ip: z.string().optional(),
+  end_ip: z.string().optional(),
+  gateway: z.string().optional(),
+});
+
+// 0x4219: client priority needs `has_set_bandwidth` (QoS), else -3501.
+export const bandwidthResultSchema = z.looseObject({
+  has_set_bandwidth: z.boolean().optional(),
+  enable: z.boolean().optional(),
+});
+
+// 0x423D: current DHCP leases (mac, ip).
+export const clientLeaseResultSchema = z.looseObject({
+  client_lease: z.array(z.looseObject({ mac: z.string(), ip: z.string() })).default([]),
 });

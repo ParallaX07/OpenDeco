@@ -1,13 +1,15 @@
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { auditListSchema, jobViewSchema } from "../shared/schemas/jobs.ts";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
 import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
+import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
-import { mountReadRoutes } from "./features/routes.ts";
+import { mountClientRoutes } from "./features/clients/routes.ts";
+import { mountReadRoutes, requestIp } from "./features/routes.ts";
 import type { Gate } from "./gate/jobs.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
@@ -30,10 +32,14 @@ export type AppOptions = {
   // routes. Narrow views: routes never reach the router any other way.
   session?: SessionControl;
   // The full gate (createWiring) also carries submit(); feature write routes need it.
-  gate?: GateControl & Partial<Pick<Gate, "submit">>;
+  gate?: GateControl & Partial<Pick<Gate, "submit" | "preflight">>;
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
+  // The panel host's own MACs and IPs for the block guard (the OS's by
+  // default), and the request-address reader. Tests only.
+  hostIdentity?: HostSource;
+  requestIp?: (c: Context) => string | undefined;
   // Clock, for tests of session expiry and lockouts.
   now?: () => number;
 };
@@ -65,8 +71,16 @@ export function createApp(env: Env, options: AppOptions = {}) {
     const reads =
       options.reads ??
       createReads({ port: options.port as ReadsPort, session: options.session, now });
-    mountReadRoutes(app, reads);
+    mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp);
     const submit = options.gate?.submit?.bind(options.gate);
+    mountClientRoutes(app, {
+      reads,
+      db,
+      gate: submit ? { submit, preflight: options.gate?.preflight?.bind(options.gate) } : undefined,
+      requestIp: options.requestIp ?? requestIp,
+      host: options.hostIdentity,
+      now,
+    });
     if (submit && db) {
       // The last IPV6_GET saved with IPv6 on (the gate's snapshots), never a new read.
       const lastOn = () =>

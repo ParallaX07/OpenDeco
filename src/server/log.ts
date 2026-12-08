@@ -5,6 +5,9 @@ import { SECRET_KEYS, type Env } from "./env.ts";
 
 const MASK = "[redacted]";
 const secrets = new Set<string>();
+// A MAC address (six hex pairs, colons or dashes): client identifiers are not
+// logged. Masked after the secrets so a secret that looks like one still counts.
+const MAC_LIKE = /\b[0-9a-f]{2}(?:([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4})\b/gi;
 
 export function registerSecrets(env: Partial<Pick<Env, (typeof SECRET_KEYS)[number]>>): void {
   for (const key of SECRET_KEYS) {
@@ -48,7 +51,8 @@ export function redact(input: unknown): string {
   for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
     text = text.split(secret).join(MASK);
   }
-  return text;
+  // After the secrets, so a secret that contains a MAC-like part is masked whole first.
+  return text.replace(MAC_LIKE, "[mac]");
 }
 
 type Level = "info" | "warn" | "error";

@@ -9,12 +9,16 @@ import {
   type ClientView,
 } from "../../shared/schemas/clients.ts";
 import { overviewViewSchema } from "../../shared/schemas/overview.ts";
+import type { Db } from "../db/client.ts";
+import { loadContext } from "./clients/context.ts";
+import { localHostIdentity, type HostSource } from "./clients/guard.ts";
+import { detailExtras } from "./clients/views.ts";
 import { loadClients } from "./clients/clients.ts";
 import { loadOverview } from "./overview/overview.ts";
 import { ReadsUnavailableError, unavailableBody, type Reads } from "./reads.ts";
 
 // The LAN address the request came from. Never from a header (spoofable).
-function requestIp(c: Context): string | undefined {
+export function requestIp(c: Context): string | undefined {
   try {
     const addr = getConnInfo(c).remote.address;
     return addr?.replace(/^::ffff:/, "");
@@ -23,7 +27,13 @@ function requestIp(c: Context): string | undefined {
   }
 }
 
-export function mountReadRoutes(app: Hono, reads: Reads): void {
+export function mountReadRoutes(
+  app: Hono,
+  reads: Reads,
+  db: Db,
+  host: HostSource = localHostIdentity,
+  ipOf: (c: Context) => string | undefined = requestIp,
+): void {
   async function respond(c: Context, build: () => Promise<unknown>) {
     try {
       return c.json(await build());
@@ -38,7 +48,7 @@ export function mountReadRoutes(app: Hono, reads: Reads): void {
   );
 
   const withMe = (c: Context, clients: ClientView[]) => {
-    const ip = requestIp(c);
+    const ip = ipOf(c);
     return clients.map((x) => ({ ...x, isMe: ip !== undefined && x.online && x.ip === ip }));
   };
 
@@ -55,7 +65,15 @@ export function mountReadRoutes(app: Hono, reads: Reads): void {
       const { clients, readAt, stale } = await loadClients(reads);
       const client = withMe(c, clients).find((x) => x.mac.toLowerCase() === mac);
       if (!client) return c.json({ error: "not found" }, 404);
-      return c.json(clientDetailViewSchema.parse({ readAt, stale, client }));
+      const ctx = await loadContext(reads, { requesterIp: ipOf(c), host: host() });
+      return c.json(
+        clientDetailViewSchema.parse({
+          readAt: Math.min(readAt, ctx.meta.readAt),
+          stale: stale || ctx.meta.stale,
+          client,
+          ...detailExtras(db, ctx, client),
+        }),
+      );
     } catch (err) {
       if (err instanceof ReadsUnavailableError) return c.json(unavailableBody(err), 503);
       throw err;

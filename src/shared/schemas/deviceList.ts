@@ -11,6 +11,8 @@ export const deviceListResultSchema = z.looseObject({
       device_model: z.string().optional(),
       ip: z.string().optional(),
       mac: z.string().optional(),
+      bssid_2g: z.string().optional(),
+      bssid_5g: z.string().optional(),
       group_status: z.string().optional(), // "connected" | ...
       inet_status: z.string().optional(),
       connection_type: z.array(z.string()).optional(), // satellite backhaul: ["wired"] | ["band5"] | ["band2_4"]

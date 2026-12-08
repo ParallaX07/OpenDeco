@@ -1,0 +1,74 @@
+// Views built from the client context: the client detail extras, the blocked
+// list and the reservation list.
+
+import { macKey } from "../../../shared/mac.ts";
+import type {
+  BlockedView,
+  ClientDetailView,
+  ClientView,
+  ReservationView,
+} from "../../../shared/schemas/clients.ts";
+import type { Db } from "../../db/client.ts";
+import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
+import { decodeText } from "../decode.ts";
+import { findBlocked, findReservation, type ClientsContext } from "./context.ts";
+import { mapClientType } from "./clients.ts";
+import { blockGuard, reservationGuard } from "./guard.ts";
+
+export function detailExtras(
+  db: Db,
+  ctx: ClientsContext,
+  client: ClientView,
+): Omit<ClientDetailView, "client" | "readAt" | "stale"> {
+  const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
+  const blocked = findBlocked(ctx, client.mac) !== undefined;
+  const reservation = findReservation(ctx, client.mac);
+  const refusal = blocked
+    ? { reason: "already_blocked" as const, message: "That device is already blocked." }
+    : blockGuard({ mac: client.mac, ip: client.ip }, ctx.guard);
+  return {
+    blocked,
+    reservation: reservation ? { ip: reservation.ip } : null,
+    priority: {
+      enabled: raw?.enable_priority === true,
+      remainTime: raw?.remain_time ?? null,
+      countMax: ctx.priorityCountMax,
+      qosReady: ctx.qosReady,
+    },
+    meta: deviceMetaRepo.get(db, client.mac) ?? null,
+    canBlock: refusal === null,
+    blockRefusal: refusal,
+    canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
+  };
+}
+
+export function blockedView(db: Db, ctx: ClientsContext): BlockedView {
+  return {
+    ...ctx.meta,
+    maxCount: ctx.blockedMax,
+    clients: ctx.blocked.map((b) => ({
+      mac: b.mac,
+      name: decodeText(b.name) || b.mac,
+      type: mapClientType(b.client_type),
+      meta: deviceMetaRepo.get(db, b.mac) ?? null,
+    })),
+  };
+}
+
+export function reservationView(ctx: ClientsContext): ReservationView {
+  return {
+    ...ctx.meta,
+    maxCount: ctx.reservationsMax,
+    lan: ctx.lan ?? { ip: "", mask: "" },
+    reservations: ctx.reservations.map((r) => {
+      const c = ctx.clients.find((x) => macKey(x.mac) === macKey(r.mac));
+      return {
+        mac: r.mac,
+        ip: r.ip,
+        name: c ? decodeText(c.name) || null : null,
+        online: c?.online === true,
+        editable: reservationGuard(r, ctx.guard) === null,
+      };
+    }),
+  };
+}

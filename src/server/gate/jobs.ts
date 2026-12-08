@@ -40,6 +40,14 @@ import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from ".
 import { buildRestoreBody } from "./restore.ts";
 import { getPath, mismatches, pickPaths, sameValue } from "./verify.ts";
 
+// restore_json: {"body", "write"?} (`write` names the write that sends the body
+// when it is not the job's own). Rows from before the wrapper hold the bare body.
+export function parseRestore(json: string | null): { body?: WriteBody; write?: string } {
+  if (!json) return {};
+  const v = JSON.parse(json) as { body?: WriteBody; write?: string } & Partial<WriteBody>;
+  return v.body ? { body: v.body, write: v.write } : { body: v as WriteBody };
+}
+
 export type WriteSpec = {
   area: string;
   // Registry name of the write, and of the read used for verify (it is
@@ -56,6 +64,10 @@ export type WriteSpec = {
   disruptive?: boolean;
   // Builds the body that puts the snapshot value back. Required unless disruptive.
   restore?: (snapshot: unknown) => WriteBody;
+  // Registry name of the write that sends the restore body, when it is not the
+  // job's own (block is undone by unblock, an add by a remove). It must be a
+  // write of the same area. Default: the job's own write.
+  restoreWrite?: string;
   // Stop all writes whenever this job ends failed, whatever the reason (even a
   // send that never left). For a job that is itself a restore.
   stopOnFailure?: boolean;
@@ -109,6 +121,10 @@ export type Gate = {
   // Policy-checks, queues and runs the job. Throws GateRefusedError (nothing
   // queued) when a policy check fails or another gate has a job in flight.
   submit(spec: WriteSpec): Submitted;
+  // Throws GateRefusedError when a write in `area` would be refused now (area
+  // off, writes stopped), so a feature can refuse before it reads the router.
+  // submit() checks again.
+  preflight(area: string): void;
   // Startup: verify jobs a restart interrupted (never restores). Returns when
   // they are done.
   resume(): Promise<void>;
@@ -195,12 +211,17 @@ export function createGate(deps: GateDeps): Gate {
   // Sends one write with a fresh ticket and starts the lock. Throws only when
   // nothing reached the router. Any other error means the Deco may or may not
   // have applied it, so the caller reads back.
-  async function send(job: WriteJobRow, body: WriteBody, existingLinkOnly = false): Promise<void> {
+  async function send(
+    job: WriteJobRow,
+    body: WriteBody,
+    existingLinkOnly = false,
+    write = job.name,
+  ): Promise<void> {
     const ticket = mintGateTicket({ area: job.area, jobId: job.id });
     const wasLocked = lockout.locked();
     lockout.start();
     try {
-      await port.write(job.name, body, {
+      await port.write(write, body, {
         ticket,
         allowUnverified: deps.allowUnverified,
         existingLinkOnly,
@@ -271,12 +292,17 @@ export function createGate(deps: GateDeps): Gate {
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     if (bad.length === 0 && !customBad) {
       job = update(job.id, { state: job.restoreAttempted ? "restored" : "done" });
-      audit(job, job.state, before, after);
+      // A restore sent by another write (unblock for a block) names it.
+      const via = job.restoreAttempted ? parseRestore(job.restoreJson).write : undefined;
+      if (via) job = update(job.id, { error: `${job.error ?? ""} (restored via ${via})`.trim() });
+      audit(job, via ? `restored via ${via}` : job.state, before, after);
       return job;
     }
 
     audit(job, "mismatch", before, after);
-    const why = customBad ?? `read-back of ${bad.join(", ")} did not match`;
+    // The text is logged and stored: a list selector's MAC value is masked.
+    const fields = bad.map((p) => p.replace(/\[([^=\]]+)=[^\]]*\]/g, "[$1]")).join(", ");
+    const why = customBad ?? `read-back of ${fields} did not match`;
     if (verifyOnly) {
       return fail(job, `${why} (found after a restart; nothing was re-sent)`, {
         stop: true,
@@ -316,7 +342,8 @@ export function createGate(deps: GateDeps): Gate {
     }
     job = update(job.id, { restoreAttempted: true, state: "sending", error: why, busyUntil: null });
     try {
-      await send(job, JSON.parse(job.restoreJson!) as WriteBody, true);
+      const { body, write } = parseRestore(job.restoreJson);
+      await send(job, body!, true, write);
     } catch (err) {
       return fail(job, `${why}; the restore was refused: ${errorText(err)}`, {
         stop: true,
@@ -401,7 +428,10 @@ export function createGate(deps: GateDeps): Gate {
     }
     const restoreJson = job.disruptive
       ? null
-      : JSON.stringify(buildRestoreBody(spec.restore, snapshot));
+      : JSON.stringify({
+          body: buildRestoreBody(spec.restore, snapshot),
+          ...(spec.restoreWrite && { write: spec.restoreWrite }),
+        });
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson });
@@ -458,6 +488,25 @@ export function createGate(deps: GateDeps): Gate {
       ) {
         throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
       }
+      if (spec.restoreWrite) {
+        // The restore is a write too: the same policy checks, with the job's
+        // confirm, and nothing disruptive or word-guarded.
+        const other = checkPolicy({
+          area: spec.area,
+          write: spec.restoreWrite,
+          read: spec.read,
+          enabledAreas: deps.enabledAreas,
+          allowUnverified: deps.allowUnverified ?? false,
+          confirm: spec.confirm,
+          stopped: policyRepo.stopped(db),
+        });
+        if (other.disruptive || other.confirmWord) {
+          throw new GateRefusedError(
+            "bad_spec",
+            "the restore write must not be disruptive or need a typed word",
+          );
+        }
+      }
       const disruptive = Boolean(entry.disruptive || spec.disruptive);
       if (!disruptive && !spec.restore) {
         throw new GateRefusedError("bad_spec", "a non-disruptive write needs a restore");
@@ -490,6 +539,19 @@ export function createGate(deps: GateDeps): Gate {
       }
       owned.add(id);
       return { jobId: id, finished: enqueue(() => run(id, spec)) };
+    },
+
+    preflight(area) {
+      const stopped = policyRepo.stopped(db);
+      if (stopped) {
+        throw new GateRefusedError(
+          "writes_stopped",
+          `writes are stopped after job ${stopped.jobId}: ${stopped.reason}`,
+        );
+      }
+      if (!deps.enabledAreas.includes(area)) {
+        throw new GateRefusedError("area_off", `writes are not enabled for "${area}"`);
+      }
     },
 
     async resume() {

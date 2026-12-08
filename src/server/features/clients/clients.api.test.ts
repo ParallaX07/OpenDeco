@@ -1,0 +1,745 @@
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  blockedViewSchema,
+  clientDetailViewSchema,
+  reservationViewSchema,
+} from "../../../shared/schemas/clients.ts";
+import { createApp } from "../../app.ts";
+import { makeTempDb } from "../../db/testDb.ts";
+import { WRITE_APPLIERS } from "../../deco/fake/index.ts";
+import { loadFixtures } from "../../deco/fake/fixtures.ts";
+import type { RouterPort, WriteBody } from "../../deco/port.ts";
+import { getEntry } from "../../deco/registry.ts";
+import { createGate } from "../../gate/jobs.ts";
+import { policyRepo } from "../../gate/policy.ts";
+import { createLockout } from "../../gate/lockout.ts";
+import { auditRepo } from "../../repos/auditRepo.ts";
+import { writeJobsRepo } from "../../repos/writeJobsRepo.ts";
+import { overrideLimits } from "../../testing/limits.ts";
+import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
+import type { Identity } from "./guard.ts";
+
+const fixtures = loadFixtures();
+const b64 = (s: string) => Buffer.from(s).toString("base64");
+
+// In-memory Deco: reads from the fixtures, the client writes applied by the
+// fake Deco's own appliers.
+function memoryDeco(initial: Record<string, unknown> = {}) {
+  const flags = {
+    ignoreWrites: false,
+    // Stores a new MAC lowercase, a different form from the one sent.
+    lowerMac: false,
+    // Stores another name for a blocked device.
+    renameOnBlock: false,
+    // An empty list reads back as {} (some firmwares).
+    bracesWhenEmpty: false,
+  };
+  const reads: string[] = [];
+  const state = new Map<string, any>();
+  const sent: { name: string; body: WriteBody }[] = [];
+  const get = (name: string) => {
+    if (!state.has(name))
+      state.set(name, structuredClone(initial[name] ?? fixtures.reads.get(getEntry(name)!.opcode)));
+    return state.get(name);
+  };
+  const port: RouterPort = {
+    async read(name) {
+      await Promise.resolve();
+      reads.push(name);
+      const v = structuredClone(get(name));
+      if (flags.bracesWhenEmpty) {
+        for (const key of ["client_list", "reservation_list"]) {
+          if (Array.isArray(v[key]) && v[key].length === 0) delete v[key];
+        }
+      }
+      return v;
+    },
+    async write(name, body) {
+      sent.push({ name, body: structuredClone(body) });
+      if (flags.ignoreWrites) return;
+      const applier = WRITE_APPLIERS[getEntry(name)!.opcode]!;
+      const readName = [
+        ...state.keys(),
+        "CLIENT_LIST_GET",
+        "BLOCKED_LIST_GET",
+        "IP_RESERVATION_LIST_GET",
+      ].find((n) => getEntry(n)?.opcode === applier.read)!;
+      const next = applier.apply(
+        structuredClone(get(readName)),
+        structuredClone(body.params),
+      ) as any;
+      if (name === "CLIENT_LIST_BLOCK" || name === "IP_RESERVATION_LIST_ADD") {
+        const added = (next.client_list ?? next.reservation_list).at(-1);
+        if (flags.lowerMac) added.mac = added.mac.toLowerCase();
+        if (flags.renameOnBlock) added.name = "eA==";
+      }
+      state.set(readName, next);
+    },
+  };
+  return { port, sent, get, flags, reads };
+}
+
+let t: ReturnType<typeof makeTempDb>;
+let restore: () => void;
+beforeEach(() => {
+  t = makeTempDb();
+  restore = overrideLimits({
+    postWriteLockoutMs: 200,
+    lockNeverClosedCutoffMs: 10,
+    lockedPortProbeGapMs: 5,
+    minRequestGapMs: 0,
+  });
+});
+afterEach(() => {
+  restore();
+  t.cleanup();
+});
+
+// The panel host: an address on the Deco's LAN, and whatever a test adds.
+const HOST_IP = "192.168.68.2";
+const NOBODY: Identity = { macs: new Set(), ips: new Set() };
+
+async function mk(
+  opts: {
+    initial?: Record<string, unknown>;
+    areas?: string[];
+    requesterIp?: string | undefined;
+    host?: Identity;
+    // The panel host has no address on the Deco's LAN.
+    hostOffLan?: boolean;
+  } = {},
+) {
+  const deco = memoryDeco(opts.initial);
+  const session = stubSession();
+  const gate = createGate({
+    db: t.db,
+    mode: "fake",
+    port: deco.port,
+    session: { status: () => session.status() as never, probeReachable: async () => true },
+    lockout: createLockout(),
+    enabledAreas: opts.areas ?? ["clients", "reservations"],
+    allowUnverified: true, // tests only
+  });
+  let hostReads = 0;
+  const requesterIp = "requesterIp" in opts ? opts.requesterIp : "127.0.0.1";
+  const app = createApp(await panelEnv(), {
+    db: t.db,
+    port: deco.port,
+    session,
+    gate,
+    hostIdentity: () => {
+      hostReads++;
+      return {
+        macs: (opts.host ?? NOBODY).macs,
+        ips: new Set([...(opts.host ?? NOBODY).ips, ...(opts.hostOffLan ? [] : [HOST_IP])]),
+      };
+    },
+    requestIp: () => requesterIp,
+  });
+  const api = authed(app, await login(app));
+  return { app, api, deco, gate, hostReads: () => hostReads };
+}
+type Api = Awaited<ReturnType<typeof mk>>["api"];
+
+const waitJob = async (res: Response) => {
+  expect(res.status).toBe(202);
+  const { jobId } = (await res.json()) as { jobId: number };
+  for (let i = 0; i < 400; i++) {
+    const job = writeJobsRepo.get(t.db, jobId)!;
+    if (["done", "failed", "restored"].includes(job.state)) return job;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error("job did not finish");
+};
+const post = (api: Api, path: string, body?: unknown) => api(path, { method: "POST", body });
+const refusal = async (res: Response) => (await res.json()) as { error: string; reason: string };
+
+const ONLINE = "MAC-00000013"; // iot_device, 192.168.68.105
+const OFFLINE = "MAC-00000014"; // phone
+
+describe("rename", () => {
+  it("sends the sparse Atlantis entry and verifies the name", async () => {
+    const { api, deco } = await mk();
+    const job = await waitJob(await post(api, `/api/clients/${ONLINE}/rename`, { name: " Lamp " }));
+    expect(job.state).toBe("done");
+    expect(deco.sent).toEqual([
+      {
+        name: "CLIENT_LIST_SET",
+        body: {
+          operation: "set",
+          params: {
+            client_list: [
+              {
+                mac: ONLINE,
+                name: b64("Lamp"),
+                user_set_name_type: true,
+                client_type: "iot_device",
+                enable_priority: false,
+                remain_time: 0,
+                space_id: "1",
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const e = deco.get("CLIENT_LIST_GET").client_list.find((c: any) => c.mac === ONLINE);
+    expect(e.name).toBe(b64("Lamp"));
+  });
+
+  it("restores the old name when the Deco keeps the new one only in part", async () => {
+    // A rename the Deco acknowledges but does not apply is "not applied": failed, writes stopped.
+    const { api, deco, gate } = await mk();
+    deco.flags.ignoreWrites = true;
+    const job = await waitJob(await post(api, `/api/clients/${OFFLINE}/rename`, { name: "New" }));
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/not applied/);
+    expect(gate.writesStopped()).toBeDefined();
+  });
+
+  it("refuses an unchanged name, a bad name and an unknown device", async () => {
+    const { api, deco } = await mk();
+    expect(
+      await refusal(await post(api, `/api/clients/${OFFLINE}/rename`, { name: "Device-6" })),
+    ).toMatchObject({ reason: "unchanged" });
+    expect((await post(api, `/api/clients/${OFFLINE}/rename`, { name: "  " })).status).toBe(400);
+    expect(
+      (await post(api, `/api/clients/${OFFLINE}/rename`, { name: "a".repeat(65) })).status,
+    ).toBe(400);
+    expect((await post(api, `/api/clients/${OFFLINE}/rename`, { name: "a\u0007b" })).status).toBe(
+      400,
+    );
+    expect((await post(api, `/api/clients/MAC-99999999/rename`, { name: "x" })).status).toBe(404);
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("is refused when the clients area is not in DECO_WRITES", async () => {
+    const { api, deco } = await mk({ areas: ["reservations"] });
+    const res = await post(api, `/api/clients/${OFFLINE}/rename`, { name: "New" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "area_off" });
+    expect(deco.sent).toEqual([]);
+  });
+});
+
+describe("device type", () => {
+  it("is refused in the normal path: the shape is inferred", async () => {
+    const { api, deco } = await mk();
+    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "tv" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("only offers values seen in reads", async () => {
+    const { api } = await mk();
+    expect((await post(api, `/api/clients/${OFFLINE}/type`, { type: "toaster" })).status).toBe(400);
+  });
+});
+
+describe("block and unblock", () => {
+  it("blocks an offline client with {mac, name, client_type} as read, then unblocks it", async () => {
+    const { api, deco } = await mk();
+    const job = await waitJob(await post(api, `/api/clients/${OFFLINE}/block`));
+    expect(job.state).toBe("done");
+    expect(deco.sent[0]).toEqual({
+      name: "CLIENT_LIST_BLOCK",
+      body: {
+        operation: "block",
+        params: { client_list: [{ mac: OFFLINE, name: b64("Device-6"), client_type: "phone" }] },
+      },
+    });
+    const blocked = blockedViewSchema.parse(await (await api("/api/blocked")).json());
+    expect(blocked.clients.map((c) => c.mac)).toContain(OFFLINE);
+    const detail = clientDetailViewSchema.parse(
+      await (await api(`/api/clients/${OFFLINE}`)).json(),
+    );
+    expect(detail).toMatchObject({ blocked: true, canBlock: false });
+    expect(detail.blockRefusal?.reason).toBe("already_blocked");
+
+    const un = await waitJob(await post(api, `/api/blocked/${OFFLINE}/unblock`));
+    expect(un.state).toBe("done");
+    expect(deco.sent[1]).toEqual({
+      name: "BLOCKED_LIST_UNBLOCK",
+      body: { operation: "unblock", params: { client_list: [OFFLINE] } },
+    });
+    expect(
+      blockedViewSchema.parse(await (await api("/api/blocked")).json()).clients.map((c) => c.mac),
+    ).not.toContain(OFFLINE);
+  });
+
+  it("verifies a block through the list even if the Deco reorders its clients", async () => {
+    const { api, deco } = await mk();
+    const orig = deco.port.read.bind(deco.port);
+    let flip = false;
+    deco.port.read = async (name, o) => {
+      const v: any = await orig(name, o);
+      if (flip && name === "BLOCKED_LIST_GET") v.client_list.reverse();
+      return v;
+    };
+    flip = true;
+    expect((await waitJob(await post(api, `/api/clients/${OFFLINE}/block`))).state).toBe("done");
+  });
+
+  it("refuses an already blocked device and an unblock of one that is not blocked", async () => {
+    const { api } = await mk();
+    expect(await refusal(await post(api, `/api/clients/MAC-00000010/block`))).toMatchObject({
+      reason: "already_blocked",
+    });
+    expect((await post(api, `/api/blocked/${OFFLINE}/unblock`)).status).toBe(404);
+  });
+
+  it("unblocks a fixture-blocked device and can restore it", async () => {
+    const { api, deco } = await mk();
+    const job = await waitJob(await post(api, `/api/blocked/MAC-00000030/unblock`));
+    expect(job.state).toBe("done");
+    expect(JSON.parse(job.restoreJson!)).toMatchObject({
+      write: "CLIENT_LIST_BLOCK",
+      body: {
+        operation: "block",
+        params: {
+          client_list: [{ mac: "MAC-00000030", name: "RGV2aWNlLTE4", client_type: "phone" }],
+        },
+      },
+    });
+    expect(deco.get("BLOCKED_LIST_GET").client_list).toHaveLength(1);
+  });
+
+  it("is refused when the clients area is not in DECO_WRITES", async () => {
+    const { api, deco } = await mk({ areas: [] });
+    const res = await post(api, `/api/clients/${OFFLINE}/block`);
+    expect(await res.json()).toMatchObject({ reason: "area_off" });
+    expect(deco.sent).toEqual([]);
+  });
+});
+
+describe("block guard", () => {
+  it("refuses blocking the requesting device by its socket address", async () => {
+    const { api, deco } = await mk({ requesterIp: "192.168.68.105" });
+    const res = await post(api, `/api/clients/${ONLINE}/block`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "self" });
+    const detail = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());
+    expect(detail).toMatchObject({ canBlock: false, blockRefusal: { reason: "self" } });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses everything when the request address is unknown", async () => {
+    const { api, deco } = await mk({ requesterIp: undefined });
+    expect(await refusal(await post(api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "requester_unknown",
+    });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses the panel host by MAC or address, even offline", async () => {
+    const byMac = await mk({ host: { macs: new Set(["mac00000014"]), ips: new Set() } });
+    expect(await refusal(await post(byMac.api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "panel_host",
+    });
+    t.cleanup();
+    t = makeTempDb();
+    const byIp = await mk({ host: { macs: new Set(), ips: new Set(["192.168.68.105"]) } });
+    expect(await refusal(await post(byIp.api, `/api/clients/${ONLINE}/block`))).toMatchObject({
+      reason: "panel_host",
+    });
+  });
+
+  it("refuses a Deco node and the main Deco's gateway address", async () => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as any;
+    clients.client_list.push(
+      { mac: "MAC-00000005", name: "eA==", client_type: "other", online: false },
+      { mac: "MAC-00000077", name: "eA==", client_type: "other", online: true, ip: "203.0.113.3" },
+    );
+    const { api, deco } = await mk({ initial: { CLIENT_LIST_GET: clients } });
+    expect(await refusal(await post(api, `/api/clients/MAC-00000005/block`))).toMatchObject({
+      reason: "deco_node",
+    });
+    expect(await refusal(await post(api, `/api/clients/MAC-00000077/block`))).toMatchObject({
+      reason: "gateway",
+    });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses when the upstream cannot be read", async () => {
+    const { api, deco } = await mk();
+    const orig = deco.port.read.bind(deco.port);
+    deco.port.read = (name, o) =>
+      name === "IPV4_GET" ? Promise.reject(new Error("x")) : orig(name, o);
+    const res = await post(api, `/api/clients/${OFFLINE}/block`);
+    expect([409, 503]).toContain(res.status);
+    expect(deco.sent).toEqual([]);
+  });
+});
+
+describe("reservations", () => {
+  const list = async (api: Api) =>
+    reservationViewSchema.parse(await (await api("/api/reservations")).json());
+
+  it("adds a custom MAC (normalised), edits its address and removes it", async () => {
+    const { api, deco } = await mk();
+    const add = await waitJob(
+      await post(api, "/api/reservations", { mac: "02:00:00:00:00:01", ip: "192.168.68.240" }),
+    );
+    expect(add.state).toBe("done");
+    expect(deco.sent[0]).toEqual({
+      name: "IP_RESERVATION_LIST_ADD",
+      body: {
+        operation: "add",
+        params: { reservation_list: [{ mac: "02-00-00-00-00-01", ip: "192.168.68.240" }] },
+      },
+    });
+    expect((await list(api)).reservations).toContainEqual(
+      expect.objectContaining({ mac: "02-00-00-00-00-01", ip: "192.168.68.240", name: null }),
+    );
+
+    const edit = await waitJob(
+      await post(api, "/api/reservations/edit", { mac: "02-00-00-00-00-01", ip: "192.168.68.241" }),
+    );
+    expect(edit.state).toBe("done");
+    expect(deco.sent[1]).toEqual({
+      name: "IP_RESERVATION_MODIFY",
+      body: {
+        operation: "edit",
+        params: {
+          original_mac: "02-00-00-00-00-01",
+          original_ip: "192.168.68.240",
+          mac: "02-00-00-00-00-01",
+          ip: "192.168.68.241",
+        },
+      },
+    });
+    expect(JSON.parse(edit.restoreJson!).body.params).toMatchObject({
+      original_ip: "192.168.68.241",
+      ip: "192.168.68.240",
+    });
+
+    const rm = await waitJob(
+      await post(api, "/api/reservations/remove", { mac: "02-00-00-00-00-01" }),
+    );
+    expect(rm.state).toBe("done");
+    expect(deco.sent[2]).toEqual({
+      name: "IP_RESERVATION_LIST_REMOVE",
+      body: { operation: "remove", params: { reservation_list: ["02-00-00-00-00-01"] } },
+    });
+    expect((await list(api)).reservations.map((r) => r.mac)).toEqual([
+      "MAC-00000021",
+      "MAC-00000018",
+    ]);
+  });
+
+  it("reserves an address for a listed client with its MAC as read, and joins its name", async () => {
+    const { api, deco } = await mk();
+    const job = await waitJob(
+      await post(api, "/api/reservations", { mac: "mac-00000014", ip: "192.168.68.150" }),
+    );
+    expect(job.state).toBe("done");
+    expect((deco.sent[0]!.body.params as any).reservation_list[0].mac).toBe(OFFLINE);
+    const r = (await list(api)).reservations.find((x) => x.mac === OFFLINE);
+    expect(r).toMatchObject({ name: "Device-6", online: false });
+    const detail = clientDetailViewSchema.parse(
+      await (await api(`/api/clients/${OFFLINE}`)).json(),
+    );
+    expect(detail.reservation).toEqual({ ip: "192.168.68.150" });
+  });
+
+  it.each([
+    ["outside the subnet", "10.0.0.5", "bad_ip"],
+    ["the LAN address", "192.168.68.1", "bad_ip"],
+    ["a Deco node address", "192.168.68.250", "bad_ip"],
+    ["the network address", "192.168.68.0", "bad_ip"],
+    ["the broadcast address", "192.168.68.255", "bad_ip"],
+    ["not an address", "192.168.68", "bad_ip"],
+    ["reserved for another MAC", "192.168.68.20", "bad_ip"],
+    ["used by an online client", "192.168.68.105", "bad_ip"],
+  ])("refuses %s", async (_label, ip, reason) => {
+    const { api, deco } = await mk();
+    const res = await post(api, "/api/reservations", { mac: "02-00-00-00-00-01", ip });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses a MAC that is not one, a MAC already reserved and a full list", async () => {
+    const { api } = await mk();
+    expect(
+      await refusal(await post(api, "/api/reservations", { mac: "zz", ip: "192.168.68.150" })),
+    ).toMatchObject({
+      reason: "bad_mac",
+    });
+    expect(
+      await refusal(
+        await post(api, "/api/reservations", { mac: "MAC-00000021", ip: "192.168.68.150" }),
+      ),
+    ).toMatchObject({ reason: "mac_reserved" });
+    t.cleanup();
+    t = makeTempDb();
+    const full = structuredClone(fixtures.reads.get(0x40c0)) as any;
+    full.reservation_list_max_count = 2;
+    const f = await mk({ initial: { IP_RESERVATION_LIST_GET: full } });
+    expect(
+      await refusal(
+        await post(f.api, "/api/reservations", { mac: "02-00-00-00-00-01", ip: "192.168.68.150" }),
+      ),
+    ).toMatchObject({ reason: "list_full" });
+  });
+
+  it("refuses to edit or remove the reservation of the requesting device or the panel host", async () => {
+    const resv = structuredClone(fixtures.reads.get(0x40c0)) as any;
+    resv.reservation_list.push({ mac: "MAC-00000013", ip: "192.168.68.105" });
+    const me = await mk({
+      initial: { IP_RESERVATION_LIST_GET: resv },
+      requesterIp: "192.168.68.105",
+    });
+    expect(
+      await refusal(await post(me.api, "/api/reservations/remove", { mac: "MAC-00000013" })),
+    ).toMatchObject({ reason: "self" });
+    expect(
+      await refusal(
+        await post(me.api, "/api/reservations/edit", { mac: "MAC-00000013", ip: "192.168.68.151" }),
+      ),
+    ).toMatchObject({ reason: "self" });
+    expect(me.deco.sent).toEqual([]);
+    t.cleanup();
+    t = makeTempDb();
+    const host = await mk({
+      initial: { IP_RESERVATION_LIST_GET: resv },
+      host: { macs: new Set(["mac00000018"]), ips: new Set() },
+    });
+    expect(
+      await refusal(await post(host.api, "/api/reservations/remove", { mac: "MAC-00000018" })),
+    ).toMatchObject({
+      reason: "panel_host",
+    });
+    const view = reservationViewSchema.parse(await (await host.api("/api/reservations")).json());
+    expect(view.reservations.find((r) => r.mac === "MAC-00000018")?.editable).toBe(false);
+    expect(view.reservations.find((r) => r.mac === "MAC-00000021")?.editable).toBe(true);
+  });
+
+  it("is refused when the reservations area is not in DECO_WRITES", async () => {
+    const { api, deco } = await mk({ areas: ["clients"] });
+    const res = await post(api, "/api/reservations", {
+      mac: "02-00-00-00-00-01",
+      ip: "192.168.68.150",
+    });
+    expect(await res.json()).toMatchObject({ reason: "area_off" });
+    expect(deco.sent).toEqual([]);
+  });
+});
+
+describe("local meta", () => {
+  it("saves alias, notes and tags locally and shows them in the client detail", async () => {
+    const { api, deco } = await mk();
+    const put = await api(`/api/clients/${OFFLINE}/meta`, {
+      method: "PUT",
+      body: { alias: " Dad's phone ", notes: "", tags: ["family"] },
+    });
+    expect(await put.json()).toEqual({ alias: "Dad's phone", notes: null, tags: ["family"] });
+    const detail = clientDetailViewSchema.parse(
+      await (await api(`/api/clients/${OFFLINE}`)).json(),
+    );
+    expect(detail.meta).toEqual({ alias: "Dad's phone", notes: null, tags: ["family"] });
+    expect(detail.client.name).toBe("Device-6"); // the router name is not replaced
+    expect(deco.sent).toEqual([]);
+    const row = t.db.$client.prepare("SELECT mac_hash FROM device_meta").all();
+    expect(JSON.stringify(row)).not.toContain("00000014");
+  });
+
+  it("rejects an oversized alias and a bad MAC", async () => {
+    const { api } = await mk();
+    const bad = await api(`/api/clients/${OFFLINE}/meta`, {
+      method: "PUT",
+      body: { alias: "x".repeat(65), notes: null, tags: [] },
+    });
+    expect(bad.status).toBe(400);
+    expect((await api("/api/clients/%24%24/meta")).status).toBe(400);
+  });
+});
+
+describe("client detail", () => {
+  it("shows priority read-only with the QoS prerequisite", async () => {
+    const { api } = await mk();
+    const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());
+    expect(d.priority).toEqual({ enabled: false, remainTime: 0, countMax: 16, qosReady: false });
+    expect(d).toMatchObject({ canBlock: true, blockRefusal: null, blocked: false });
+  });
+});
+
+describe("audit fixes", () => {
+  it("refuses blocks and reservation changes when the request address matches no client", async () => {
+    const resv = structuredClone(fixtures.reads.get(0x40c0)) as any;
+    for (const ip of ["100.101.102.103", "fe80::1", "2001:db8::5"]) {
+      const { api, deco } = await mk({
+        requesterIp: ip,
+        initial: { IP_RESERVATION_LIST_GET: resv },
+      });
+      expect(await refusal(await post(api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+        reason: "requester_unknown",
+      });
+      expect(
+        await refusal(await post(api, "/api/reservations/remove", { mac: "MAC-00000021" })),
+      ).toMatchObject({ reason: "requester_unknown" });
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("accepts the panel host's own address as the requester", async () => {
+    const { api } = await mk({ requesterIp: HOST_IP });
+    expect((await waitJob(await post(api, `/api/clients/${OFFLINE}/block`))).state).toBe("done");
+  });
+
+  it("refuses everything when the panel host has no address on the Deco's LAN", async () => {
+    const { api, deco } = await mk({ hostOffLan: true });
+    expect(await refusal(await post(api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "panel_host",
+    });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("reads the host's addresses on every request", async () => {
+    const { api, hostReads } = await mk();
+    await api("/api/blocked");
+    await api("/api/blocked");
+    expect(hostReads()).toBeGreaterThanOrEqual(2);
+  });
+
+  it("refuses to reserve a Deco unit's MAC or BSSID", async () => {
+    const devices = structuredClone(fixtures.reads.get(0x400f)) as any;
+    Object.assign(devices.device_list[1], {
+      mac: "AA-BB-CC-00-00-01",
+      bssid_2g: "AA-BB-CC-00-00-02",
+      bssid_5g: "aa:bb:cc:00:00:03",
+    });
+    const { api, deco } = await mk({ initial: { DEVICE_LIST_GET: devices } });
+    for (const mac of ["AA-BB-CC-00-00-01", "aa-bb-cc-00-00-02", "AA-BB-CC-00-00-03"]) {
+      expect(
+        await refusal(await post(api, "/api/reservations", { mac, ip: "192.168.68.150" })),
+      ).toMatchObject({ reason: "deco_node" });
+    }
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("reserves for this device or the panel host only at the address it holds now", async () => {
+    const me = await mk({ requesterIp: "192.168.68.105" });
+    expect(
+      await refusal(await post(me.api, "/api/reservations", { mac: ONLINE, ip: "192.168.68.151" })),
+    ).toMatchObject({ reason: "self" });
+    expect(me.deco.sent).toEqual([]);
+    const job = await waitJob(
+      await post(me.api, "/api/reservations", { mac: ONLINE, ip: "192.168.68.105" }),
+    );
+    expect(job.state).toBe("done");
+    t.cleanup();
+    t = makeTempDb();
+    const host = await mk({ host: { macs: new Set(["mac00000014"]), ips: new Set() } });
+    expect(
+      await refusal(
+        await post(host.api, "/api/reservations", { mac: OFFLINE, ip: "192.168.68.151" }),
+      ),
+    ).toMatchObject({ reason: "self" });
+  });
+
+  it("a block stored under another MAC form fails verify and the restore runs", async () => {
+    const { api, deco, gate } = await mk();
+    deco.flags.lowerMac = true;
+    const job = await waitJob(await post(api, `/api/clients/${OFFLINE}/block`));
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/restore did not verify/);
+    expect(deco.sent.map((w) => w.name)).toEqual(["CLIENT_LIST_BLOCK", "BLOCKED_LIST_UNBLOCK"]);
+    expect(gate.writesStopped()).toBeDefined();
+  });
+
+  it("a reservation stored under another MAC form fails verify and the restore runs", async () => {
+    const { api, deco } = await mk();
+    deco.flags.lowerMac = true;
+    const job = await waitJob(
+      await post(api, "/api/reservations", { mac: "02-00-00-00-0A-01", ip: "192.168.68.240" }),
+    );
+    expect(job.error).toMatch(/restore did not verify/);
+    expect(deco.sent.map((w) => w.name)).toEqual([
+      "IP_RESERVATION_LIST_ADD",
+      "IP_RESERVATION_LIST_REMOVE",
+    ]);
+  });
+
+  it("a block whose name the list changes fails verify", async () => {
+    const { api, deco } = await mk();
+    deco.flags.renameOnBlock = true;
+    const job = await waitJob(await post(api, `/api/clients/${OFFLINE}/block`));
+    // The block list kept it under another name: the unblock restore ran and verified.
+    expect(job.state).toBe("restored");
+    expect(job.error).toMatch(/restored via BLOCKED_LIST_UNBLOCK/);
+    expect(auditRepo.list(t.db, { limit: 5 })[0]!.result).toBe("restored via BLOCKED_LIST_UNBLOCK");
+    expect(deco.sent.map((w) => w.name)).toEqual(["CLIENT_LIST_BLOCK", "BLOCKED_LIST_UNBLOCK"]);
+  });
+
+  it("works when the Deco answers {} for an empty list", async () => {
+    const { api, deco } = await mk({
+      initial: {
+        BLOCKED_LIST_GET: { max_count: 128 },
+        IP_RESERVATION_LIST_GET: { reservation_list_max_count: 64 },
+      },
+    });
+    deco.flags.bracesWhenEmpty = true;
+    expect((await waitJob(await post(api, `/api/clients/${OFFLINE}/block`))).state).toBe("done");
+    expect((await waitJob(await post(api, `/api/blocked/${OFFLINE}/unblock`))).state).toBe("done");
+    const add = { mac: "02-00-00-00-00-01", ip: "192.168.68.240" };
+    expect((await waitJob(await post(api, "/api/reservations", add))).state).toBe("done");
+    const rm = await waitJob(await post(api, "/api/reservations/remove", { mac: add.mac }));
+    expect(rm.state).toBe("done");
+    expect(deco.sent.map((w) => w.name)).toHaveLength(4);
+  });
+
+  it("keeps a reservation inside the DHCP pool and off another device's lease", async () => {
+    const { api } = await mk();
+    for (const ip of ["192.168.68.50", "192.168.68.251"]) {
+      expect(
+        await refusal(await post(api, "/api/reservations", { mac: "02-00-00-00-00-01", ip })),
+      ).toMatchObject({ reason: "bad_ip", error: expect.stringMatching(/DHCP range/) });
+    }
+    const leases = { client_lease: [{ mac: "MAC-00000099", ip: "192.168.68.240" }] };
+    const l = await mk({ initial: { CLIENT_LEASE_GET: leases } });
+    expect(
+      await refusal(
+        await post(l.api, "/api/reservations", { mac: "02-00-00-00-00-01", ip: "192.168.68.240" }),
+      ),
+    ).toMatchObject({ error: expect.stringMatching(/leased to another/) });
+  });
+
+  it("refuses a reservation when the DHCP pool or leases cannot be read", async () => {
+    for (const name of ["DHCP_GET", "CLIENT_LEASE_GET"]) {
+      t.cleanup();
+      t = makeTempDb();
+      const { api, deco } = await mk();
+      const orig = deco.port.read.bind(deco.port);
+      deco.port.read = (n, o) => (n === name ? Promise.reject(new Error("x")) : orig(n, o));
+      const res = await post(api, "/api/reservations", {
+        mac: "02-00-00-00-00-01",
+        ip: "192.168.68.240",
+      });
+      expect(res.status).toBe(400);
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("refuses an area that is off or writes stopped before any router read", async () => {
+    const off = await mk({ areas: [] });
+    expect(await refusal(await post(off.api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "area_off",
+    });
+    expect(off.deco.reads).toEqual([]);
+    t.cleanup();
+    t = makeTempDb();
+    const stopped = await mk();
+    policyRepo.stop(t.db, { reason: "test", jobId: 1, at: 1 });
+    expect(
+      await refusal(
+        await post(stopped.api, "/api/reservations", {
+          mac: "02-00-00-00-00-01",
+          ip: "192.168.68.240",
+        }),
+      ),
+    ).toMatchObject({ reason: "writes_stopped" });
+    expect(stopped.deco.reads).toEqual([]);
+  });
+});

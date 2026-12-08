@@ -45,8 +45,116 @@ export const clientsViewSchema = readMetaSchema.extend({
 });
 export type ClientsView = z.infer<typeof clientsViewSchema>;
 
-export const clientDetailViewSchema = readMetaSchema.extend({ client: clientViewSchema });
+// --- Client actions: rename, device type, block, reservations, local notes ---
+
+// Name limit as the Deco app's rename screen enforces it (Atlantis
+// client_name.go:58-69): 1-64 bytes of UTF-8, no control characters.
+export const CLIENT_NAME_MAX_BYTES = 64;
+// eslint-disable-next-line no-control-regex -- matching them is the point
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+export const clientNameSchema = z
+  .string()
+  .refine((v) => v.trim() !== "", "Enter a name")
+  .refine((v) => new TextEncoder().encode(v).length <= CLIENT_NAME_MAX_BYTES, "Name is too long")
+  .refine((v) => !CONTROL_CHARS.test(v), "Name has control characters");
+
+// Wire `client_type` values seen in reads (docs/protocol/clients.md). The
+// device-type write is an inferred shape: only these are ever offered.
+export const CLIENT_TYPE_WIRE = [
+  "phone",
+  "pc",
+  "iot_device",
+  "entertainment",
+  "tablet",
+  "tv",
+  "other",
+] as const;
+export const clientRenameRequestSchema = z.object({ name: clientNameSchema });
+export const clientTypeRequestSchema = z.object({ type: z.enum(CLIENT_TYPE_WIRE) });
+
+// Local-only alias, notes and tags (device_meta). Never sent to the Deco.
+// ceiling: sized for a note on a device; raise if real use hits them.
+export const META_ALIAS_MAX_CHARS = 64;
+export const META_NOTES_MAX_CHARS = 1000;
+export const META_TAGS_MAX = 10;
+export const META_TAG_MAX_CHARS = 24;
+export const deviceMetaSchema = z.object({
+  alias: z.string().trim().max(META_ALIAS_MAX_CHARS).nullable(),
+  notes: z.string().max(META_NOTES_MAX_CHARS).nullable(),
+  tags: z.array(z.string().trim().min(1).max(META_TAG_MAX_CHARS)).max(META_TAGS_MAX),
+});
+export type DeviceMeta = z.infer<typeof deviceMetaSchema>;
+
+// Why a client cannot be blocked, or its reservation cannot be changed. The UI
+// mirrors the server's check from these.
+export const guardReasonSchema = z.enum([
+  "self", // the device making the request
+  "panel_host", // the machine running the panel
+  "deco_node", // a Deco unit
+  "gateway", // the main Deco's LAN or upstream address
+  "requester_unknown", // the request's address could not be read: refused to be safe
+  "already_blocked",
+  "list_full",
+]);
+export type GuardReason = z.infer<typeof guardReasonSchema>;
+export const guardSchema = z.object({ reason: guardReasonSchema, message: z.string() });
+
+export const clientDetailViewSchema = readMetaSchema.extend({
+  client: clientViewSchema,
+  blocked: z.boolean(),
+  // The reserved IP for this client, if any.
+  reservation: z.object({ ip: z.string() }).nullable(),
+  // Read only: setting priority needs QoS bandwidth first (a later feature).
+  priority: z.object({
+    enabled: z.boolean(),
+    remainTime: z.number().nullable(),
+    countMax: z.number().nullable(),
+    // BANDWIDTH_GET has_set_bandwidth; null when it could not be read.
+    qosReady: z.boolean().nullable(),
+  }),
+  // Local alias/notes/tags; the router name stays in `client.name`.
+  meta: deviceMetaSchema.nullable(),
+  canBlock: z.boolean(),
+  blockRefusal: guardSchema.nullable(),
+  // Reservation can be edited/removed (not the panel host or this device).
+  canEditReservation: z.boolean(),
+});
 export type ClientDetailView = z.infer<typeof clientDetailViewSchema>;
+
+export const blockedViewSchema = readMetaSchema.extend({
+  maxCount: z.number().nullable(),
+  clients: z.array(
+    z.object({
+      mac: z.string(),
+      name: z.string(),
+      type: clientTypeSchema,
+      meta: deviceMetaSchema.nullable(),
+    }),
+  ),
+});
+export type BlockedView = z.infer<typeof blockedViewSchema>;
+
+export const reservationViewSchema = readMetaSchema.extend({
+  maxCount: z.number().nullable(),
+  lan: z.object({ ip: z.string(), mask: z.string() }),
+  reservations: z.array(
+    z.object({
+      mac: z.string(),
+      ip: z.string(),
+      // The client's name when the MAC is in the client list.
+      name: z.string().nullable(),
+      online: z.boolean(),
+      // False for the panel host and the requesting device.
+      editable: z.boolean(),
+    }),
+  ),
+});
+export type ReservationView = z.infer<typeof reservationViewSchema>;
+
+// `mac`: as listed, or any form of a new MAC (a custom reservation).
+export const reservationAddRequestSchema = z.object({ mac: z.string().min(1), ip: z.string() });
+export const reservationEditRequestSchema = z.object({ mac: z.string().min(1), ip: z.string() });
+export const reservationRemoveRequestSchema = z.object({ mac: z.string().min(1) });
 
 // 503 body: the session is not usable and nothing is cached yet.
 export const unavailableSchema = z.object({

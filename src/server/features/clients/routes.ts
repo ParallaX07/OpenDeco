@@ -1,0 +1,162 @@
+// Client write routes, the blocked and reservation lists, and local meta.
+// Writes answer 202 with the job id; the UI follows /api/jobs/:id. Router
+// reads go through the read layer; writes through the gate (actions.ts).
+
+import type { Context, Hono } from "hono";
+import type { z } from "zod";
+import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
+import {
+  blockedViewSchema,
+  clientRenameRequestSchema,
+  clientTypeRequestSchema,
+  deviceMetaSchema,
+  reservationAddRequestSchema,
+  reservationEditRequestSchema,
+  reservationRemoveRequestSchema,
+  reservationViewSchema,
+} from "../../../shared/schemas/clients.ts";
+import { macKey } from "../../../shared/mac.ts";
+import type { Db } from "../../db/client.ts";
+import type { Gate } from "../../gate/jobs.ts";
+import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
+import type { Started } from "../ipv6/ipv6.ts";
+import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import {
+  addReservation,
+  blockClient,
+  editReservation,
+  removeReservation,
+  renameClient,
+  setClientType,
+  unblockClient,
+  type ActionDeps,
+  type Who,
+} from "./actions.ts";
+import { loadContext } from "./context.ts";
+import { localHostIdentity, type HostSource } from "./guard.ts";
+import { blockedView, reservationView } from "./views.ts";
+
+export type ClientRouteDeps = {
+  reads: Reads;
+  db: Db;
+  // Absent: only the reads and local meta are served.
+  gate?: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
+  // The request's socket address (never a header).
+  requestIp: (c: Context) => string | undefined;
+  host?: HostSource;
+  now?: () => number;
+};
+
+// A MAC as it appears in a URL: separators and hex, nothing else.
+const MAC_PARAM = /^[A-Za-z0-9:.-]{1,32}$/;
+
+export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
+  const { reads, db } = deps;
+  const now = deps.now ?? Date.now;
+  const host = deps.host ?? localHostIdentity;
+  const who = (c: Context): Who => ({ requesterIp: deps.requestIp(c) });
+
+  async function respond(c: Context, run: () => Promise<Response>) {
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof ReadsUnavailableError) return c.json(unavailableBody(err), 503);
+      throw err;
+    }
+  }
+  const started = (c: Context, r: Started) =>
+    r.ok
+      ? c.json(
+          jobStartedSchema.parse({ jobId: r.jobId, jobIds: r.jobIds, warning: r.warning }),
+          202,
+        )
+      : c.json(
+          { error: r.error, reason: r.reason },
+          r.reason === "not_found" ? 404 : r.kind === "invalid" ? 400 : 409,
+        );
+  async function post<S extends z.ZodType>(
+    c: Context,
+    schema: S | undefined,
+    run: (req: z.infer<S>) => Promise<Started>,
+  ) {
+    let req: unknown = {};
+    if (schema) {
+      const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
+      if (!parsed.success) {
+        return c.json({ error: parsed.error.issues[0]?.message ?? "invalid request" }, 400);
+      }
+      req = parsed.data;
+    }
+    return respond(c, async () => started(c, await run(req as z.infer<S>)));
+  }
+
+  app.get("/api/blocked", (c) =>
+    respond(c, async () => {
+      const ctx = await loadContext(reads, { ...who(c), host: host() });
+      return c.json(blockedViewSchema.parse(blockedView(db, ctx)));
+    }),
+  );
+  app.get("/api/reservations", (c) =>
+    respond(c, async () => {
+      const ctx = await loadContext(reads, { ...who(c), host: host() });
+      return c.json(reservationViewSchema.parse(reservationView(ctx)));
+    }),
+  );
+
+  // Local alias, notes and tags: SQLite only, no router read.
+  const macOf = (c: Context) => {
+    const mac = c.req.param("mac");
+    return MAC_PARAM.test(mac ?? "") && macKey(mac!) !== "" ? mac! : undefined;
+  };
+  app.get("/api/clients/:mac/meta", (c) => {
+    const mac = macOf(c);
+    if (!mac) return c.json({ error: "invalid MAC address" }, 400);
+    return c.json(
+      deviceMetaSchema.parse(deviceMetaRepo.get(db, mac) ?? { alias: null, notes: null, tags: [] }),
+    );
+  });
+  app.put("/api/clients/:mac/meta", async (c) => {
+    const mac = macOf(c);
+    if (!mac) return c.json({ error: "invalid MAC address" }, 400);
+    const parsed = deviceMetaSchema.safeParse(await c.req.json().catch(() => undefined));
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? "invalid request" }, 400);
+    }
+    const meta = {
+      ...parsed.data,
+      alias: parsed.data.alias?.trim() || null,
+      notes: parsed.data.notes?.trim() || null,
+    };
+    deviceMetaRepo.set(db, mac, meta, now());
+    return c.json(meta);
+  });
+
+  const { gate } = deps;
+  if (!gate) return;
+  const actions: ActionDeps = { reads, gate, host };
+  app.post("/api/clients/:mac/rename", (c) =>
+    post(c, clientRenameRequestSchema, (req) =>
+      renameClient(actions, who(c), { mac: c.req.param("mac"), name: req.name }),
+    ),
+  );
+  app.post("/api/clients/:mac/type", (c) =>
+    post(c, clientTypeRequestSchema, (req) =>
+      setClientType(actions, who(c), { mac: c.req.param("mac"), type: req.type }),
+    ),
+  );
+  app.post("/api/clients/:mac/block", (c) =>
+    post(c, undefined, () => blockClient(actions, who(c), { mac: c.req.param("mac") })),
+  );
+  app.post("/api/blocked/:mac/unblock", (c) =>
+    post(c, undefined, () => unblockClient(actions, who(c), { mac: c.req.param("mac") })),
+  );
+  app.post("/api/reservations", (c) =>
+    post(c, reservationAddRequestSchema, (req) => addReservation(actions, who(c), req)),
+  );
+  app.post("/api/reservations/edit", (c) =>
+    post(c, reservationEditRequestSchema, (req) => editReservation(actions, who(c), req)),
+  );
+  app.post("/api/reservations/remove", (c) =>
+    post(c, reservationRemoveRequestSchema, (req) => removeReservation(actions, who(c), req)),
+  );
+}

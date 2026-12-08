@@ -1,11 +1,29 @@
 // Verify = read-back equality on the changed fields. Paths are dotted
 // ("a.b.0"), the same in the write params, the read result and the snapshot.
+// A segment "[key=value]" picks the first array element whose `key` is the
+// string `value` ("client_list.[mac=AA-BB].name"), for lists the router does
+// not keep in a fixed order. The value cannot contain "." or "]".
 
+const SELECTOR = /^\[([^=\]]+)=([^\]]*)\]$/;
+
+// A trailing "#" counts a list ("client_list.#"): its length, or 0 when the
+// key is missing, because some firmwares answer {} for an empty list. The
+// read itself must be an object. Anything else under the key is undefined.
 export function getPath(value: unknown, path: string): unknown {
+  if (path.endsWith(".#")) {
+    if (value === null || typeof value !== "object") return undefined;
+    const list = getPath(value, path.slice(0, -2));
+    return Array.isArray(list) ? list.length : list === undefined ? 0 : undefined;
+  }
   let cur = value;
   for (const key of path.split(".")) {
     if (cur === null || typeof cur !== "object") return undefined;
-    cur = (cur as Record<string, unknown>)[key];
+    const sel = SELECTOR.exec(key);
+    cur = sel
+      ? Array.isArray(cur)
+        ? cur.find((e) => (e as Record<string, unknown> | null)?.[sel[1]!] === sel[2])
+        : undefined
+      : (cur as Record<string, unknown>)[key];
   }
   return cur;
 }

@@ -16,7 +16,7 @@ import { auditRepo } from "../repos/auditRepo.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
-import { createGate, type WriteSpec } from "./jobs.ts";
+import { createGate, parseRestore, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
 import { leafPaths } from "./verify.ts";
 
@@ -91,6 +91,30 @@ const ledSpec = (over: Partial<WriteSpec> = {}): WriteSpec => ({
 });
 
 describe("write gate against the fake Deco", () => {
+  it("preflight refuses an area that is off before anything is queued", () => {
+    const { gate } = setup();
+    expect(() => gate.preflight("clients")).toThrowError(/not enabled/);
+    expect(() => gate.preflight("led")).not.toThrow();
+  });
+
+  it("a restore write goes through the policy: another area, an unknown write, or a word-guarded one is refused", () => {
+    const { gate } = setup({ enabledAreas: ["led", "clients", "ipv6-firewall"] });
+    expect(() => gate.submit(ledSpec({ restoreWrite: "BLOCKED_LIST_UNBLOCK" }))).toThrowError(
+      /area/,
+    );
+    expect(() => gate.submit(ledSpec({ restoreWrite: "NOT_A_WRITE" }))).toThrowError(
+      /not a registry write/,
+    );
+    const guarded = ledSpec({
+      area: "ipv6-firewall",
+      write: "IPV6_FIREWALL_LIST_ADD",
+      read: "IPV6_FIREWALL_LIST_GET",
+      confirm: "ipv6-firewall",
+      restoreWrite: "IPV6_FIREWALL_LIST_REMOVE",
+    });
+    expect(() => gate.submit(guarded)).toThrowError(/disruptive or need a typed word/);
+  });
+
   it("happy path: snapshot, send, immediate read-back, done, audited", async () => {
     const { gate, port } = setup();
     const { jobId, finished } = gate.submit(ledSpec());
@@ -733,5 +757,14 @@ describe("write gate with a scripted port", () => {
     expect(text).not.toContain("hunter2");
     expect(text).not.toContain("new");
     expect(text).toContain("[redacted]");
+  });
+});
+
+describe("restore_json", () => {
+  it("reads the wrapper and an old bare body", () => {
+    const body = ledBody(true);
+    expect(parseRestore(JSON.stringify({ body, write: "X" }))).toEqual({ body, write: "X" });
+    expect(parseRestore(JSON.stringify(body))).toEqual({ body });
+    expect(parseRestore(null)).toEqual({});
   });
 });

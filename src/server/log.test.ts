@@ -2,6 +2,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { redact, registerSecrets } from "./log.ts";
 
 describe("redact", () => {
+  it("masks a whole secret that contains a MAC-like part", () => {
+    registerSecrets({ DECO_PASSWORD: "pw-aa:bb:cc:dd:ee:ff-tail" });
+    const out = redact("x pw-aa:bb:cc:dd:ee:ff-tail y");
+    expect(out).toBe("x [redacted] y");
+  });
+
+  it("masks MAC addresses, colon or dash, any case", () => {
+    expect(redact("blocked aa:bb:CC:dd:ee:ff and 02-00-00-00-00-01 ok")).toBe(
+      "blocked [mac] and [mac] ok",
+    );
+    expect(redact({ path: "client_list.[mac=AA-BB-CC-DD-EE-FF].name" })).not.toMatch(/AA-BB/);
+    expect(redact("port 20002 and 1.8.2")).toBe("port 20002 and 1.8.2");
+  });
+
   it("masks registered secrets in strings, errors and objects", () => {
     registerSecrets({ DECO_PASSWORD: "hunter2-pass", DECO_EMAIL: "me@example.com" });
     expect(redact("login hunter2-pass failed")).not.toContain("hunter2-pass");

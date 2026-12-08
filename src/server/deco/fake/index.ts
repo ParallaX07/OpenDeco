@@ -44,6 +44,74 @@ const WRITE_APPLIES_TO_READ: Readonly<Record<number, number>> = {
   0x401b: 0x401a, // AUTO_LED_SET -> AUTO_LED_GET
   0x4007: 0x4006, // IPV6_SET -> IPV6_GET
 };
+// Writes that edit a list read, by write opcode: (the read's current result,
+// the write's params) -> the new result. Shapes: docs/protocol/clients.md.
+type Rows = Record<string, unknown>[];
+type Applier = { read: number; apply: (cur: any, params: any) => unknown };
+const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur[key] : []);
+export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
+  // CLIENT_LIST_SET: the sparse entries replace the same keys of the client with that MAC.
+  0x4013: {
+    read: 0x4012,
+    apply: (cur, p) => ({
+      ...cur,
+      client_list: listOf(cur, "client_list").map((c) => {
+        const e = (p.client_list as Rows).find((x) => x.mac === c.mac);
+        if (!e) return c;
+        const { user_set_name_type: _write_only, ...keys } = e;
+        return { ...c, ...keys };
+      }),
+    }),
+  },
+  // CLIENT_LIST_BLOCK / BLOCKED_LIST_UNBLOCK
+  0x4017: {
+    read: 0x4018,
+    apply: (cur, p) => ({
+      ...cur,
+      client_list: [
+        ...listOf(cur, "client_list"),
+        ...(p.client_list as Rows).filter(
+          (e) => !listOf(cur, "client_list").some((b) => b.mac === e.mac),
+        ),
+      ],
+    }),
+  },
+  0x4019: {
+    read: 0x4018,
+    apply: (cur, p) => ({
+      ...cur,
+      client_list: listOf(cur, "client_list").filter(
+        (b) => !(p.client_list as string[]).includes(b.mac as string),
+      ),
+    }),
+  },
+  // IP_RESERVATION_LIST_ADD / MODIFY (flat original_* + new pair) / REMOVE
+  0x40c1: {
+    read: 0x40c0,
+    apply: (cur, p) => ({
+      ...cur,
+      reservation_list: [...listOf(cur, "reservation_list"), ...(p.reservation_list as Rows)],
+    }),
+  },
+  0x40c2: {
+    read: 0x40c0,
+    apply: (cur, p) => ({
+      ...cur,
+      reservation_list: listOf(cur, "reservation_list").map((r) =>
+        r.mac === p.original_mac && r.ip === p.original_ip ? { mac: p.mac, ip: p.ip } : r,
+      ),
+    }),
+  },
+  0x40c3: {
+    read: 0x40c0,
+    apply: (cur, p) => ({
+      ...cur,
+      reservation_list: listOf(cur, "reservation_list").filter(
+        (r) => !(p.reservation_list as string[]).includes(r.mac as string),
+      ),
+    }),
+  },
+};
 const STATUS_NOT_IMPLEMENTED = 12;
 // Not a secret: the fake's session token.
 const FAKE_TOKEN = "0123456789abcdef0123456789abcdef";
@@ -267,11 +335,21 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           typeof (body as { params?: unknown }).params === "object";
         if (!ok) return json({ error_code: 1, msg: "invalid args" });
         stats.writes++;
-        const target = WRITE_APPLIES_TO_READ[opcode];
+        const { params } = body as { params: Record<string, unknown> };
+        const applier = WRITE_APPLIERS[opcode];
+        const target = applier?.read ?? WRITE_APPLIES_TO_READ[opcode];
         const current = target === undefined ? undefined : reads.get(target);
         if (behavior.writesStick && current && typeof current === "object") {
-          const { params } = body as { params: Record<string, unknown> };
-          reads.set(target!, { ...current, ...structuredClone(params) });
+          try {
+            reads.set(
+              target!,
+              applier
+                ? applier.apply(structuredClone(current), structuredClone(params))
+                : { ...current, ...structuredClone(params) },
+            );
+          } catch {
+            return json({ error_code: 1, msg: "invalid args" }); // params of the wrong shape
+          }
         }
         if (behavior.lockoutMs > 0) {
           lockedUntil = Date.now() + behavior.lockoutMs;
