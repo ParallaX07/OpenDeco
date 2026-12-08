@@ -83,7 +83,7 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-    // Server and API tests run in node; component tests (later) opt in to
+    // Server and API tests run in node; component tests (*.test.tsx) opt in to
     // jsdom with a `// @vitest-environment jsdom` docblock.
     environment: "node",
   },

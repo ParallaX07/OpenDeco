@@ -1,0 +1,55 @@
+import { useQuery } from "@tanstack/react-query";
+import { DONE_LINGER_MS, JOB_POLL_MS } from "@shared/polling";
+import { queryKeys } from "@shared/query-keys";
+import { jobViewSchema } from "@shared/schemas/jobs";
+import { useEffect } from "react";
+import { useCountdown } from "@/hooks/useCountdown";
+import { useStatus } from "@/hooks/useStatus";
+import { api } from "@/lib/api";
+import { isTerminal, useJobsStore } from "@/stores/jobs";
+import { WriteStatusView } from "./WriteStatusView";
+
+// Keeps the jobs store in step with the server: tracks the active job from
+// /api/status, polls /api/jobs/:id until it ends, clears a done job after a
+// short linger. Call it once, in the app frame. A feature that starts a write calls useJobsStore.track(id).
+export function useJobSync() {
+  const { data: status } = useStatus();
+  const { trackedId, current, track, setCurrent, clear } = useJobsStore();
+  const activeJobId = status?.activeJobId ?? null;
+
+  useEffect(() => {
+    if (activeJobId !== null) track(activeJobId);
+  }, [activeJobId, track]);
+
+  const ended = current !== null && isTerminal(current.state);
+  const { data } = useQuery({
+    queryKey: queryKeys.job(trackedId ?? 0),
+    queryFn: () => api(`/api/jobs/${trackedId}`, jobViewSchema),
+    enabled: trackedId !== null && !ended,
+    refetchInterval: JOB_POLL_MS,
+    retry: false,
+  });
+  useEffect(() => {
+    if (data) setCurrent(data);
+  }, [data, setCurrent]);
+
+  useEffect(() => {
+    if (current?.state !== "done") return;
+    const id = setTimeout(clear, DONE_LINGER_MS);
+    return () => clearTimeout(id);
+  }, [current?.state, current?.id, clear]);
+}
+
+export function WriteStatus({ className }: { className?: string }) {
+  const current = useJobsStore((s) => s.current);
+  const clear = useJobsStore((s) => s.clear);
+  const secondsLeft = useCountdown(current?.state === "router_busy" ? current.busyUntil : null);
+  return (
+    <WriteStatusView
+      job={current}
+      secondsLeft={secondsLeft}
+      onDismiss={clear}
+      className={className}
+    />
+  );
+}

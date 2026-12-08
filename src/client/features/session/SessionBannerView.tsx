@@ -1,0 +1,115 @@
+import type { Status } from "@shared/schemas/status";
+import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "cn";
+import { buildNotices, type NoticeAction, type NoticeSeverity } from "./notices";
+
+// One line, fixed height: nothing below it moves when the state changes.
+export const BANNER_HEIGHT = "h-12";
+
+const ICON: Record<NoticeSeverity, { Icon: typeof Info; cls: string }> = {
+  ok: { Icon: CircleCheck, cls: "text-ok" },
+  info: { Icon: Info, cls: "text-brand-ink" },
+  warn: { Icon: TriangleAlert, cls: "text-warn" },
+  danger: { Icon: OctagonAlert, cls: "text-danger" },
+};
+
+const ACTION_LABEL: Record<NoticeAction, { short: string; full: string }> = {
+  release: { short: "Release", full: "Release for the app" },
+  resume: { short: "Resume", full: "Resume" },
+  "unlock-login": { short: "Unlock", full: "Unlock" },
+  "host-key": { short: "Review", full: "Review" },
+  "clear-writes": { short: "Clear", full: "Clear" },
+  dismiss: { short: "Dismiss", full: "Dismiss" },
+};
+
+export type SessionBannerViewProps = {
+  status: Status | undefined;
+  // The status request failed (the panel server itself is unreachable).
+  failed: boolean;
+  // A write job is running: Release (and anything that would cut it off) is disabled.
+  jobInFlight: boolean;
+  expanded: boolean;
+  dismissed: readonly string[];
+  actionPending?: boolean;
+  onToggleExpanded: () => void;
+  onAction: (action: NoticeAction, noticeKey: string) => void;
+};
+
+export function SessionBannerView(p: SessionBannerViewProps) {
+  const frame = cn("relative flex items-center gap-2 rounded-xl bg-surface px-3", BANNER_HEIGHT);
+
+  if (!p.status) {
+    return p.failed ? (
+      <div data-testid="session-banner" className={frame} role="status">
+        <OctagonAlert className="size-5 shrink-0 text-danger" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-sm">Panel server unreachable</span>
+      </div>
+    ) : (
+      <div data-testid="session-banner" className={frame} aria-busy="true">
+        <Skeleton className="h-4 w-48 max-w-full" />
+      </div>
+    );
+  }
+
+  const notices = buildNotices(p.status, p.dismissed);
+  const primary = notices[0];
+  if (!primary) return <div data-testid="session-banner" className={frame} />;
+  const { Icon, cls } = ICON[primary.severity];
+  const action = primary.action;
+  const releaseBlocked = action === "release" && p.jobInFlight;
+  const extra = notices.length - 1;
+
+  return (
+    <div data-testid="session-banner" className={frame} role="status">
+      <Icon className={cn("size-5 shrink-0", cls)} aria-hidden />
+      <button
+        type="button"
+        onClick={p.onToggleExpanded}
+        aria-expanded={p.expanded}
+        title={primary.text}
+        className="min-h-11 min-w-0 flex-1 truncate rounded-md text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {primary.text}
+        {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
+      </button>
+      {action && (
+        <Button
+          variant="secondary"
+          className="h-11 shrink-0 rounded-full px-4 text-sm"
+          aria-label={ACTION_LABEL[action].full}
+          disabled={releaseBlocked || p.actionPending}
+          title={releaseBlocked ? "A write is in flight" : undefined}
+          onClick={() => p.onAction(action, primary.key)}
+        >
+          <span className="sm:hidden">{ACTION_LABEL[action].short}</span>
+          <span className="hidden sm:inline">{ACTION_LABEL[action].full}</span>
+        </Button>
+      )}
+      {p.expanded && (
+        <div
+          data-testid="session-banner-detail"
+          className="absolute top-full left-0 z-40 mt-2 w-full rounded-2xl border border-line bg-surface p-3 shadow-lg"
+        >
+          <ul className="flex flex-col gap-3">
+            {notices.map((n) => {
+              const I = ICON[n.severity];
+              return (
+                <li key={n.key} className="flex gap-2 text-sm">
+                  <I.Icon className={cn("mt-0.5 size-4 shrink-0", I.cls)} aria-hidden />
+                  <span className="min-w-0 break-words">
+                    {n.text}
+                    {n.detail && (
+                      <span className="block text-[13px] text-ink-muted">{n.detail}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

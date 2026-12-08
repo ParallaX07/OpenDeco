@@ -9,50 +9,204 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as AppIndexRouteImport } from './routes/_app.index'
+import { Route as AppClientsRouteImport } from './routes/_app.clients'
+import { Route as AppSecurityRouteImport } from './routes/_app.security'
+import { Route as AppMoreIndexRouteImport } from './routes/_app.more.index'
+import { Route as AppMoreItemRouteImport } from './routes/_app.more.$item'
+import { Route as AppMoreAboutRouteImport } from './routes/_app.more.about'
 
-const IndexRoute = IndexRouteImport.update({
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AppRoute,
+} as any)
+const AppClientsRoute = AppClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSecurityRoute = AppSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreIndexRoute = AppMoreIndexRouteImport.update({
+  id: '/more/',
+  path: '/more/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreItemRoute = AppMoreItemRouteImport.update({
+  id: '/more/$item',
+  path: '/more/$item',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreAboutRoute = AppMoreAboutRouteImport.update({
+  id: '/more/about',
+  path: '/more/about',
+  getParentRoute: () => AppRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
+  '/': typeof AppIndexRoute
+  '/login': typeof LoginRoute
+  '/clients': typeof AppClientsRoute
+  '/security': typeof AppSecurityRoute
+  '/more/$item': typeof AppMoreItemRoute
+  '/more/about': typeof AppMoreAboutRoute
+  '/more/': typeof AppMoreIndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/clients': typeof AppClientsRoute
+  '/security': typeof AppSecurityRoute
+  '/': typeof AppIndexRoute
+  '/more/$item': typeof AppMoreItemRoute
+  '/more/about': typeof AppMoreAboutRoute
+  '/more': typeof AppMoreIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
+  '/_app': typeof AppRouteWithChildren
+  '/login': typeof LoginRoute
+  '/_app/clients': typeof AppClientsRoute
+  '/_app/security': typeof AppSecurityRoute
+  '/_app/': typeof AppIndexRoute
+  '/_app/more/$item': typeof AppMoreItemRoute
+  '/_app/more/about': typeof AppMoreAboutRoute
+  '/_app/more/': typeof AppMoreIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/clients'
+    | '/security'
+    | '/more/$item'
+    | '/more/about'
+    | '/more/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/login'
+    | '/clients'
+    | '/security'
+    | '/'
+    | '/more/$item'
+    | '/more/about'
+    | '/more'
+  id:
+    | '__root__'
+    | '/_app'
+    | '/login'
+    | '/_app/clients'
+    | '/_app/security'
+    | '/_app/'
+    | '/_app/more/$item'
+    | '/_app/more/about'
+    | '/_app/more/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
+  AppRoute: typeof AppRouteWithChildren
+  LoginRoute: typeof LoginRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/': {
+      id: '/_app/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/clients': {
+      id: '/_app/clients'
+      path: '/clients'
+      fullPath: '/clients'
+      preLoaderRoute: typeof AppClientsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/security': {
+      id: '/_app/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof AppSecurityRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/': {
+      id: '/_app/more/'
+      path: '/more'
+      fullPath: '/more/'
+      preLoaderRoute: typeof AppMoreIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/$item': {
+      id: '/_app/more/$item'
+      path: '/more/$item'
+      fullPath: '/more/$item'
+      preLoaderRoute: typeof AppMoreItemRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/about': {
+      id: '/_app/more/about'
+      path: '/more/about'
+      fullPath: '/more/about'
+      preLoaderRoute: typeof AppMoreAboutRouteImport
+      parentRoute: typeof AppRoute
     }
   }
 }
 
+interface AppRouteChildren {
+  AppClientsRoute: typeof AppClientsRoute
+  AppSecurityRoute: typeof AppSecurityRoute
+  AppIndexRoute: typeof AppIndexRoute
+  AppMoreItemRoute: typeof AppMoreItemRoute
+  AppMoreAboutRoute: typeof AppMoreAboutRoute
+  AppMoreIndexRoute: typeof AppMoreIndexRoute
+}
+
+const AppRouteChildren: AppRouteChildren = {
+  AppClientsRoute: AppClientsRoute,
+  AppSecurityRoute: AppSecurityRoute,
+  AppIndexRoute: AppIndexRoute,
+  AppMoreItemRoute: AppMoreItemRoute,
+  AppMoreAboutRoute: AppMoreAboutRoute,
+  AppMoreIndexRoute: AppMoreIndexRoute,
+}
+
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
+  AppRoute: AppRouteWithChildren,
+  LoginRoute: LoginRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
