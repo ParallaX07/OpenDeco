@@ -1,0 +1,1 @@
+ALTER TABLE `device_meta` ADD `protected` integer DEFAULT false NOT NULL;

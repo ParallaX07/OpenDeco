@@ -120,6 +120,8 @@ export const deviceMeta = sqliteTable("device_meta", {
   alias: text("alias"),
   notes: text("notes"),
   tags: text("tags"), // JSON array of strings
+  // Never blockable from the panel; local only, never sent to the Deco.
+  protected: integer("protected", { mode: "boolean" }).notNull().default(false),
   updatedAt: integer("updated_at").notNull(),
 });
 

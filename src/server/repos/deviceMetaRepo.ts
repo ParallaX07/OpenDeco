@@ -14,7 +14,8 @@ import { deviceMeta } from "../db/schema.ts";
 export const macHash = (mac: string): string =>
   createHash("sha256").update(macKey(mac)).digest("hex");
 
-const empty = (m: DeviceMeta) => m.alias === null && m.notes === null && m.tags.length === 0;
+const empty = (m: DeviceMeta) =>
+  m.alias === null && m.notes === null && m.tags.length === 0 && !m.protected;
 
 export const deviceMetaRepo = {
   get(db: Db, mac: string): DeviceMeta | undefined {
@@ -24,7 +25,16 @@ export const deviceMetaRepo = {
       .where(eq(deviceMeta.macHash, macHash(mac)))
       .get();
     if (!row) return undefined;
-    return { alias: row.alias, notes: row.notes, tags: row.tags ? JSON.parse(row.tags) : [] };
+    return {
+      alias: row.alias,
+      notes: row.notes,
+      tags: row.tags ? JSON.parse(row.tags) : [],
+      protected: row.protected,
+    };
+  },
+
+  isProtected(db: Db, mac: string): boolean {
+    return this.get(db, mac)?.protected === true;
   },
 
   // An all-empty value deletes the row.
@@ -39,6 +49,7 @@ export const deviceMetaRepo = {
       alias: meta.alias,
       notes: meta.notes,
       tags: meta.tags.length > 0 ? JSON.stringify(meta.tags) : null,
+      protected: meta.protected,
       updatedAt: now,
     };
     db.insert(deviceMeta)

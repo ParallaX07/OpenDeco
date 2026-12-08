@@ -11,7 +11,6 @@ import {
 import { jobStartedSchema } from "@shared/schemas/ipv6";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { useStatus } from "@/hooks/useStatus";
 import { api, ApiError } from "@/lib/api";
 import { isTerminal, useJobsStore } from "@/stores/jobs";
 
@@ -20,16 +19,6 @@ const common = {
   placeholderData: keepPreviousData,
   retry: false,
 } as const;
-
-export const CLIENTS_AREA = "clients";
-
-// Whether writes for the Clients area are on (the server refuses them otherwise).
-export function useClientWritesOn(): boolean {
-  const { data } = useStatus();
-  return data?.writes.includes(CLIENTS_AREA) ?? false;
-}
-
-export const WRITES_OFF_NOTE = "Writes for Clients are off.";
 
 export function useClientDetail(mac: string) {
   return useQuery({

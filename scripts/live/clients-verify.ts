@@ -401,6 +401,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   const actionDeps: ActionDeps = {
     reads,
     gate,
+    db: deps.db,
     host,
     // The device-type shape is inferred: only this script, for the type steps.
     verifiedShapes: step === "type" || step === "type-restore",

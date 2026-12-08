@@ -80,13 +80,15 @@ function requesterProblem(ctx: GuardContext, what: string): Refusal | null {
   return null;
 }
 
-type Target = { mac: string; ip: string | null };
+// `protected`: the user marked it so in this panel (device_meta).
+type Target = { mac: string; ip: string | null; protected: boolean };
 
 // Why this client must not be blocked (null: it may be).
 export function blockGuard(t: Target, ctx: GuardContext): Refusal | null {
   const key = macKey(t.mac);
   const problem = requesterProblem(ctx, "nothing is blocked");
   if (problem) return problem;
+  if (t.protected) return no("protected", "This device is marked protected in the panel.");
   if ((t.ip && t.ip === ctx.requesterIp) || key === ctx.requesterMac) {
     return no("self", "This is the device you are using. Blocking it would cut you off.");
   }

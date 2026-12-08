@@ -13,7 +13,7 @@ import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import { decodeText } from "../decode.ts";
 import { findBlocked, findReservation, type ClientsContext } from "./context.ts";
 import { mapClientType } from "./clients.ts";
-import { blockGuard, reservationGuard } from "./guard.ts";
+import { addReservationGuard, blockGuard, reservationGuard } from "./guard.ts";
 
 export function detailExtras(
   db: Db,
@@ -25,7 +25,17 @@ export function detailExtras(
   const reservation = findReservation(ctx, client.mac);
   const refusal = blocked
     ? { reason: "already_blocked" as const, message: "That device is already blocked." }
-    : blockGuard({ mac: client.mac, ip: client.ip }, ctx.guard);
+    : blockGuard(
+        {
+          mac: client.mac,
+          ip: client.online ? client.ip : null,
+          protected: deviceMetaRepo.isProtected(db, client.mac),
+        },
+        ctx.guard,
+      );
+  // As the add action checks it: a device that is this one or the panel host can
+  // only keep its current address, so "can reserve" is asked at that address.
+  const currentIp = client.online ? client.ip : null;
   return {
     blocked,
     reservation: reservation ? { ip: reservation.ip } : null,
@@ -38,6 +48,8 @@ export function detailExtras(
     meta: deviceMetaRepo.get(db, client.mac) ?? null,
     canBlock: refusal === null,
     blockRefusal: refusal,
+    canAddReservation:
+      addReservationGuard({ mac: client.mac, ip: currentIp ?? "" }, currentIp, ctx.guard) === null,
     canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
   };
 }

@@ -13,8 +13,10 @@ import {
   reservationListResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
 import { CLIENT_TYPE_WIRE } from "../../../shared/schemas/clients.ts";
+import type { Db } from "../../db/client.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
+import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import type { Reads } from "../reads.ts";
 import {
@@ -44,6 +46,8 @@ import {
 
 export type ActionDeps = {
   reads: Reads;
+  // For the local "protected" flag the block guard reads.
+  db: Db;
   // `preflight` lets a write be refused before the router is read at all.
   gate: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
   // The panel host's own MACs and IPs, read per request; the OS's by default.
@@ -224,7 +228,14 @@ export async function blockClient(
       ? { reason: "already_blocked", message: "That device is already blocked." }
       : ctx.blockedMax !== null && ctx.blocked.length >= ctx.blockedMax
         ? { reason: "list_full", message: "The block list is full." }
-        : blockGuard({ mac: entry.mac, ip: entry.online && entry.ip ? entry.ip : null }, ctx.guard);
+        : blockGuard(
+            {
+              mac: entry.mac,
+              ip: entry.online && entry.ip ? entry.ip : null,
+              protected: deviceMetaRepo.isProtected(deps.db, entry.mac),
+            },
+            ctx.guard,
+          );
   if (why) return refuse("conflict", why.message, why.reason);
   const sent = { name: entry.name, client_type: entry.client_type };
   return submit(deps, {
@@ -264,6 +275,16 @@ export async function unblockClient(
   const entry = findBlocked(ctx, req.mac);
   if (!entry) return refuse("conflict", "That device is not blocked.", "not_found");
   const mac = entry.mac;
+  // The restore blocks it again with the name and type as listed: without them
+  // it could only invent values, so refuse before sending.
+  if (entry.name === undefined || entry.client_type === undefined) {
+    return refuse(
+      "conflict",
+      "The Deco did not report this device's name or type, so an unblock could not be undone.",
+      "unsupported",
+    );
+  }
+  const sent = { name: entry.name, client_type: entry.client_type };
   return submit(deps, {
     area: "clients",
     write: "BLOCKED_LIST_UNBLOCK",
@@ -286,7 +307,11 @@ export async function unblockClient(
       ).client_list;
       // The 0x4018 entry, which may outlive its 0x4012 one (deco-local's fallback).
       const e = list?.find((c) => c.mac === mac) ?? entry;
-      return buildBlock({ mac, name: e.name ?? "", client_type: e.client_type ?? "other" });
+      return buildBlock({
+        mac,
+        name: e.name ?? sent.name,
+        client_type: e.client_type ?? sent.client_type,
+      });
     },
     restoreWrite: "CLIENT_LIST_BLOCK",
   });

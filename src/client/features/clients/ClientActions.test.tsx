@@ -17,6 +17,7 @@ const detail = (over: Partial<ClientDetailView> = {}): ClientDetailView => ({
   meta: null,
   canBlock: true,
   blockRefusal: null,
+  canAddReservation: true,
   canEditReservation: true,
   ...over,
 });
@@ -30,9 +31,21 @@ const handlers = (): ClientActionHandlers => ({
   saveMeta: vi.fn(),
 });
 
-const view = (d: ClientDetailView, on: ClientActionHandlers, writesOn = true) =>
+const view = (
+  d: ClientDetailView,
+  on: ClientActionHandlers,
+  writesOn = true,
+  reservationsOn = writesOn,
+) =>
   render(
-    <ClientActionsView client={d.client} detail={d} writesOn={writesOn} pending={false} on={on} />,
+    <ClientActionsView
+      client={d.client}
+      detail={d}
+      writesOn={writesOn}
+      reservationsOn={reservationsOn}
+      pending={false}
+      on={on}
+    />,
   );
 const btn = (name: RegExp | string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 
@@ -70,7 +83,11 @@ describe("ClientActionsView", () => {
     expect(btn(/^Block$/).disabled).toBe(true);
     expect(btn("Edit reserved IP").disabled).toBe(true);
     expect(btn("Remove reservation").disabled).toBe(true);
-    expect(screen.getByTestId("actions-note").textContent).toBe("Writes for Clients are off.");
+    expect(screen.getAllByTestId("writes-off-note").map((n) => n.textContent)).toEqual([
+      expect.stringContaining("Writes for Clients are off."),
+      expect.stringContaining("Writes for Address Reservation are off."),
+    ]);
+    expect(screen.getAllByTestId("writes-off-note")[0]!.textContent).toContain("DECO_WRITES");
     expect(btn(/Name/).disabled).toBe(true);
   });
 
@@ -107,6 +124,32 @@ describe("ClientActionsView", () => {
       alias: "Kitchen",
       notes: null,
       tags: ["a", "b", "c"],
+      protected: false,
     });
+  });
+
+  it("saves the protected flag with the notes", async () => {
+    const on = handlers();
+    view(detail(), on);
+    fireEvent.click(screen.getByRole("switch", { name: /Protected/ }));
+    fireEvent.click(btn("Save in this panel"));
+    await waitFor(() => expect(on.saveMeta).toHaveBeenCalled());
+    expect(vi.mocked(on.saveMeta).mock.calls[0]![0]).toMatchObject({ protected: true });
+  });
+});
+
+describe("reservation controls", () => {
+  it("Reserve follows canAddReservation and the reservations area, not canEditReservation", () => {
+    // An unreserved client has nothing to edit, yet can be given a reservation.
+    view(detail({ canEditReservation: false, canAddReservation: true }), handlers());
+    expect(btn(/Reserve/).disabled).toBe(false);
+    cleanup();
+    view(detail({ canAddReservation: false }), handlers());
+    expect(btn(/Reserve/).disabled).toBe(true);
+    cleanup();
+    // Clients area on, reservations off: only the reservation row is locked.
+    view(detail(), handlers(), true, false);
+    expect(btn(/Reserve/).disabled).toBe(true);
+    expect(btn(/^Block$/).disabled).toBe(false);
   });
 });

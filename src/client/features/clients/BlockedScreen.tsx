@@ -16,15 +16,11 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WritesOffNote } from "@/components/WritesOffNote";
+import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card } from "@/features/ipv6/rows";
 import { showMac, TypeIcon } from "./clientUi";
-import {
-  useBlocked,
-  useClientWritesOn,
-  useRefreshOnJobEnd,
-  useUnblock,
-  WRITES_OFF_NOTE,
-} from "./useClientActions";
+import { useBlocked, useRefreshOnJobEnd, useUnblock } from "./useClientActions";
 
 export function BlockedList(p: {
   view: BlockedView;
@@ -50,6 +46,7 @@ export function BlockedList(p: {
           {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
         </Button>
       </div>
+      <WritesOffNote area="clients" show={!p.writesOn} />
       <Card>
         {p.view.clients.length === 0 && (
           <Empty>
@@ -84,16 +81,13 @@ export function BlockedList(p: {
           );
         })}
       </Card>
-      <p className="min-h-5 px-1 text-[13px] text-ink-muted" data-testid="blocked-note">
-        {p.writesOn ? "" : WRITES_OFF_NOTE}
-      </p>
     </section>
   );
 }
 
 export function BlockedScreen() {
   const q = useBlocked();
-  const writesOn = useClientWritesOn();
+  const writesOn = useWritesOn("clients");
   const unblock = useUnblock();
   useRefreshOnJobEnd();
   return (

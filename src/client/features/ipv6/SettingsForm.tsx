@@ -22,6 +22,7 @@ import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { WritesOffNote } from "@/components/WritesOffNote";
 import { toastFirstFieldError } from "@/lib/forms";
 import { OptionPicker, type Option } from "./OptionPicker";
 import { Card, ChoiceRow, SectionLabel, SwitchRow } from "./rows";
@@ -71,9 +72,6 @@ export function SettingsForm(p: {
   };
   const locked = !p.writesOn;
   const hasDns = w.enabled && w.connectionType !== "bridge";
-  const readOnlyNote = locked
-    ? "Writes for IPv6 are off in this panel, so these settings are read-only."
-    : "";
 
   return (
     <form
@@ -82,6 +80,7 @@ export function SettingsForm(p: {
       noValidate
     >
       <SectionLabel>Internet Settings</SectionLabel>
+      <WritesOffNote area="ipv6" show={locked} />
       <Card>
         <Controller
           control={f.control}
@@ -188,9 +187,6 @@ export function SettingsForm(p: {
           )}
         </>
       )}
-      <p className="min-h-5 px-1 text-[13px] text-ink-muted" aria-live="polite">
-        {readOnlyNote}
-      </p>
       <Button
         type="submit"
         size="pill"

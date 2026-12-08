@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WritesOffNote } from "@/components/WritesOffNote";
+import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card } from "@/features/ipv6/rows";
 import { useClients } from "@/hooks/useNetwork";
 import { ConfirmDialog } from "./dialogs";
@@ -15,18 +17,15 @@ import { showMac } from "./clientUi";
 import { ReservationDialog, type ReservationTarget } from "./ReservationDialog";
 import {
   useAddReservation,
-  useClientWritesOn,
   useEditReservation,
   useRefreshOnJobEnd,
   useRemoveReservation,
   useReservations,
-  WRITES_OFF_NOTE,
 } from "./useClientActions";
 
 type Entry = ReservationView["reservations"][number];
 
-export function reservationNote(view: ReservationView, writesOn: boolean): string {
-  if (!writesOn) return WRITES_OFF_NOTE;
+export function reservationNote(view: ReservationView): string {
   if (view.maxCount !== null && view.reservations.length >= view.maxCount)
     return "The reservation list is full.";
   return "";
@@ -41,7 +40,7 @@ export function ReservationList(p: {
   onRemove: (e: Entry) => void;
 }) {
   const [reveal, setReveal] = useState(false);
-  const note = reservationNote(p.view, p.writesOn);
+  const note = reservationNote(p.view);
   const full = p.view.maxCount !== null && p.view.reservations.length >= p.view.maxCount;
   return (
     <section aria-label="Address reservations" className="flex flex-col gap-2">
@@ -70,6 +69,7 @@ export function ReservationList(p: {
           </Button>
         </div>
       </div>
+      <WritesOffNote area="reservations" show={!p.writesOn} />
       <Card>
         {p.view.reservations.length === 0 && (
           <Empty>
@@ -124,7 +124,7 @@ export function ReservationList(p: {
 export function ReservationsScreen() {
   const q = useReservations();
   const { data: clients } = useClients();
-  const writesOn = useClientWritesOn();
+  const writesOn = useWritesOn("reservations");
   const add = useAddReservation();
   const edit = useEditReservation();
   const remove = useRemoveReservation();

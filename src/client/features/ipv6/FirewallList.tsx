@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { WritesOffNote } from "@/components/WritesOffNote";
 import { Card, SectionLabel } from "./rows";
 
 // Why add and remove are unavailable, or null when they are not.
@@ -27,6 +28,7 @@ export function FirewallList(p: {
   return (
     <section aria-label="Firewall Rules" className="flex flex-col gap-2">
       <SectionLabel>Firewall Rules</SectionLabel>
+      <WritesOffNote area="ipv6-firewall" show={!p.writesOn} />
       <Card>
         {p.view.rules.length === 0 && (
           <Empty>

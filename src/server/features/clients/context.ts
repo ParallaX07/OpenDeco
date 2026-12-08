@@ -5,6 +5,7 @@
 import { macKey } from "../../../shared/mac.ts";
 import { deviceListResultSchema } from "../../../shared/schemas/deviceList.ts";
 import {
+  bandwidthResultSchema,
   blockedListResultSchema,
   clientLeaseResultSchema,
   clientListResultSchema,
@@ -77,9 +78,8 @@ export async function loadContext(
   const requester = who.requesterIp
     ? clientRead.client_list.find((c) => c.online === true && c.ip === who.requesterIp)
     : undefined;
-  const bandwidth = bw
-    ? (bw.value as { has_set_bandwidth?: unknown }).has_set_bandwidth
-    : undefined;
+  const bandwidthRead = bw ? bandwidthResultSchema.safeParse(bw.value) : undefined;
+  const bandwidth = bandwidthRead?.success ? bandwidthRead.data.has_set_bandwidth : undefined;
   const maybe = (r: ReadResult | null): ReadResult[] => (r ? [r] : []);
 
   return {

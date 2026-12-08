@@ -112,7 +112,9 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
     const mac = macOf(c);
     if (!mac) return c.json({ error: "invalid MAC address" }, 400);
     return c.json(
-      deviceMetaSchema.parse(deviceMetaRepo.get(db, mac) ?? { alias: null, notes: null, tags: [] }),
+      deviceMetaSchema.parse(
+        deviceMetaRepo.get(db, mac) ?? { alias: null, notes: null, tags: [], protected: false },
+      ),
     );
   });
   app.put("/api/clients/:mac/meta", async (c) => {
@@ -133,7 +135,7 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
 
   const { gate } = deps;
   if (!gate) return;
-  const actions: ActionDeps = { reads, gate, host };
+  const actions: ActionDeps = { reads, db, gate, host };
   app.post("/api/clients/:mac/rename", (c) =>
     post(c, clientRenameRequestSchema, (req) =>
       renameClient(actions, who(c), { mac: c.req.param("mac"), name: req.name }),

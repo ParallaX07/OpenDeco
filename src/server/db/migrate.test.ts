@@ -41,7 +41,21 @@ describe("migrations", () => {
     const count = reopened.$client
       .prepare("SELECT count(*) AS n FROM __drizzle_migrations")
       .get() as { n: number };
-    expect(count.n).toBe(3); // one row per migration file
+    expect(count.n).toBe(4); // one row per migration file
+  });
+
+  it("adds the local protected flag to device_meta, off by default", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const cols = t.db.$client.prepare("PRAGMA table_info(device_meta)").all() as {
+      name: string;
+      dflt_value: string | null;
+      notnull: number;
+    }[];
+    expect(cols.find((c) => c.name === "protected")).toMatchObject({
+      notnull: 1,
+      dflt_value: "false",
+    });
   });
 
   it("keeps fake and live data in separate files", () => {

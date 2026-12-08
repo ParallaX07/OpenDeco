@@ -84,12 +84,14 @@ export const deviceMetaSchema = z.object({
   alias: z.string().trim().max(META_ALIAS_MAX_CHARS).nullable(),
   notes: z.string().max(META_NOTES_MAX_CHARS).nullable(),
   tags: z.array(z.string().trim().min(1).max(META_TAG_MAX_CHARS)).max(META_TAGS_MAX),
+  // The panel refuses to block it, whoever asks. Local only.
+  protected: z.boolean(),
 });
 export type DeviceMeta = z.infer<typeof deviceMetaSchema>;
 
 // The meta form: tags are typed as one comma-separated line, blanks dropped.
 export const deviceMetaFormSchema = z
-  .object({ alias: z.string(), notes: z.string(), tags: z.string() })
+  .object({ alias: z.string(), notes: z.string(), tags: z.string(), protected: z.boolean() })
   .transform((v) => ({
     alias: v.alias.trim() || null,
     notes: v.notes.trim() || null,
@@ -97,6 +99,7 @@ export const deviceMetaFormSchema = z
       .split(",")
       .map((t) => t.trim())
       .filter(Boolean),
+    protected: v.protected,
   }))
   .pipe(deviceMetaSchema);
 
@@ -108,6 +111,7 @@ export const guardReasonSchema = z.enum([
   "deco_node", // a Deco unit
   "gateway", // the main Deco's LAN or upstream address
   "requester_unknown", // the request's address could not be read: refused to be safe
+  "protected", // marked protected in this panel
   "already_blocked",
   "list_full",
 ]);
@@ -131,7 +135,10 @@ export const clientDetailViewSchema = readMetaSchema.extend({
   meta: deviceMetaSchema.nullable(),
   canBlock: z.boolean(),
   blockRefusal: guardSchema.nullable(),
-  // Reservation can be edited/removed (not the panel host or this device).
+  // A reservation can be added for this client (not a Deco unit, and a device
+  // that is this one or the panel host only at its current address).
+  canAddReservation: z.boolean(),
+  // A reservation can be edited/removed (not the panel host or this device).
   canEditReservation: z.boolean(),
 });
 export type ClientDetailView = z.infer<typeof clientDetailViewSchema>;

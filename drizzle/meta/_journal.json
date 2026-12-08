@@ -22,6 +22,13 @@
       "when": 1796734805963,
       "tag": "0002_pretty_thunderbolts",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796771453146,
+      "tag": "0003_clever_shatterstar",
+      "breakpoints": true
     }
   ]
 }

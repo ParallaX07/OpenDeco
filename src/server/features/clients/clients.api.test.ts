@@ -251,6 +251,7 @@ describe("device type", () => {
     const actions = {
       reads,
       gate,
+      db: t.db,
       host: () => ({ macs: new Set<string>(), ips: new Set([HOST_IP]) }),
       verifiedShapes: true,
     };
@@ -336,6 +337,15 @@ describe("block and unblock", () => {
       },
     });
     expect(deco.get("BLOCKED_LIST_GET").client_list).toHaveLength(1);
+  });
+
+  it("refuses an unblock whose entry lacks a name, since its undo would be invented", async () => {
+    const { api, deco } = await mk();
+    delete deco.get("BLOCKED_LIST_GET").client_list[0].name;
+    const res = await post(api, `/api/blocked/MAC-00000030/unblock`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "unsupported" });
+    expect(deco.sent).toEqual([]);
   });
 
   it("is refused when the clients area is not in DECO_WRITES", async () => {
@@ -565,13 +575,23 @@ describe("local meta", () => {
     const { api, deco } = await mk();
     const put = await api(`/api/clients/${OFFLINE}/meta`, {
       method: "PUT",
-      body: { alias: " Dad's phone ", notes: "", tags: ["family"] },
+      body: { alias: " Dad's phone ", notes: "", tags: ["family"], protected: false },
     });
-    expect(await put.json()).toEqual({ alias: "Dad's phone", notes: null, tags: ["family"] });
+    expect(await put.json()).toEqual({
+      alias: "Dad's phone",
+      notes: null,
+      tags: ["family"],
+      protected: false,
+    });
     const detail = clientDetailViewSchema.parse(
       await (await api(`/api/clients/${OFFLINE}`)).json(),
     );
-    expect(detail.meta).toEqual({ alias: "Dad's phone", notes: null, tags: ["family"] });
+    expect(detail.meta).toEqual({
+      alias: "Dad's phone",
+      notes: null,
+      tags: ["family"],
+      protected: false,
+    });
     expect(detail.client.name).toBe("Device-6"); // the router name is not replaced
     expect(deco.sent).toEqual([]);
     const row = t.db.$client.prepare("SELECT mac_hash FROM device_meta").all();
@@ -582,14 +602,64 @@ describe("local meta", () => {
     const { api } = await mk();
     const bad = await api(`/api/clients/${OFFLINE}/meta`, {
       method: "PUT",
-      body: { alias: "x".repeat(65), notes: null, tags: [] },
+      body: { alias: "x".repeat(65), notes: null, tags: [], protected: false },
     });
     expect(bad.status).toBe(400);
     expect((await api("/api/clients/%24%24/meta")).status).toBe(400);
   });
 });
 
+describe("protected devices", () => {
+  it("cannot be blocked, whoever asks, and the detail says why", async () => {
+    // Asked from another device's address (the online client at .105), not from the target.
+    const { api, deco } = await mk({ requesterIp: "192.168.68.105" });
+    const put = await api(`/api/clients/${OFFLINE}/meta`, {
+      method: "PUT",
+      body: { alias: null, notes: null, tags: [], protected: true },
+    });
+    expect(put.status).toBe(200);
+    const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${OFFLINE}`)).json());
+    expect(d).toMatchObject({ canBlock: false, blockRefusal: { reason: "protected" } });
+    const res = await post(api, `/api/clients/${OFFLINE}/block`);
+    expect(res.status).toBe(409);
+    expect(await refusal(res)).toMatchObject({ reason: "protected" });
+    expect(deco.sent).toEqual([]);
+    // Cleared, it can be blocked again.
+    await api(`/api/clients/${OFFLINE}/meta`, {
+      method: "PUT",
+      body: { alias: null, notes: null, tags: [], protected: false },
+    });
+    expect((await post(api, `/api/clients/${OFFLINE}/block`)).status).toBe(202);
+  });
+});
+
 describe("client detail", () => {
+  it("lets a plain unreserved client be given a reservation", async () => {
+    const { api } = await mk();
+    const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());
+    expect(d).toMatchObject({ reservation: null, canAddReservation: true });
+  });
+
+  it("does not offer a reservation for a Deco unit's MAC", async () => {
+    const devices = structuredClone(fixtures.reads.get(0x400f)) as any;
+    devices.device_list[1].mac = "AA-BB-CC-00-00-01";
+    const { api, deco } = await mk({ initial: { DEVICE_LIST_GET: devices } });
+    const list = deco.get("CLIENT_LIST_GET");
+    list.client_list.push({ ...list.client_list[0], mac: "AA-BB-CC-00-00-01" });
+    const d = clientDetailViewSchema.parse(
+      await (await api(`/api/clients/AA-BB-CC-00-00-01`)).json(),
+    );
+    expect(d.canAddReservation).toBe(false);
+  });
+
+  it("ignores a stale address on an offline client when judging a block", async () => {
+    const { api, deco } = await mk({ requesterIp: "192.168.68.105" });
+    const list = deco.get("CLIENT_LIST_GET");
+    list.client_list.find((c: { mac: string }) => c.mac === OFFLINE).ip = "192.168.68.105";
+    const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${OFFLINE}`)).json());
+    expect(d).toMatchObject({ canBlock: true, blockRefusal: null });
+  });
+
   it("shows priority read-only with the QoS prerequisite", async () => {
     const { api } = await mk();
     const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());

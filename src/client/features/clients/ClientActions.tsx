@@ -10,7 +10,7 @@ import {
 } from "@shared/schemas/clients";
 import { Ban, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -18,7 +18,10 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { WritesOffNote } from "@/components/WritesOffNote";
+import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card, ChoiceRow, SectionLabel } from "@/features/ipv6/rows";
 import { toastFirstFieldError } from "@/lib/forms";
 import { ConfirmDialog, FormDialog } from "./dialogs";
@@ -28,14 +31,12 @@ import {
   useAddReservation,
   useBlock,
   useClientDetail,
-  useClientWritesOn,
   useEditReservation,
   useRefreshOnJobEnd,
   useRemoveReservation,
   useRename,
   useSaveMeta,
   useUnblock,
-  WRITES_OFF_NOTE,
 } from "./useClientActions";
 
 // The device-type write has no verified body shape yet (the server refuses it),
@@ -87,6 +88,7 @@ function MetaForm(p: {
       alias: p.meta?.alias ?? "",
       notes: p.meta?.notes ?? "",
       tags: (p.meta?.tags ?? []).join(", "),
+      protected: p.meta?.protected ?? false,
     },
   });
   return (
@@ -119,6 +121,24 @@ function MetaForm(p: {
           {...f.register("notes")}
         />
       </Field>
+      <Controller
+        control={f.control}
+        name="protected"
+        render={({ field }) => (
+          <div className="flex items-center justify-between gap-4">
+            <FieldLabel htmlFor="meta-protected" className="flex-1 font-normal">
+              Protected (can't be blocked from the panel)
+            </FieldLabel>
+            <Switch
+              id="meta-protected"
+              size="lg"
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              className="data-unchecked:bg-ink-muted/40"
+            />
+          </div>
+        )}
+      />
       <Button
         type="submit"
         size="pill"
@@ -144,26 +164,28 @@ export type ClientActionHandlers = {
 export function ClientActionsView(p: {
   client: ClientView;
   detail: ClientDetailView;
+  // Writes on for the Clients area (name, block) and the Address Reservation area.
   writesOn: boolean;
+  reservationsOn: boolean;
   pending: boolean;
   on: ClientActionHandlers;
 }) {
-  const { client, detail, writesOn, pending, on } = p;
+  const { client, detail, writesOn, reservationsOn, pending, on } = p;
   const [renaming, setRenaming] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [reserving, setReserving] = useState<ReservationTarget | null>(null);
   const [removing, setRemoving] = useState(false);
   const off = !writesOn;
+  const resOff = !reservationsOn;
   const res = detail.reservation;
-  const blockReason = off
-    ? WRITES_OFF_NOTE
-    : detail.blocked
-      ? "This device is blocked."
-      : (detail.blockRefusal?.message ??
-        "Blocking disconnects it from the network until you unblock it.");
+  const blockReason = detail.blocked
+    ? "This device is blocked."
+    : (detail.blockRefusal?.message ??
+      "Blocking disconnects it from the network until you unblock it.");
   return (
     <div className="flex flex-col gap-3" data-testid="client-actions">
       <SectionLabel>On the Deco</SectionLabel>
+      <WritesOffNote area="clients" show={off} />
       <Card>
         <ChoiceRow
           label="Name"
@@ -189,6 +211,9 @@ export function ClientActionsView(p: {
           </ItemContent>
           <ItemActions className="text-sm">{detail.priority.enabled ? "On" : "Off"}</ItemActions>
         </Item>
+      </Card>
+      <WritesOffNote area="reservations" show={resOff} />
+      <Card>
         <Item size="row" className="justify-between gap-4">
           <ItemContent className="min-w-0 gap-0">
             <ItemTitle className="line-clamp-none text-base">Reserved IP address</ItemTitle>
@@ -203,7 +228,7 @@ export function ClientActionsView(p: {
                   variant="ghost"
                   size="icon-touch"
                   aria-label="Edit reserved IP"
-                  disabled={off || !detail.canEditReservation}
+                  disabled={resOff || !detail.canEditReservation}
                   onClick={() =>
                     setReserving({ kind: "edit", mac: client.mac, name: client.name, ip: res.ip })
                   }
@@ -215,7 +240,7 @@ export function ClientActionsView(p: {
                   size="icon-touch"
                   className="text-danger"
                   aria-label="Remove reservation"
-                  disabled={off || !detail.canEditReservation}
+                  disabled={resOff || !detail.canEditReservation}
                   onClick={() => setRemoving(true)}
                 >
                   <Trash2 aria-hidden />
@@ -225,7 +250,7 @@ export function ClientActionsView(p: {
               <Button
                 variant="secondary"
                 size="pill"
-                disabled={off || !detail.canEditReservation}
+                disabled={resOff || !detail.canAddReservation}
                 onClick={() =>
                   setReserving({
                     kind: "add",
@@ -239,9 +264,6 @@ export function ClientActionsView(p: {
           </ItemActions>
         </Item>
       </Card>
-      <p className="min-h-5 px-1 text-[13px] text-ink-muted" data-testid="actions-note">
-        {off ? WRITES_OFF_NOTE : ""}
-      </p>
 
       <Card>
         <Item size="row" className="justify-between gap-4">
@@ -349,7 +371,8 @@ function ActionsSkeleton() {
 
 // Fetches the detail extras and wires the actions to the gated write routes.
 export function ClientActions({ client }: { client: ClientView }) {
-  const writesOn = useClientWritesOn();
+  const writesOn = useWritesOn("clients");
+  const reservationsOn = useWritesOn("reservations");
   const { data: detail, isPending } = useClientDetail(client.mac);
   const rename = useRename();
   const block = useBlock();
@@ -368,6 +391,7 @@ export function ClientActions({ client }: { client: ClientView }) {
       client={client}
       detail={detail}
       writesOn={writesOn}
+      reservationsOn={reservationsOn}
       pending={pending}
       on={{
         rename: (name) => rename.mutate({ mac, name }),

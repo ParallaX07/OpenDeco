@@ -144,7 +144,7 @@ describe("device type through the service", () => {
 
   it("is refused unless the verified-shapes switch is on", async () => {
     const r = await setClientType(
-      { reads, gate, host: NOBODY_HOST },
+      { reads, gate, db: undefined as never, host: NOBODY_HOST },
       { requesterIp: "127.0.0.1" },
       { mac: "MAC-00000010", type: "tv" },
     );
@@ -154,7 +154,7 @@ describe("device type through the service", () => {
 
   it("builds the gate spec with the switch on, with a restore to the old type", async () => {
     const r = await setClientType(
-      { reads, gate, host: NOBODY_HOST, verifiedShapes: true },
+      { reads, gate, db: undefined as never, host: NOBODY_HOST, verifiedShapes: true },
       { requesterIp: "127.0.0.1" },
       { mac: "MAC-00000010", type: "tv" },
     );
