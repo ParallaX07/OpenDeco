@@ -60,8 +60,12 @@ export function createReads(deps: {
   };
 
   async function fetchOne(name: string): Promise<ReadResult> {
+    const started = now();
     try {
       const value = await port.read(name);
+      const took = now() - started;
+      // Includes the wait in the session queue and any login it had to do first.
+      if (took >= limits.slowReadLogMs) log.info(`slow read ${name} ${took} ms`);
       // Served from the cached port's last read (write lockout): no router traffic.
       if (port.isStale?.(name)) {
         const e = entries.get(name);

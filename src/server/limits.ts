@@ -18,6 +18,9 @@ const values = {
   // requests meanwhile get the last cached value (stale) or a 503.
   // ceiling: 10 s, shorter than the fast loop so a blip heals within one poll.
   readFailureBackoffMs: 10 * SECOND,
+  // A feature read slower than this (queue wait + login + reply) is logged with
+  // its time, to find what makes a screen slow. Logging only, no behaviour.
+  slowReadLogMs: 1 * SECOND,
   // Minimum gap between any two requests on the control channel.
   // ceiling: 400 ms, the spacing the upstream clients use.
   minRequestGapMs: 400,
