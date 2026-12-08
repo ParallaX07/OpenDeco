@@ -101,9 +101,13 @@ export function buildWritebackBody(read: unknown): BodyResult {
   }
 
   // On. Older firmware (wan_version < 1) takes two requests: not supported.
-  // Absent counts as unknown: the v2/older split cannot be decided, so refuse.
-  if (typeof read.wan_version !== "number" || read.wan_version < 1) {
-    return no("wan_version absent or < 1 (older firmware needs two requests); not supported");
+  // Absent is accepted only with a `lan` object: our M4 (fw 1.8.2, on-read
+  // 2026-12-08, docs/capabilities.md) reports `lan` and no `wan_version`, so it
+  // is "v2" by the lan test and takes the one full {enable_ipv6, wan, lan} body.
+  if (read.wan_version === undefined) {
+    if (!isObj(read.lan)) return no("wan_version absent and no lan object; v2/older undecided");
+  } else if (typeof read.wan_version !== "number" || read.wan_version < 1) {
+    return no("wan_version < 1 (older firmware needs two requests); not supported");
   }
   const wan = read.wan;
   if (!isObj(wan)) return no("IPv6 is on but the read has no wan object");

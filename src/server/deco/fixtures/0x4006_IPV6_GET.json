@@ -1,3 +1,20 @@
 {
-  "enable_ipv6": false
+  "wan": {
+    "get_addr_type": "auto",
+    "enable_share_ipv4": true,
+    "ip_info": {
+      "dns1": "",
+      "dns2": "",
+      "ip": "2001:db8::1"
+    },
+    "dial_type": "pppoev6",
+    "enable_prefix_delegation": true,
+    "enable_auto_dns": true
+  },
+  "lan": {
+    "ip": "2001:db8::2",
+    "prefix": "",
+    "assigned_type": "slaac"
+  },
+  "enable_ipv6": true
 }

@@ -16,7 +16,7 @@ import { parseEnv } from "../env.ts";
 import { auditRepo } from "../repos/auditRepo.ts";
 import { policyRepo } from "../gate/policy.ts";
 import { overrideLimits } from "../testing/limits.ts";
-import { loadFixtures } from "./fake/fixtures.ts";
+import { FIXTURES_DIR, loadFixtures } from "./fake/fixtures.ts";
 import { startFakeDeco, type FakeDeco } from "./fake/index.ts";
 import { DecoSession } from "./session.ts";
 import { discover } from "./tdp.ts";
@@ -112,6 +112,30 @@ describe("buildWritebackBody", () => {
     });
   });
 
+  it("builds the one-request on body from the M4's own on-read (no wan_version, lan present)", () => {
+    const read = JSON.parse(
+      readFileSync(join(FIXTURES_DIR, "0x4006_IPV6_GET.json"), "utf8"),
+    ) as unknown;
+    expect(buildWritebackBody(read)).toEqual({
+      ok: true,
+      kind: "on",
+      body: {
+        operation: "set",
+        params: {
+          enable_ipv6: true,
+          wan: {
+            dial_type: "pppoev6",
+            enable_auto_dns: true,
+            get_addr_type: "auto",
+            enable_prefix_delegation: true,
+            enable_share_ipv4: true,
+          },
+          lan: { assigned_type: "slaac" },
+        },
+      },
+    });
+  });
+
   it.each([
     ["unknown top-level key", { ...ON_READ, extra: 1 }],
     ["unknown wan key", { ...ON_READ, wan: { ...ON_READ.wan, tunnel_mtu: 1280 } }],
@@ -120,7 +144,7 @@ describe("buildWritebackBody", () => {
     ["unknown assigned type", { ...ON_READ, lan: { assigned_type: "weird" } }],
     ["off with extra keys", { enable_ipv6: false, wan: {} }],
     ["older firmware", { ...ON_READ, wan_version: 0 }],
-    ["wan_version absent", { ...ON_READ, wan_version: undefined }],
+    ["wan_version absent and no lan", { ...ON_READ, wan_version: undefined, lan: undefined }],
     ["pppoev6 without sync", { ...ON_READ, wan: { ...ON_READ.wan, enable_share_ipv4: false } }],
     [
       "credentials present",
@@ -166,10 +190,12 @@ afterEach(async () => {
   rmSync(out, { recursive: true, force: true });
 });
 
-async function start(ipv6?: unknown) {
+// Defaults to IPv6 off (the X60-verified write-back case); the shipped fixture
+// is our M4's on-read.
+async function start(ipv6: unknown = { enable_ipv6: false }) {
   const base = loadFixtures();
   const reads = new Map(base.reads);
-  if (ipv6 !== undefined) reads.set(OP_IPV6_GET, ipv6);
+  reads.set(OP_IPV6_GET, ipv6);
   fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
 }
 
