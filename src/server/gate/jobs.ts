@@ -56,6 +56,9 @@ export type WriteSpec = {
   disruptive?: boolean;
   // Builds the body that puts the snapshot value back. Required unless disruptive.
   restore?: (snapshot: unknown) => WriteBody;
+  // Stop all writes whenever this job ends failed, whatever the reason (even a
+  // send that never left). For a job that is itself a restore.
+  stopOnFailure?: boolean;
 };
 
 export type GateDeps = {
@@ -71,6 +74,9 @@ export type GateDeps = {
   // Lets writes below m4-verified through. Only scripts/live/ builds a gate
   // with this on (a test scans src/ for it); the app's gate never does.
   allowUnverified?: boolean;
+  // The canary only: hold the lock for the whole window when the port never
+  // closes, instead of ending at lockNeverClosedCutoffMs.
+  holdFullWhenNeverClosed?: boolean;
   now?: () => number;
 };
 
@@ -83,6 +89,9 @@ export type Gate = {
   // Startup: verify jobs a restart interrupted (never restores). Returns when
   // they are done.
   resume(): Promise<void>;
+  // Resolves when every queued job is done and the post-write lock hold has
+  // ended (the port reopened, or the cutoff or window passed). Never rejects.
+  settled(): Promise<void>;
   writesStopped(): WritesStopped | undefined;
   clearWritesStopped(): void;
 };
@@ -113,7 +122,9 @@ export function createGate(deps: GateDeps): Gate {
     // The next job starts only once the port is back (or the cutoff passed).
     tail = run
       .catch(() => undefined)
-      .then(() => lockout.settle(reachable))
+      .then(() =>
+        lockout.settle(reachable, { holdFullWhenNeverClosed: deps.holdFullWhenNeverClosed }),
+      )
       .catch((err) => log.warn(`lock hold ended with an error: ${errorText(err)}`));
     return run;
   };
@@ -324,16 +335,21 @@ export function createGate(deps: GateDeps): Gate {
   }
 
   const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {
+    let job: WriteJobRow;
     try {
-      return await execute(id, spec, verifyOnly);
+      job = await execute(id, spec, verifyOnly);
     } catch (err) {
       log.error(`write job ${id} failed: ${errorText(err)}`);
-      const job = writeJobsRepo.get(db, id)!;
+      const row = writeJobsRepo.get(db, id)!;
       // Past the point of sending, the Deco may hold a half-applied write.
-      return fail(job, err, { stop: !NEVER_SENT.includes(job.state) });
+      job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
     }
+    if (spec?.stopOnFailure && job.state === "failed" && !policyRepo.stopped(db)) {
+      stopWrites(job, job.error ?? "a job that must not fail failed");
+    }
+    return job;
   };
 
   return {
@@ -397,6 +413,9 @@ export function createGate(deps: GateDeps): Gate {
       await Promise.all(jobs.map((j) => enqueue(() => run(j.id, undefined, true))));
     },
 
+    settled: async () => {
+      await tail;
+    },
     writesStopped: () => policyRepo.stopped(db),
     clearWritesStopped: () => policyRepo.clear(db),
   };

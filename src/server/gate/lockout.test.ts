@@ -110,6 +110,26 @@ describe("lockout.settle (hold after a verified write)", () => {
     expect(l.locked()).toBe(false);
   });
 
+  it("holdFullWhenNeverClosed: a port that stays up is held for the whole window", async () => {
+    const c = clock();
+    const l = createLockout(c);
+    l.start();
+    let probes = 0;
+    await l.settle(async () => (probes++, true), { holdFullWhenNeverClosed: true });
+    expect(probes).toBe(12); // 60 s window at one probe per 5 s, not 5 at the 25 s cutoff
+    expect(l.locked()).toBe(false);
+  });
+
+  it("holdFullWhenNeverClosed still lets go once the port closed and reopened", async () => {
+    const c = clock();
+    const l = createLockout(c);
+    l.start();
+    const answers = [true, false, true];
+    let probes = 0;
+    await l.settle(async () => answers[probes++]!, { holdFullWhenNeverClosed: true });
+    expect(probes).toBe(3);
+  });
+
   it("gives up when the window ends with the port still shut, and never throws", async () => {
     const c = clock();
     const l = createLockout(c);

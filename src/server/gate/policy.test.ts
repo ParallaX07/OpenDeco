@@ -135,3 +135,37 @@ describe("allowUnverified stays out of app code", () => {
     }
   });
 });
+
+describe("live-only capabilities stay in scripts/live/", () => {
+  const root = join(import.meta.dirname, "..", "..", "..");
+  const offenders = (dir: string, re: RegExp): string[] => {
+    const hits: string[] = [];
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const full = join(d, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== "node_modules") walk(full);
+        } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+          if (re.test(readFileSync(full, "utf8"))) hits.push(relative(root, full));
+        }
+      }
+    };
+    walk(dir);
+    return hits;
+  };
+
+  it("only scripts/live/ turns allowUnverified on or opens the live database file", () => {
+    const re = /allowUnverified\s*:\s*true|dbFileFor\(\s*["']live["']\s*\)/;
+    const hits = [
+      ...offenders(join(root, "src"), re),
+      ...offenders(join(root, "scripts"), re),
+    ].filter((p) => !p.startsWith("scripts/live/"));
+    expect(hits).toEqual([]);
+  });
+
+  it("the canary script does use both (the scan above is not vacuous)", () => {
+    const text = readFileSync(join(root, "scripts/live/canary-led.ts"), "utf8");
+    expect(text).toMatch(/allowUnverified: true/);
+    expect(text).toMatch(/dbFileFor\("live"\)/);
+  });
+});

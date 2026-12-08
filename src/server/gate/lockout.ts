@@ -27,7 +27,13 @@ export type Lockout = {
   // (connect-only, one gap apart) until the port has closed and opened again,
   // or `lockNeverClosedCutoffMs` after start() if it never closed, or the
   // window ends. Then clears the lock. Never throws.
-  settle(reachable: () => Promise<boolean>): Promise<void>;
+  // `holdFullWhenNeverClosed` (the canary): a port that never closed holds the
+  // lock for the whole window instead of ending at the cutoff, so nothing races
+  // a late close.
+  settle(
+    reachable: () => Promise<boolean>,
+    opts?: { holdFullWhenNeverClosed?: boolean },
+  ): Promise<void>;
   // Probes `probe` every `lockedPortProbeGapMs` (the first after one gap)
   // until it succeeds, and returns its value. It leaves the lock to settle(). A probe
   // that fails while the lock is running is expected; `fatal` errors (the
@@ -60,13 +66,18 @@ export function createLockout(clock: LockoutClock = {}): Lockout {
     locked: () => now() < lockedUntil,
     until: () => (now() < lockedUntil ? lockedUntil : 0),
 
-    async settle(reachable) {
+    async settle(reachable, opts = {}) {
       let sawClosed = false;
       while (now() < lockedUntil) {
         await sleep(limits.lockedPortProbeGapMs);
         const up = await reachable().catch(() => false);
         if (!up) sawClosed = true;
-        else if (sawClosed || now() - startedAt >= limits.lockNeverClosedCutoffMs) break;
+        else if (
+          sawClosed ||
+          (!opts.holdFullWhenNeverClosed && now() - startedAt >= limits.lockNeverClosedCutoffMs)
+        ) {
+          break;
+        }
       }
       lockedUntil = 0;
     },

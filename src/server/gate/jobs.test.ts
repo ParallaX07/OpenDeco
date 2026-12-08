@@ -506,6 +506,18 @@ describe("write gate with a scripted port", () => {
     expect(s.gate.writesStopped()).toBeUndefined();
   });
 
+  it("stopOnFailure: a restore-purpose job that never left still stops writes", async () => {
+    const s = scripted({
+      reads: () => led(true),
+      onWrite: () => {
+        throw new SshConnectError("refused", false);
+      },
+    });
+    const job = await s.gate.submit(ledSpec({ stopOnFailure: true })).finished;
+    expect(job.state).toBe("failed");
+    expect(s.gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
   it("a write that fails after credentials were sent is read back (it may have applied)", async () => {
     const values = [led(true), led(false)];
     const s = scripted({
