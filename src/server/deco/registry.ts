@@ -136,7 +136,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
 
   // --- Writes (docs/capabilities.md, priority features) ---
-  // None is m4-verified yet; the first is AUTO_LED_SET, promoted by the LED canary. Below m4-verified a write needs `allowUnverified` (live scripts only).
+  // Only AUTO_LED_SET is m4-verified (LED canary 2026-12-08: written, read back and restored on our M4). Below m4-verified a write needs `allowUnverified` (live scripts only).
   write("IPV6_SET", 0x4007, { area: "ipv6", disruptive: true, reads: ["IPV6_GET"] }), // X60 write-back (deco-local WRITES.md)
   // Guarded: not enabled yet. Guest/IoT partials will be normal writes; the
   // gate will tell them apart from main-network writes by body when the Wi-Fi
@@ -148,7 +148,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     reads: ["CLIENT_LIST_GET", "BLOCKED_LIST_GET"],
   }),
   write("BLOCKED_LIST_UNBLOCK", 0x4019, { area: "clients", reads: ["BLOCKED_LIST_GET"] }),
-  write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }),
+  write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }, "m4-verified"),
   write("IP_RESERVATION_LIST_ADD", 0x40c1, {
     area: "reservations",
     reads: ["IP_RESERVATION_LIST_GET"],

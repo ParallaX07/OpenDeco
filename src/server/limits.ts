@@ -24,15 +24,18 @@ const values = {
   lockedPortProbeGapMs: 5 * SECOND,
   // Longest we assume the port stays locked after a write before we give up
   // waiting and surface a failure. X55 reopened after 60-95 s; 150 s leaves
-  // headroom. Tighten with M4 canary timings in docs/capabilities.md.
+  // headroom. M4 LED canary 2026-12-08: the port never closed within 155 s
+  // after a write. Keep 150 s as the cap until a write on the M4 actually
+  // closes it.
   postWriteLockoutMs: 150 * SECOND,
 
   // One bare TCP connect to the control port (no SSH) while it may be shut.
   probeConnectTimeoutMs: 3 * SECOND,
   // After a write the lock is held until the port has closed and reopened. If it
   // never closes (the X55 closed 5-14 s after a write), the lock ends this long
-  // after the write. ceiling: 25 s, tune it after the M4 canary has measured
-  // when (and whether) the control port closes.
+  // after the write. ceiling: 25 s. M4 LED canary: never closed within 155 s
+  // (over Wi-Fi), so 25 s only bounds cached reads. Revisit if a disruptive
+  // write measured over Ethernet closes the port.
   lockNeverClosedCutoffMs: 25 * SECOND,
 
   // --- Write gate ---

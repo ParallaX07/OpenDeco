@@ -246,10 +246,9 @@ export function createGate(deps: GateDeps): Gate {
     // Still the snapshot value on every path: the write did not take, so there
     // is nothing to put back and no reason to send another write.
     if (paths.every((p) => sameValue(after[p], before[p]))) {
-      // ceiling: every "not applied" stops writes until the canary has measured
-      // how soon after the ACK the M4 shows a write in a read (it may just be
-      // slow, and the write could land later). Relax to disruptive-only once the
-      // read-after-ACK delay is recorded in docs/capabilities.md.
+      // ceiling: every "not applied" stops writes. One sample only (LED): the
+      // read-after-ACK delay measured 1.1 s on the M4. Relax to disruptive-only
+      // after one more write type shows the same.
       return fail(job, `not applied: ${why}`, { stop: true, current: after });
     }
     if (job.disruptive) {

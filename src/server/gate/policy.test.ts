@@ -64,9 +64,12 @@ describe("gate policy", () => {
   });
 
   it("refuses a write below m4-verified unless the gate allows unverified", () => {
-    const entry = REGISTRY.find((e) => e.name === "AUTO_LED_SET")!;
+    const entry = REGISTRY.find((e) => e.name === "CLIENT_LIST_SET")!;
     expect(entry.grade).not.toBe("m4-verified");
-    expect(refusal(() => gateWith().submit(spec()))).toBe("unverified");
+    const clients = spec({ area: "clients", write: "CLIENT_LIST_SET", read: "CLIENT_LIST_GET" });
+    expect(refusal(() => gateWith({ enabledAreas: ["clients"] }).submit(clients))).toBe(
+      "unverified",
+    );
     expect(touched).toEqual([]);
   });
 

@@ -50,7 +50,9 @@ afterEach(async () => {
   t.cleanup();
 });
 
-function setup(over: { enabledAreas?: string[]; mode?: "fake" | "live" } = {}) {
+function setup(
+  over: { enabledAreas?: string[]; mode?: "fake" | "live"; allowUnverified?: boolean } = {},
+) {
   const session = new DecoSession({
     db: t.db,
     config: { host: fake.host, email: fake.email, password: fake.password },
@@ -66,8 +68,7 @@ function setup(over: { enabledAreas?: string[]; mode?: "fake" | "live" } = {}) {
     session,
     lockout,
     enabledAreas: over.enabledAreas ?? ["led"],
-    // AUTO_LED_SET is upstream-verified until the canary promotes it.
-    allowUnverified: true,
+    allowUnverified: over.allowUnverified ?? true,
   });
   return { gate, port, session, lockout };
 }
@@ -108,6 +109,13 @@ describe("write gate against the fake Deco", () => {
       before: { enable: true },
       after: { enable: false },
     });
+  });
+
+  it("AUTO_LED_SET is m4-verified: it goes through the gate without allowUnverified", async () => {
+    const { gate } = setup({ allowUnverified: false });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job.state).toBe("done");
+    expect(fake.stats.writes).toBe(1);
   });
 
   it("reads back at once on the same link: no wait, no second login", async () => {

@@ -58,12 +58,13 @@ describe("write", () => {
   it("refuses a write below m4-verified unless allowUnverified", async () => {
     const s = fakeSession();
     const port = createLivePort(s);
-    expect((await refusal(port.write("AUTO_LED_SET", BODY, { ticket: ticket() }))).reason).toBe(
+    const t = () => mintGateTicket({ area: "clients", jobId: 1 });
+    expect((await refusal(port.write("CLIENT_LIST_SET", BODY, { ticket: t() }))).reason).toBe(
       "unverified",
     );
     expect(s.write).not.toHaveBeenCalled();
-    await port.write("AUTO_LED_SET", BODY, { ticket: ticket(), allowUnverified: true });
-    expect(s.write).toHaveBeenCalledWith(0x401b, BODY, expect.anything(), {
+    await port.write("CLIENT_LIST_SET", BODY, { ticket: t(), allowUnverified: true });
+    expect(s.write).toHaveBeenCalledWith(0x4013, BODY, expect.anything(), {
       existingLinkOnly: undefined,
     });
   });

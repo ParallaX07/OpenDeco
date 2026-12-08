@@ -44,12 +44,14 @@ describe("registry", () => {
     }
   });
 
-  it("registers the priority writes as upstream-verified, none as m4-verified yet", () => {
+  it("registers the priority writes as upstream-verified, only AUTO_LED_SET as m4-verified", () => {
     const writes = REGISTRY.filter((e) => e.kind === "write");
     expect(writes.map((w) => w.name)).toEqual(
       expect.arrayContaining(["AUTO_LED_SET", "CLIENT_LIST_SET", "IPV6_SET", "WIRELESS_SET"]),
     );
-    for (const w of writes) expect(w.grade).toBe("upstream-verified");
+    for (const w of writes) {
+      expect(w.grade).toBe(w.name === "AUTO_LED_SET" ? "m4-verified" : "upstream-verified");
+    }
   });
 
   it("bakes in the firmware that docs/capabilities.md records", () => {
