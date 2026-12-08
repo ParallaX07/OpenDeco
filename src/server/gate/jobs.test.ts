@@ -16,6 +16,7 @@ import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { createGate, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
+import { leafPaths } from "./verify.ts";
 
 const OP_LED_GET = 0x401a;
 const OP_LED_SET = 0x401b;
@@ -477,6 +478,82 @@ describe("write gate with a scripted port", () => {
       "CLIENT_LIST_GET",
     ]);
     expect(snapshotsRepo.get(t.db, job.snapshotId!)!.name).toBe("CLIENT_LIST_GET");
+  });
+
+  it("IPV6_SET verifies only the keys sent: extra read keys are ignored, a wrong sent key stops writes", async () => {
+    const on = {
+      enable_ipv6: true,
+      wan_version: 1,
+      wan: { dial_type: "dynamic_ipv6", ip_info: { ip: "2001:db8::1" } },
+      lan: { assigned_type: "slaac", ip: "2001:db8::2", prefix: "64" },
+    };
+    const params = {
+      enable_ipv6: true,
+      wan: { dial_type: "dynamic_ipv6" },
+      lan: { assigned_type: "slaac" },
+    };
+    const ipv6Spec = (): WriteSpec => ({
+      area: "ipv6",
+      write: "IPV6_SET",
+      read: "IPV6_GET",
+      body: { operation: "set", params },
+      paths: leafPaths(params),
+      confirm: "ipv6",
+    });
+    expect(leafPaths(params)).toEqual(["enable_ipv6", "wan.dial_type", "lan.assigned_type"]);
+
+    const ok = scripted({ reads: () => on }, "ipv6");
+    const job = await ok.gate.submit(ipv6Spec()).finished;
+    expect(job.state).toBe("done");
+    // IPV6_GET, INTERNET_GET and the firewall list were snapshotted, not compared.
+    expect(ok.readNames.slice(0, 5).toSorted()).toEqual([
+      "INTERNET_GET",
+      "IPV4_GET",
+      "IPV6_CLIENT_LIST_GET",
+      "IPV6_FIREWALL_LIST_GET",
+      "IPV6_GET",
+    ]);
+
+    let ipv6Reads = 0;
+    const bad = scripted(
+      {
+        reads: (name) =>
+          name === "IPV6_GET" && ++ipv6Reads > 1 ? { ...on, wan: { dial_type: "pppoev6" } } : on,
+      },
+      "ipv6",
+    );
+    const failed = await bad.gate.submit(ipv6Spec()).finished;
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toMatch(/wan\.dial_type/);
+    expect(bad.gate.writesStopped()).toMatchObject({ jobId: failed.id });
+    expect(bad.sent).toHaveLength(1); // disruptive: no automatic restore
+  });
+
+  it("expectedBefore: a snapshot that differs from the read the body was built from sends nothing", async () => {
+    const s = scripted({ reads: () => led(true) });
+    const stale = await s.gate.submit(
+      ledSpec({ expectedBefore: { read: "AUTO_LED_GET", value: led(false) } }),
+    ).finished;
+    expect(stale.state).toBe("failed");
+    expect(stale.error).toMatch(/changed since the body was built/);
+    expect(s.sent).toHaveLength(0);
+    const same = await s.gate.submit(
+      ledSpec({
+        body: ledBody(true),
+        expectedBefore: { read: "AUTO_LED_GET", value: led(true) },
+      }),
+    ).finished;
+    expect(same.state).toBe("done");
+  });
+
+  it("a write the Deco rejects (error_code != 0) ends failed, never done", async () => {
+    fake.set({ rejectOpcodes: { [OP_LED_SET]: 5 } });
+    const { gate } = setup();
+    const job = await gate.submit(ledSpec({ body: ledBody(true) })).finished;
+    // the LED already reads enable:true in the fixture: a read-back alone would pass
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/RouterRejectedError/);
+    expect(fake.stats.writes).toBe(0);
   });
 
   it("a write that was sent but never verified stops writes", async () => {

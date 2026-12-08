@@ -62,7 +62,7 @@ describe("registry", () => {
 describe("write metadata", () => {
   it("every write names its area and the reads the gate snapshots, all real reads", () => {
     for (const w of REGISTRY.filter((e) => e.kind === "write")) {
-      expect(w.area, w.name).toMatch(/^[a-z0-9]+$/);
+      expect(w.area, w.name).toMatch(/^[a-z0-9-]+$/);
       expect(w.snapshotReads?.length, w.name).toBeGreaterThan(0);
       for (const r of w.snapshotReads!) expect(getEntry(r)?.kind, `${w.name} -> ${r}`).toBe("read");
     }
@@ -74,7 +74,18 @@ describe("write metadata", () => {
       disruptive: false,
       snapshotReads: ["AUTO_LED_GET"],
     });
-    expect(getEntry("IPV6_SET")).toMatchObject({ area: "ipv6", disruptive: true });
+    expect(getEntry("IPV6_SET")).toMatchObject({
+      area: "ipv6",
+      disruptive: true,
+      confirmWord: "ipv6",
+      snapshotReads: [
+        "IPV6_GET",
+        "INTERNET_GET",
+        "IPV6_FIREWALL_LIST_GET",
+        "IPV4_GET",
+        "IPV6_CLIENT_LIST_GET",
+      ],
+    });
     expect(getEntry("WIRELESS_SET")).toMatchObject({ area: "wifi", disruptive: true });
   });
 });

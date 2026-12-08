@@ -15,6 +15,7 @@ export type GateRefusal =
   | "unknown_read"
   | "unverified"
   | "guarded"
+  | "unconfirmed"
   | "writes_stopped"
   | "read_only"
   | "bad_spec";
@@ -54,6 +55,8 @@ export type PolicyInput = {
   enabledAreas: readonly string[];
   // Gate-wide capability, set only by scripts/live/ when it builds a gate.
   allowUnverified: boolean;
+  // The typed confirmation word the caller collected (guarded writes only).
+  confirm?: string;
   stopped: WritesStopped | undefined;
 };
 
@@ -90,6 +93,17 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
   }
   if ((entry.guarded || isGuardedOpcode(entry.opcode)) && !ENABLED_GUARDED.has(entry.opcode)) {
     throw new GateRefusedError("guarded", `"${entry.name}" is in the guarded tier, not enabled`);
+  }
+  // Enabled guarded writes (and any write with a confirmWord) need the typed word, every call. No word on
+  // the entry means nothing can satisfy it: refused.
+  if (
+    (entry.guarded || isGuardedOpcode(entry.opcode) || entry.confirmWord) &&
+    (!entry.confirmWord || input.confirm !== entry.confirmWord)
+  ) {
+    throw new GateRefusedError(
+      "unconfirmed",
+      `"${entry.name}" is guarded: type the confirmation word "${entry.confirmWord ?? "?"}"`,
+    );
   }
   return entry;
 }

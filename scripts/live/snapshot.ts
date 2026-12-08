@@ -3,7 +3,10 @@
 // gate's undo data) and to a redacted JSON export under data/snapshots/<iso>/.
 // Then the session is released (the SSH link closed) and the script exits.
 //
-//   vp run live:snapshot        (needs DECO_MODE=live, DECO_HOST, DECO_EMAIL,
+//   vp run live:snapshot [--only IPV6_GET,INTERNET_GET]   (--only reads just those
+//                                registered reads, e.g. to record the IPv6 "on" shape;
+//                                IPv6 addresses are redacted in the export)
+//                               (needs DECO_MODE=live, DECO_HOST, DECO_EMAIL,
 //                                DECO_PASSWORD; close the Deco app first)
 //
 // Safety: reads only, through the registry. A login the Deco rejects prints the
@@ -61,6 +64,8 @@ export type SnapshotDeps = {
   // the fake Deco.
   // `extra` carries singleLogin: true, which the session must be built with.
   makeSession?: (extra: Pick<SessionDeps, "singleLogin">) => DecoSession;
+  // Read only these registered reads (--only); default all m4-read reads.
+  only?: string[];
   // Folder that receives data/snapshots/<iso>/ (default ./data/snapshots).
   outRoot?: string;
   now?: () => number;
@@ -87,6 +92,18 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     return { exitCode: 2, summary: null, dir: null };
   }
 
+  if (deps.only && deps.only.length === 0) {
+    print("--only needs a comma-separated list of registry read names. Nothing was sent.");
+    return { exitCode: 2, summary: null, dir: null };
+  }
+  const unknown = (deps.only ?? []).filter(
+    (n) => !REGISTRY.some((e) => e.kind === "read" && e.grade === "m4-read" && e.name === n),
+  );
+  if (unknown.length > 0) {
+    print(`--only names no m4-read registry read: ${unknown.join(", ")}. Nothing was sent.`);
+    return { exitCode: 2, summary: null, dir: null };
+  }
+
   // One login only: if the link drops mid-run the session throws instead of
   // logging in again.
   const single = { singleLogin: true };
@@ -94,9 +111,9 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     deps.makeSession?.(single) ??
     new DecoSession({ db: deps.db, config: sessionConfigFromEnv(deps.env), ...single });
   const port = createLivePort(session);
-  const reads = REGISTRY.filter((e) => e.kind === "read" && e.grade === "m4-read").toSorted(
-    (a, b) => a.opcode - b.opcode,
-  );
+  const reads = REGISTRY.filter(
+    (e) => e.kind === "read" && e.grade === "m4-read" && (!deps.only || deps.only.includes(e.name)),
+  ).toSorted((a, b) => a.opcode - b.opcode);
   const redactor = new Redactor();
   const startedAt = now();
   const dir = join(
@@ -196,7 +213,18 @@ async function main(): Promise<void> {
   }
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
   try {
-    const { exitCode } = await runSnapshot({ env, db, outRoot: join(env.DATA_DIR, "snapshots") });
+    const at = process.argv.indexOf("--only");
+    const value = process.argv[at + 1];
+    const only =
+      at === -1
+        ? undefined
+        : (value?.startsWith("--") ? "" : (value ?? "")).split(",").filter(Boolean);
+    const { exitCode } = await runSnapshot({
+      env,
+      db,
+      only,
+      outRoot: join(env.DATA_DIR, "snapshots"),
+    });
     process.exitCode = exitCode;
   } finally {
     closeDb(db);

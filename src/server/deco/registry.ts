@@ -38,6 +38,9 @@ export type RegistryEntry = {
   area?: string;
   disruptive?: boolean;
   snapshotReads?: readonly string[];
+  // Guarded writes only: the word the caller must type for every call. The
+  // gate refuses an enabled guarded write unless `spec.confirm` equals it.
+  confirmWord?: string;
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -55,7 +58,7 @@ const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEnt
 const write = (
   name: string,
   opcode: number,
-  meta: { area: string; disruptive?: boolean; reads: readonly string[] },
+  meta: { area: string; disruptive?: boolean; reads: readonly string[]; confirm?: string },
   grade: Grade = "upstream-verified",
 ): RegistryEntry => ({
   name,
@@ -66,6 +69,7 @@ const write = (
   area: meta.area,
   disruptive: meta.disruptive ?? false,
   snapshotReads: meta.reads,
+  ...(meta.confirm && { confirmWord: meta.confirm }),
 });
 
 // Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
@@ -137,7 +141,34 @@ export const REGISTRY: readonly RegistryEntry[] = [
 
   // --- Writes (docs/capabilities.md, priority features) ---
   // Only AUTO_LED_SET is m4-verified (LED canary 2026-12-08: written, read back and restored on our M4). Below m4-verified a write needs `allowUnverified` (live scripts only).
-  write("IPV6_SET", 0x4007, { area: "ipv6", disruptive: true, reads: ["IPV6_GET"] }), // X60 write-back (deco-local WRITES.md)
+  // X60 write-back (deco-local WRITES.md). Stays upstream-verified until the live
+  // write-back on our M4. IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
+  // status) and the firewall list are diagnostic snapshots only, never compared.
+  // No MODIFY 0x4233: no source has a body for it.
+  write("IPV6_SET", 0x4007, {
+    area: "ipv6",
+    disruptive: true,
+    reads: [
+      "IPV6_GET",
+      "INTERNET_GET",
+      "IPV6_FIREWALL_LIST_GET",
+      "IPV4_GET",
+      "IPV6_CLIENT_LIST_GET",
+    ],
+    confirm: "ipv6",
+  }),
+  // IPv6 firewall (docs/protocol/ipv6.md). Own area, not enabled yet; usable only
+  // while IPv6 is on. Opens inbound ports, so each call needs the typed word.
+  write("IPV6_FIREWALL_LIST_ADD", 0x4231, {
+    area: "ipv6-firewall",
+    reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
+    confirm: "ipv6-firewall",
+  }),
+  write("IPV6_FIREWALL_LIST_REMOVE", 0x4232, {
+    area: "ipv6-firewall",
+    reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
+    confirm: "ipv6-firewall",
+  }),
   // Guarded: not enabled yet. Guest/IoT partials will be normal writes; the
   // gate will tell them apart from main-network writes by body when the Wi-Fi
   // feature enables them.

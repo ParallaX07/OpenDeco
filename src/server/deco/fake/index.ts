@@ -42,6 +42,7 @@ const OP_CLIENT_EVENT = 0x4015;
 // feature's write gets a fixture-backed read.
 const WRITE_APPLIES_TO_READ: Readonly<Record<number, number>> = {
   0x401b: 0x401a, // AUTO_LED_SET -> AUTO_LED_GET
+  0x4007: 0x4006, // IPV6_SET -> IPV6_GET
 };
 const STATUS_NOT_IMPLEMENTED = 12;
 // Not a secret: the fake's session token.

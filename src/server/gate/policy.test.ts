@@ -74,11 +74,31 @@ describe("gate policy", () => {
   });
 
   it("refuses a guarded opcode even with allowUnverified", () => {
-    const g = gateWith({ enabledAreas: ["ipv6"], allowUnverified: true });
+    const g = gateWith({ enabledAreas: ["wifi"], allowUnverified: true });
     expect(
-      refusal(() => g.submit(spec({ area: "ipv6", write: "IPV6_SET", read: "IPV6_GET" }))),
+      refusal(() => g.submit(spec({ area: "wifi", write: "WIRELESS_SET", read: "WIRELESS_GET" }))),
     ).toBe("guarded");
     expect(touched).toEqual([]);
+  });
+
+  it("an enabled guarded write needs the typed word, every call", () => {
+    const ipv6 = (confirm?: string) =>
+      spec({
+        area: "ipv6",
+        write: "IPV6_SET",
+        read: "IPV6_GET",
+        body: { operation: "set", params: { enable_ipv6: false } },
+        paths: ["enable_ipv6"],
+        restore: undefined,
+        confirm,
+      });
+    const g = () => gateWith({ enabledAreas: ["ipv6"], allowUnverified: true });
+    expect(refusal(() => g().submit(ipv6()))).toBe("unconfirmed");
+    expect(refusal(() => g().submit(ipv6("yes")))).toBe("unconfirmed");
+    expect(refusal(() => g().submit(ipv6("IPV6")))).toBe("unconfirmed");
+    expect(touched).toEqual([]);
+    // the right word passes the policy (the job is queued, then runs on the stub port)
+    expect(refusal(() => g().submit(ipv6("ipv6")))).toBe("not refused");
   });
 
   it("refuses a spec whose area is not the write's registry area", () => {

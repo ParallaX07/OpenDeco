@@ -36,3 +36,13 @@ export function mismatches(actual: Record<string, unknown>, expected: Record<str
     (path) => actual[path] === undefined || !sameValue(actual[path], expected[path]),
   );
 }
+
+// Dotted paths of every scalar (or array) leaf of `params`: "verify only the
+// keys sent". The read-back may carry extra read-only keys (ip, prefix, ...),
+// which are never compared because they are not in the list.
+export function leafPaths(params: unknown, prefix = ""): string[] {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    return prefix ? [prefix] : [];
+  }
+  return Object.entries(params).flatMap(([k, v]) => leafPaths(v, prefix ? `${prefix}.${k}` : k));
+}

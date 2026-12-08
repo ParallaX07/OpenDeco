@@ -59,6 +59,13 @@ export type WriteSpec = {
   // Stop all writes whenever this job ends failed, whatever the reason (even a
   // send that never left). For a job that is itself a restore.
   stopOnFailure?: boolean;
+  // Precondition: the gate's fresh snapshot of `read` must deep-equal `value`
+  // (checked after the snapshots, before anything is sent). Otherwise the job
+  // ends failed with nothing sent. `read` is snapshotted even when it is not
+  // one of the write's own reads.
+  expectedBefore?: { read: string; value: unknown };
+  // Typed confirmation word for an enabled guarded write (registry confirmWord).
+  confirm?: string;
 };
 
 export type GateDeps = {
@@ -98,6 +105,11 @@ export type Gate = {
 
 const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
 const NEVER_SENT: WriteJobState[] = ["queued", "snapshotting"];
+
+// The Deco answered with error_code != 0. Matched by name: only session.ts may
+// import the transport (confinement test).
+const rejectedByRouter = (err: unknown) =>
+  err instanceof Error && err.name === "RouterRejectedError";
 
 const notSent = (err: unknown) => err instanceof PortRefusedError || failedBeforeSending(err);
 
@@ -178,7 +190,9 @@ export function createGate(deps: GateDeps): Gate {
         existingLinkOnly,
       });
     } catch (err) {
-      if (notSent(err)) {
+      // A reply with error_code != 0 means the Deco refused it: never a "done",
+      // whatever a read-back shows, and no lockout follows.
+      if (notSent(err) || rejectedByRouter(err)) {
         if (!wasLocked) lockout.clear();
         throw err;
       }
@@ -305,7 +319,13 @@ export function createGate(deps: GateDeps): Gate {
     job = update(id, { state: "snapshotting" });
     // Every read the write affects, fresh, saved before anything is sent.
     const entry = getEntry(job.name)!;
-    const reads = [...new Set([job.readName, ...(entry.snapshotReads ?? [])])];
+    const reads = [
+      ...new Set([
+        job.readName,
+        ...(entry.snapshotReads ?? []),
+        ...(spec.expectedBefore ? [spec.expectedBefore.read] : []),
+      ]),
+    ];
     const ids: number[] = [];
     const values = new Map<string, unknown>();
     let snapshotId: number | null = null;
@@ -330,6 +350,15 @@ export function createGate(deps: GateDeps): Gate {
       hostKey: status.pinnedFingerprint,
     });
     if (status.readOnly) return fail(job, `the session is read-only: ${status.readOnlyReason}`);
+    if (
+      spec.expectedBefore &&
+      !sameValue(values.get(spec.expectedBefore.read), spec.expectedBefore.value)
+    ) {
+      return fail(
+        job,
+        `${spec.expectedBefore.read} changed since the body was built; nothing sent`,
+      );
+    }
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
     if (paths.some((p) => getPath(snapshot, p) === undefined)) {
@@ -375,6 +404,7 @@ export function createGate(deps: GateDeps): Gate {
         read: spec.read,
         enabledAreas: deps.enabledAreas,
         allowUnverified: deps.allowUnverified ?? false,
+        confirm: spec.confirm,
         stopped: policyRepo.stopped(db),
       });
       const params: unknown = spec.body?.params;

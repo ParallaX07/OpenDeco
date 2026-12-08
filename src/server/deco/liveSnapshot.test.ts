@@ -264,4 +264,43 @@ describe("live:snapshot (against the fake Deco)", () => {
     expect(session.status().state).not.toBe("connected");
     expect(result.summary?.counts.answered).toBe(3);
   });
+
+  it("--only reads just the named registered reads, and refuses unknown names before any login", async () => {
+    const result = await runSnapshot({
+      env: LIVE,
+      db: t.db,
+      outRoot: out,
+      only: ["IPV6_GET", "INTERNET_GET", "IPV6_FIREWALL_LIST_GET"],
+      print: (line) => lines.push(line),
+      makeSession: (extra) => {
+        const session = new DecoSession({
+          ...extra,
+          db: t.db,
+          config: { host: fake.host, email: fake.email, password: fake.password },
+          discover: (host) => discover(host, { port: fake.tdpPort, timeoutMs: 1_000 }),
+        });
+        sessions.push(session);
+        return session;
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.summary?.counts.answered).toBe(3);
+    expect(Object.keys(result.summary!.entries).toSorted()).toEqual([
+      "INTERNET_GET",
+      "IPV6_FIREWALL_LIST_GET",
+      "IPV6_GET",
+    ]);
+
+    const bad = await runSnapshot({
+      env: LIVE,
+      db: t.db,
+      outRoot: out,
+      only: [],
+      print: (line) => lines.push(line),
+      makeSession: () => {
+        throw new Error("must not build a session");
+      },
+    });
+    expect(bad.exitCode).toBe(2); // an empty --only is refused too
+  });
 });

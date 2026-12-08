@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { GUARDED } from "./denylist.ts";
+import { ENABLED_GUARDED, GUARDED } from "./denylist.ts";
 import { createLivePort, PortRefusedError, type WriteBody } from "./port.ts";
 import { mintGateTicket, type GateTicket } from "./ticket.ts";
 import { REGISTRY } from "./registry.ts";
@@ -83,7 +83,9 @@ describe("write", () => {
   it("refuses guarded writes even with a ticket and allowUnverified", async () => {
     const s = fakeSession();
     const port = createLivePort(s);
-    for (const entry of REGISTRY.filter((e) => e.kind === "write" && GUARDED.has(e.opcode))) {
+    for (const entry of REGISTRY.filter(
+      (e) => e.kind === "write" && GUARDED.has(e.opcode) && !ENABLED_GUARDED.has(e.opcode),
+    )) {
       const e = await refusal(
         port.write(entry.name, BODY, {
           ticket: mintGateTicket({ area: entry.area!, jobId: 1 }),

@@ -374,7 +374,7 @@ describe("serialization", () => {
 });
 
 const OP_LED_SET = 0x401b;
-const OP_IPV6_SET = 0x4007;
+const OP_WIRELESS_SET = 0x4008; // guarded, not enabled
 const WRITE_BODY = { operation: "write", params: { enable: false } };
 const ticket = () => mintGateTicket({ area: "led", jobId: 1 });
 
@@ -491,12 +491,12 @@ describe("session API", () => {
       });
     }
     // guarded and not enabled, even with a ticket
-    const ipv6 = mintGateTicket({ area: "ipv6", jobId: 1 });
-    const e = await session.write(OP_IPV6_SET, WRITE_BODY, ipv6).catch((x: unknown) => x);
+    const wifi = mintGateTicket({ area: "wifi", jobId: 1 });
+    const e = await session.write(OP_WIRELESS_SET, WRITE_BODY, wifi).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(SessionRefusedError);
     expect(e).toMatchObject({ reason: "guarded" });
     // a ticket for another write area is refused before anything else
-    await expect(session.write(OP_IPV6_SET, WRITE_BODY, ticket())).rejects.toMatchObject({
+    await expect(session.write(OP_WIRELESS_SET, WRITE_BODY, ticket())).rejects.toMatchObject({
       reason: "wrong_area",
     });
     expect(discover).not.toHaveBeenCalled();
