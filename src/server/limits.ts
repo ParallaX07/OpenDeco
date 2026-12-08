@@ -130,6 +130,10 @@ const values = {
   writeJobRetentionMs: 90 * DAY,
   // How often the retention sweep runs (also once at start).
   retentionSweepMs: 6 * 60 * MINUTE,
+  // How many recent snapshots of one read to scan for a seed (e.g. the last
+  // IPv6 on-read). Snapshots come only from writes and live runs, so 50 spans
+  // weeks of history while keeping the scan cheap.
+  snapshotSeedScan: 50,
 } as const;
 
 // Frozen so production code cannot change a limit. Tests shrink waits through

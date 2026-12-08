@@ -180,7 +180,7 @@ type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
 
 const MANUAL_RESTORE =
   'Set it back in the Deco app (Internet Connection, IPv6), or send {"enable_ipv6":false}.';
-const STEP1_APPLIED = `Step 1 of 2 is applied, so the Deco may be half configured. ${MANUAL_RESTORE}`;
+const STEP1_APPLIED = `Step 1 of 2 may be applied, so the Deco may be half configured: read IPv6 in the Deco app before changing anything. ${MANUAL_RESTORE}`;
 
 const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {}): WriteSpec => ({
   area: "ipv6",

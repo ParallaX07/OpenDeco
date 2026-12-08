@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { snapshots } from "../db/schema.ts";
+import { limits } from "../limits.ts";
 
 export type SnapshotRow = {
   id: number;
@@ -49,7 +50,7 @@ export const snapshotsRepo = {
     db: Db,
     opcode: number,
     keep: (json: unknown) => boolean,
-    scan = 50,
+    scan = limits.snapshotSeedScan,
   ): SnapshotRow | undefined {
     return db
       .select()

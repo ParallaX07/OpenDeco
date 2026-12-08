@@ -20,9 +20,11 @@
 // Safety: IPV6_SET is disruptive and guarded. It goes through the write gate
 // (snapshot, typed confirmation word, expectedBefore, send, verify the keys
 // sent, audit). A failed verify stops all writes (no automatic restore). One
-// login attempt, never retried (a rejection locks logins). After the step the
-// script waits out the lock and reads INTERNET_GET and IPV6_GET again (one
-// fresh login allowed for them); those reads must succeed and IPv4 must still
+// login attempt at a time, never retried (a rejection sets the persisted
+// login lock, which blocks every later login). The session is not singleLogin:
+// after an idle release, lock probes and the post-step reads may log in again,
+// each one guarded by that lock. After the step the script waits out the lock
+// and reads INTERNET_GET and IPV6_GET again; those reads must succeed and IPv4 must still
 // be connected and online, or the run ends as STOPPED. Run by the orchestrating
 // session only, with the user present.
 

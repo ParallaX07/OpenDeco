@@ -288,7 +288,7 @@ describe("POST /api/ipv6/settings", () => {
       error: string;
     };
     expect(second.state).toBe("failed");
-    expect(second.error).toMatch(/Step 1 of 2 is applied/);
+    expect(second.error).toMatch(/Step 1 of 2 may be applied/);
     expect(second.error).toMatch(/enable_ipv6":false/);
   });
 
