@@ -3,7 +3,7 @@ import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "cn";
-import { buildNotices, type NoticeAction, type NoticeSeverity } from "./notices";
+import { buildNotices, type Notice, type NoticeAction, type NoticeSeverity } from "./notices";
 
 // One line, fixed height: nothing below it moves when the state changes.
 export const BANNER_HEIGHT = "h-12";
@@ -57,9 +57,33 @@ export function SessionBannerView(p: SessionBannerViewProps) {
   const primary = notices[0];
   if (!primary) return <div data-testid="session-banner" className={frame} />;
   const { Icon, cls } = ICON[primary.severity];
-  const action = primary.action;
-  const releaseBlocked = action === "release" && p.jobInFlight;
+  // The first notice that has an action, so Release for the app stays one tap
+  // away when a read-only or stale-jobs notice (no action) is on top.
+  const actionNotice = notices.find((n) => n.action);
   const extra = notices.length - 1;
+  const actionButton = (n: Notice, compact: boolean) => {
+    const a = n.action!;
+    const blocked = a === "release" && p.jobInFlight;
+    return (
+      <Button
+        variant="secondary"
+        className={cn("shrink-0 rounded-full text-sm", compact ? "h-11 px-4" : "h-9 px-3")}
+        aria-label={ACTION_LABEL[a].full}
+        disabled={blocked || p.actionPending}
+        title={blocked ? "A write is in flight" : undefined}
+        onClick={() => p.onAction(a, n.key)}
+      >
+        {compact ? (
+          <>
+            <span className="xl:hidden">{ACTION_LABEL[a].short}</span>
+            <span className="hidden xl:inline">{ACTION_LABEL[a].full}</span>
+          </>
+        ) : (
+          ACTION_LABEL[a].full
+        )}
+      </Button>
+    );
+  };
 
   return (
     <div data-testid="session-banner" className={frame} role="status">
@@ -74,19 +98,7 @@ export function SessionBannerView(p: SessionBannerViewProps) {
         {primary.text}
         {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
       </button>
-      {action && (
-        <Button
-          variant="secondary"
-          className="h-11 shrink-0 rounded-full px-4 text-sm"
-          aria-label={ACTION_LABEL[action].full}
-          disabled={releaseBlocked || p.actionPending}
-          title={releaseBlocked ? "A write is in flight" : undefined}
-          onClick={() => p.onAction(action, primary.key)}
-        >
-          <span className="sm:hidden">{ACTION_LABEL[action].short}</span>
-          <span className="hidden sm:inline">{ACTION_LABEL[action].full}</span>
-        </Button>
-      )}
+      {actionNotice && actionButton(actionNotice, true)}
       {p.expanded && (
         <div
           data-testid="session-banner-detail"
@@ -96,7 +108,7 @@ export function SessionBannerView(p: SessionBannerViewProps) {
             {notices.map((n) => {
               const I = ICON[n.severity];
               return (
-                <li key={n.key} className="flex gap-2 text-sm">
+                <li key={n.key} className="flex items-start gap-2 text-sm">
                   <I.Icon className={cn("mt-0.5 size-4 shrink-0", I.cls)} aria-hidden />
                   <span className="min-w-0 break-words">
                     {n.text}
@@ -104,6 +116,9 @@ export function SessionBannerView(p: SessionBannerViewProps) {
                       <span className="block text-[13px] text-ink-muted">{n.detail}</span>
                     )}
                   </span>
+                  {n.action && n !== actionNotice ? (
+                    <span className="ml-auto">{actionButton(n, false)}</span>
+                  ) : null}
                 </li>
               );
             })}

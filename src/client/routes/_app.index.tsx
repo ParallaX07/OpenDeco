@@ -17,7 +17,11 @@ function Overview() {
       <TabTitle>Overview</TabTitle>
       <Freshness readAt={o?.readAt} stale={o?.stale} />
       {o ? (
-        <OverviewView overview={o} clients={clients.data?.clients ?? []} />
+        <OverviewView
+          overview={o}
+          clients={clients.data?.clients ?? []}
+          clientsLoading={clients.isPending}
+        />
       ) : overview.isPending ? (
         <div className="grid gap-3 lg:grid-cols-[2fr_1fr] lg:gap-4" aria-busy="true">
           <Skeleton className="h-80 rounded-2xl" />

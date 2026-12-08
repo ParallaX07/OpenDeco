@@ -43,6 +43,15 @@ describe("OverviewView", () => {
   });
 });
 
+describe("OverviewView loading", () => {
+  it("reserves skeleton rows for the online clients while they load", () => {
+    const { container } = render(
+      <OverviewView overview={makeOverview()} clients={[]} clientsLoading />,
+    );
+    expect(container.querySelectorAll('section [data-slot="skeleton"]')).toHaveLength(10);
+  });
+});
+
 describe("Topology", () => {
   it("draws client badges, the Main tag and the backhaul label", () => {
     render(<Topology nodes={makeOverview().nodes} />);

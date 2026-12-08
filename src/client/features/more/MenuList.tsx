@@ -16,7 +16,7 @@ function Tag({ item }: { item: MenuItem }) {
 
 export function MenuRow({ item, link = true }: { item: MenuItem; link?: boolean }) {
   const Icon = item.icon;
-  const muted = item.status === "unavailable";
+  const muted = item.status === "unavailable" || item.status === "coming";
   const className = cn(
     "flex min-h-14 items-center gap-3 px-4 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
     muted ? "text-ink-muted" : "text-ink",

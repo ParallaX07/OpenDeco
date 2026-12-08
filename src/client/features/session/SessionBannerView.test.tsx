@@ -148,4 +148,30 @@ describe("SessionBannerView", () => {
     expect(detail.textContent).toContain("Read-only: firmware changed");
     expect(detail.textContent).toContain("Connected");
   });
+
+  it("read-only on top still offers Release for the app", () => {
+    const { onAction } = setup({
+      status: makeStatus({ deco: { readOnly: true, readOnlyReason: "firmware changed" } }),
+    });
+    expect(banner().textContent).toContain("Read-only");
+    fireEvent.click(screen.getByRole("button", { name: "Release for the app" }));
+    expect(onAction).toHaveBeenCalledWith("release", "state");
+  });
+
+  it("the detail overlay carries each notice's own action", () => {
+    const { onAction } = setup({
+      expanded: true,
+      status: makeStatus({
+        writesStopped: { reason: "verify failed", jobId: 3, at: 1 },
+      }),
+    });
+    const detail = screen.getByTestId("session-banner-detail");
+    // Banner: Clear (top notice). Overlay: Release for the connected state.
+    fireEvent.click(
+      Array.from(detail.querySelectorAll("button")).find(
+        (b) => b.getAttribute("aria-label") === "Release for the app",
+      )!,
+    );
+    expect(onAction).toHaveBeenCalledWith("release", "state");
+  });
 });

@@ -1,12 +1,11 @@
 import type { NodeView } from "@shared/schemas/overview";
 import { Cable, Globe, Wifi } from "lucide-react";
-import { cn } from "cn";
 
 // Our own simple drawing of a round mesh unit: a disc with a soft ring and a
 // status dot. Not TP-Link artwork.
 function Unit({ online }: { online: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className="size-16" aria-hidden>
+    <svg viewBox="0 0 64 64" className="size-12 sm:size-16" aria-hidden>
       <circle cx="32" cy="32" r="30" className="fill-brand-tonal stroke-line" strokeWidth="1.5" />
       <circle cx="32" cy="32" r="21" className="fill-surface stroke-line" strokeWidth="1.5" />
       <circle cx="32" cy="32" r="4" className={online ? "fill-ok" : "fill-danger"} />
@@ -25,11 +24,11 @@ function Link({ node }: { node: NodeView }) {
   const label = backhaulLabel(node);
   const Icon = node.backhaul?.type === "wired" ? Cable : Wifi;
   return (
-    <div className="flex min-w-10 flex-1 flex-col items-center gap-1">
+    <div className="flex min-w-8 flex-1 flex-col items-center gap-1">
       <div className="h-px w-full bg-line" />
       {label ? (
-        <span className="flex items-center gap-1 text-[11px] text-ink-muted">
-          <Icon className="size-3" aria-hidden />
+        <span className="flex items-center gap-1 text-[11px] whitespace-nowrap text-ink-muted">
+          <Icon className="hidden size-3 sm:block" aria-hidden />
           {label}
         </span>
       ) : null}
@@ -39,7 +38,7 @@ function Link({ node }: { node: NodeView }) {
 
 function NodeCard({ node }: { node: NodeView }) {
   return (
-    <div className="flex w-24 shrink-0 flex-col items-center gap-1 text-center">
+    <div className="flex w-16 shrink-0 flex-col sm:w-24 items-center gap-1 text-center">
       <div className="relative">
         <Unit online={node.online} />
         <span
@@ -67,19 +66,19 @@ export function Topology({ nodes }: { nodes: readonly NodeView[] }) {
   const sats = nodes.filter((n) => n.role !== "main");
   return (
     <div className="flex items-center justify-between gap-1 py-2" data-testid="topology">
-      <div className="flex w-24 shrink-0 flex-col items-center gap-1 text-center">
-        <span className="grid size-16 place-items-center rounded-full bg-surface-2 text-brand-ink">
-          <Globe className="size-8" aria-hidden />
+      <div className="flex w-16 shrink-0 flex-col sm:w-24 items-center gap-1 text-center">
+        <span className="grid size-12 place-items-center rounded-full bg-surface-2 sm:size-16 text-brand-ink">
+          <Globe className="size-6 sm:size-8" aria-hidden />
         </span>
         <span className="text-[13px] font-medium">Internet</span>
         <span className="h-[18px]" aria-hidden />
       </div>
-      <div className="h-px min-w-6 flex-1 bg-line" />
+      <div className="h-px min-w-4 flex-1 bg-line" />
       {main ? <NodeCard node={main} /> : null}
       {sats.length ? (
-        <div className="flex flex-1 flex-col gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
           {sats.map((s) => (
-            <div key={s.id} className={cn("flex items-center gap-1")}>
+            <div key={s.id} className="flex min-w-0 items-center gap-1">
               <Link node={s} />
               <NodeCard node={s} />
             </div>

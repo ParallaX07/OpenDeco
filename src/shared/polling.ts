@@ -1,3 +1,5 @@
+import { FAST_POLL_MS } from "./cadence.ts";
+
 // Client poll cadences. Not router traffic: GET /api/status and /api/jobs/:id
 // read the panel's own state and SQLite, never the Deco, so they may be faster
 // than the router loops in server/limits.ts (30 s fast, 5 min slow).
@@ -12,6 +14,6 @@ export const DONE_LINGER_MS = 6_000;
 
 // Overview and client list refetch. These DO reach the Deco, but only through
 // the server's read layer, which fetches each read at most once per
-// limits.fastPollMs (30 s). Keep this equal to it: faster polling just
-// re-reads the cached value.
-export const NETWORK_POLL_MS = 30_000;
+// limits.fastPollMs (30 s), the same constant: faster polling just re-reads
+// the cached value.
+export const NETWORK_POLL_MS = FAST_POLL_MS;

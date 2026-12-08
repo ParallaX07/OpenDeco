@@ -1,5 +1,6 @@
 import type { ClientView } from "@shared/schemas/clients";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Eye, EyeOff } from "lucide-react";
+import { useState } from "react";
 import { formatSpeed } from "@/lib/format";
 import { bandLabel, MeTag, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
@@ -30,6 +31,9 @@ function Fact({ label, value }: { label: string; value: string | null }) {
 }
 
 export function ClientDetail({ client }: { client: ClientView }) {
+  // Masked by default, like the WAN IP; the reveal lasts for this client only.
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const macShown = revealed === client.mac;
   const node = client.nodeName
     ? `${client.nodeName}${client.band ? ` (${bandLabel(client.band)})` : ""}`
     : null;
@@ -39,15 +43,29 @@ export function ClientDetail({ client }: { client: ClientView }) {
         <span className="grid size-16 place-items-center rounded-full bg-brand-tonal text-brand-ink">
           <TypeIcon type={client.type} className="size-8" />
         </span>
-        <div className="flex items-center gap-2">
-          <h2 className="text-xl font-semibold">{client.name}</h2>
+        <div className="flex max-w-full items-center gap-2">
+          <h2 className="min-w-0 text-xl font-semibold break-all">{client.name}</h2>
           {client.isMe ? <MeTag /> : null}
         </div>
         <p className="text-[13px] text-ink-muted">
           {TYPE_LABEL[client.type]} · {client.online ? "Online" : "Offline"}
         </p>
         {client.online ? <Fact label="Connected to" value={node} /> : null}
-        <Fact label="MAC" value={client.mac} />
+        <p className="flex items-center gap-1 text-[13px] text-ink-muted">
+          MAC:{" "}
+          <span className="text-ink select-all" data-testid="client-mac">
+            {macShown ? client.mac : "••:••:••:••:••:••"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRevealed(macShown ? null : client.mac)}
+            aria-label={macShown ? "Hide MAC" : "Show MAC"}
+            aria-pressed={macShown}
+            className="grid size-8 place-items-center rounded-full outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {macShown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </p>
         <Fact label="IP" value={client.ip} />
       </div>
       <div className="flex gap-2">

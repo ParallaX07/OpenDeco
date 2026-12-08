@@ -21,7 +21,7 @@ export function AppFrame() {
             <div className="min-w-0 flex-1">
               <SessionBanner />
             </div>
-            <WriteStatus className="hidden w-72 shrink-0 rounded-xl bg-surface md:flex" />
+            <WriteStatus className="hidden w-56 shrink-0 rounded-xl bg-surface md:flex xl:w-72" />
             <ModeChip className="hidden sm:inline-flex" />
           </div>
         </header>

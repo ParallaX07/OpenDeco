@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { ClientRow } from "@/features/clients/ClientRow";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatSpeed } from "@/lib/format";
 import { Topology } from "./Topology";
 
@@ -50,9 +51,11 @@ function WanCard({ wan }: { wan: Overview["wan"] }) {
 export function OverviewView({
   overview: o,
   clients,
+  clientsLoading = false,
 }: {
   overview: Overview;
   clients: readonly ClientView[];
+  clientsLoading?: boolean;
 }) {
   const status = statusText(o);
   const online = clients
@@ -99,9 +102,14 @@ export function OverviewView({
             Online Clients ({o.clients.online})
             <ChevronRight className="size-5 text-ink-muted" aria-hidden />
           </Link>
-          {online.slice(0, ONLINE_ROWS).map((c) => (
-            <ClientRow key={c.mac} client={c} />
-          ))}
+          {clientsLoading && online.length === 0
+            ? Array.from({ length: Math.min(o.clients.online, ONLINE_ROWS) }, (_, i) => (
+                <div key={i} className="flex h-14 items-center gap-3 border-b border-line px-4">
+                  <Skeleton className="size-10 shrink-0 rounded-full" />
+                  <Skeleton className="h-4 w-1/2" />
+                </div>
+              ))
+            : online.slice(0, ONLINE_ROWS).map((c) => <ClientRow key={c.mac} client={c} />)}
         </section>
       </div>
     </div>

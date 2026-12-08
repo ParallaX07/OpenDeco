@@ -23,6 +23,7 @@ export function SessionDialogs() {
         open={dialog === "unlock-login"}
         onOpenChange={onOpenChange}
         pending={actions.unlock.isPending}
+        lockReason={status?.deco.lockReason}
         onSubmit={(v) => actions.unlock.mutate(v)}
       />
       <TypedConfirmDialog

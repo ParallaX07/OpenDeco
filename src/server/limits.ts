@@ -3,17 +3,17 @@
 // name says otherwise. Feature code imports from here and never hard-codes a
 // number. See docs/safety.md for why the router-facing values are what they are.
 
+import { FAST_POLL_MS, SLOW_POLL_MS } from "../shared/cadence.ts";
+
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 const values = {
   // --- Polling (polite client; the Deco allows one admin session at a time) ---
-  // ceiling: the fast loop never runs faster than 30 s. Revisit only if a live
-  // measurement shows the M4 copes with more, and docs/safety.md is amended.
-  fastPollMs: 30 * SECOND,
-  // ceiling: slow loop (config-type reads) at 5 min, same reasoning.
-  slowPollMs: 5 * MINUTE,
+  // Defined in src/shared/cadence.ts (the client reuses it); ceilings are there.
+  fastPollMs: FAST_POLL_MS,
+  slowPollMs: SLOW_POLL_MS,
   // After a failed router read, the same read is not retried for this long;
   // requests meanwhile get the last cached value (stale) or a 503.
   // ceiling: 10 s, shorter than the fast loop so a blip heals within one poll.

@@ -22,6 +22,8 @@ export type UnlockLoginDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pending?: boolean;
+  // Why the panel locked logins, from the status.
+  lockReason?: string | null;
   onSubmit: (values: z.infer<typeof unlockLoginRequestSchema>) => void;
 };
 
@@ -31,6 +33,7 @@ export function UnlockLoginDialog({
   open,
   onOpenChange,
   pending,
+  lockReason,
   onSubmit,
 }: UnlockLoginDialogProps) {
   const { register, control, handleSubmit, watch, reset } = useForm<Values>({
@@ -55,10 +58,15 @@ export function UnlockLoginDialog({
           <DialogHeader>
             <DialogTitle>Unlock the Deco login</DialogTitle>
             <DialogDescription>
-              The panel stopped logging in after a rejected password, so the TP-Link account is not
-              locked. Log in to the Deco app with the same password first, then enter it here. This
-              only compares it with the password the panel has; it does not log in.
+              The panel stopped after one failed login so it doesn't add to the account's failed
+              attempts. Log in to the Deco app with the same password first, then enter it here.
+              This only compares it with the password the panel has; it does not log in.
             </DialogDescription>
+            {lockReason ? (
+              <p className="text-[13px] text-ink-muted" data-testid="lock-reason">
+                Reason: {lockReason}
+              </p>
+            ) : null}
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="unlock-password">TP-Link ID password</FieldLabel>
