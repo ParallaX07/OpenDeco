@@ -296,4 +296,26 @@ describe("live:clients-verify (against the fake Deco)", () => {
     expect((await step("reservation-add", { ip })).exitCode).toBe(0);
     expect((await shape()).suggestedIp).not.toBe(ip);
   });
+
+  it("a second rename, type or block on a MAC with an unrestored one is refused", async () => {
+    const i = await indexOf("0014");
+    await step("rename", { target: String(i), name: "Verify test" });
+    const writes = fake!.stats.writes;
+    expect((await step("rename", { target: String(i), name: "Again" })).exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(writes);
+  });
+
+  it("a write that was sent and failed still leaves a pending record", async () => {
+    const i = await indexOf("0014");
+    await fake!.stop();
+    fake = await startFakeDeco({ behavior: { writesStick: false } });
+    await shape();
+    const r = await step("rename", { target: String(i), name: "Verify test" });
+    expect(r.exitCode).toBe(1);
+    expect(fake!.stats.writes).toBeGreaterThan(0);
+    const rec = JSON.parse(readFileSync(join(out, "pending.local.json"), "utf8"));
+    expect(rec).toHaveLength(1);
+    expect(rec[0].kind).toBe("rename");
+    expect((await run({ step: "shape" })).exitCode).toBe(2);
+  });
 });

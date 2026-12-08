@@ -296,6 +296,12 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     if (step === "rename" && target.nameB64 === "") {
       return refuse("that client has no name; not usable for the rename check.");
     }
+    if (
+      (step === "rename" || step === "type" || step === "block") &&
+      pending.some((p) => p.kind === step && macKey(p.mac) === macKey(target!.mac))
+    ) {
+      return refuse(`target ${target.index} already has an unrestored ${step}; restore it first.`);
+    }
     if (step in RESTORES) {
       // The newest unrestored record for this MAC, of the matching write.
       const kind = RESTORES[step as keyof typeof RESTORES];
@@ -491,13 +497,20 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       const [done] = await started.finished;
       job = done ? { id: done.id, state: done.state, error: done.error } : null;
       print(`job ${job?.id}: ${job?.state}${job?.error ? ` - ${job.error}` : ""}`);
+      // Record before anything else can fail: a write that was sent and did not end
+      // restored may be on the Deco, so the restore and shape guards must know.
+      if (target) {
+        const isRestore = step in RESTORES;
+        if (isRestore ? job?.state === "done" : job?.state !== "restored") {
+          updatePending(target, step);
+        }
+      }
       if (job?.state !== "done") stop("the job did not finish as done; writes are stopped");
       else {
         // The lock hold: connect-only probes, never faster than the gap.
         await realGate.settled();
         timing.heldMs = ackAt === null ? null : rel();
         if (policyRepo.stopped(deps.db)) stop("writes were stopped by the gate");
-        if (target) updatePending(target, step);
         try {
           summary.postRead = await postRead();
         } catch (err) {
