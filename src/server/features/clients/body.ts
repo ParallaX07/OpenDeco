@@ -33,10 +33,10 @@ export const buildRename = (entry: ClientEntry, nameB64: string): WriteBody =>
 export const buildDeviceType = (entry: ClientEntry, clientType: string): WriteBody =>
   entryBody(entry, { client_type: clientType });
 
-export const buildBlock = (e: { mac: string; name?: string; client_type?: string }): WriteBody => ({
+export const buildBlock = (e: { mac: string; name: string; client_type: string }): WriteBody => ({
   operation: "block",
   params: {
-    client_list: [{ mac: e.mac, name: e.name ?? "", client_type: e.client_type ?? "other" }],
+    client_list: [{ mac: e.mac, name: e.name, client_type: e.client_type }],
   },
 });
 

@@ -18,7 +18,9 @@ const passwordString = z
 // harmless canary. Add an area here only when its Test Gate has passed.
 // `ipv6`: IPV6_SET m4-verified 2026-12-08 (guarded: typed word every call).
 // `ipv6-firewall` stays out: its writes have not run on the M4.
-export const WRITE_AREAS = ["led", "ipv6"] as const;
+// `clients` (rename, block, unblock) and `reservations`: m4-verified 2026-12-09
+// (jobs 14-20). Device type stays refused in the feature (shape not verified).
+export const WRITE_AREAS = ["led", "ipv6", "clients", "reservations"] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 
 // DECO_WRITES: "off" (the default, or empty) or a comma-separated list of

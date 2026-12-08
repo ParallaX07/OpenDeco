@@ -116,6 +116,8 @@ async function mk(
     host?: Identity;
     // The panel host has no address on the Deco's LAN.
     hostOffLan?: boolean;
+    // The app's own gate: nothing below m4-verified goes through.
+    production?: boolean;
   } = {},
 ) {
   const deco = memoryDeco(opts.initial);
@@ -127,7 +129,7 @@ async function mk(
     session: { status: () => session.status() as never, probeReachable: async () => true },
     lockout: createLockout(),
     enabledAreas: opts.areas ?? ["clients", "reservations"],
-    allowUnverified: true, // tests only
+    allowUnverified: opts.production ? undefined : true, // tests only
   });
   let hostReads = 0;
   const requesterIp = "requesterIp" in opts ? opts.requesterIp : "127.0.0.1";
@@ -772,5 +774,77 @@ describe("audit fixes", () => {
       ),
     ).toMatchObject({ reason: "writes_stopped" });
     expect(stopped.deco.reads).toEqual([]);
+  });
+});
+
+describe("shapes the live runs did not cover", () => {
+  const withClient = (patch: Record<string, unknown>) => {
+    const list = structuredClone(fixtures.reads.get(0x4012)) as any;
+    Object.assign(
+      list.client_list.find((c: any) => c.mac === OFFLINE),
+      patch,
+    );
+    return { CLIENT_LIST_GET: list };
+  };
+
+  it("refuses to rename a device with priority on or time remaining", async () => {
+    for (const patch of [{ enable_priority: true }, { remain_time: 30 }]) {
+      const { api, deco } = await mk({ initial: withClient(patch) });
+      const res = await post(api, `/api/clients/${OFFLINE}/rename`, { name: "New" });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("refuses to rename a device the Deco reports without a name, and to block one without name or type", async () => {
+    const { api, deco } = await mk({ initial: withClient({ name: undefined }) });
+    expect(
+      await refusal(await post(api, `/api/clients/${OFFLINE}/rename`, { name: "New" })),
+    ).toMatchObject({
+      reason: "unsupported",
+    });
+    expect(await refusal(await post(api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "unsupported",
+    });
+    t.cleanup();
+    t = makeTempDb();
+    const typeless = await mk({ initial: withClient({ client_type: undefined }) });
+    expect(await refusal(await post(typeless.api, `/api/clients/${OFFLINE}/block`))).toMatchObject({
+      reason: "unsupported",
+    });
+    expect(deco.sent).toEqual([]);
+    expect(typeless.deco.sent).toEqual([]);
+  });
+
+  it("still unblocks an entry that is no longer in the client list", async () => {
+    const blocked = structuredClone(fixtures.reads.get(0x4018)) as any;
+    blocked.client_list.push({ mac: "MAC-00000088", name: "eA==", client_type: "phone" });
+    const { api, deco } = await mk({ initial: { BLOCKED_LIST_GET: blocked } });
+    const job = await waitJob(await post(api, "/api/blocked/MAC-00000088/unblock"));
+    expect(job.state).toBe("done");
+    expect(deco.sent[0]!.body.params).toEqual({ client_list: ["MAC-00000088"] });
+  });
+});
+
+describe("with the app's own gate (nothing below m4-verified)", () => {
+  it("rename, block, unblock and the reservation writes finish; device type stays refused", async () => {
+    const { api, deco } = await mk({ production: true });
+    const run = async (path: string, body?: unknown) =>
+      (await waitJob(await post(api, path, body))).state;
+    expect(await run(`/api/clients/${OFFLINE}/rename`, { name: "New" })).toBe("done");
+    expect(await run(`/api/clients/${OFFLINE}/block`)).toBe("done");
+    expect(await run(`/api/blocked/${OFFLINE}/unblock`)).toBe("done");
+    const add = { mac: "02-00-00-00-00-01", ip: "192.168.68.240" };
+    expect(await run("/api/reservations", add)).toBe("done");
+    expect(await run("/api/reservations/edit", { ...add, ip: "192.168.68.241" })).toBe("done");
+    expect(await run("/api/reservations/remove", { mac: add.mac })).toBe("done");
+    expect(deco.sent).toHaveLength(6);
+
+    const sentBefore = deco.sent.length;
+    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "tv" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
+    expect(deco.sent).toHaveLength(sentBefore);
   });
 });

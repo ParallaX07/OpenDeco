@@ -122,6 +122,17 @@ export async function renameClient(
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
+  // The live rename only proved an entry with enable_priority false, remain_time 0.
+  if (entry.enable_priority === true || entry.remain_time !== 0) {
+    return refuse(
+      "conflict",
+      "Renaming a device with priority set is not supported yet.",
+      "unverified_shape",
+    );
+  }
+  if (entry.name === undefined) {
+    return refuse("conflict", "The Deco did not report this device's name.", "unsupported");
+  }
   const nameB64 = "nameB64" in req ? req.nameB64 : b64(req.name.trim());
   if (nameB64 === entry.name) return refuse("invalid", "That is already its name.", "unchanged");
   const at = `client_list.[mac=${entry.mac}].name`;
@@ -137,7 +148,10 @@ export async function renameClient(
     // Puts the old name back. user_set_name_type stays true (write-only flag).
     restore: (snap) => {
       const old = entryAt(entry.mac)(snap);
-      return buildRename(old, old.name ?? "");
+      if (old.name === undefined) {
+        throw new GateRefusedError("bad_spec", "the client has no name in the snapshot");
+      }
+      return buildRename(old, old.name);
     },
   });
 }
@@ -201,6 +215,10 @@ export async function blockClient(
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
+  // Sent exactly as read: no made-up name or type.
+  if (entry.name === undefined || entry.client_type === undefined) {
+    return refuse("conflict", "The Deco did not report this device's name or type.", "unsupported");
+  }
   const why =
     findBlocked(ctx, entry.mac) !== undefined
       ? { reason: "already_blocked", message: "That device is already blocked." }
@@ -208,13 +226,12 @@ export async function blockClient(
         ? { reason: "list_full", message: "The block list is full." }
         : blockGuard({ mac: entry.mac, ip: entry.online && entry.ip ? entry.ip : null }, ctx.guard);
   if (why) return refuse("conflict", why.message, why.reason);
-  // What the block list should now hold for it (buildBlock's fallbacks).
-  const sent = { name: entry.name ?? "", client_type: entry.client_type ?? "other" };
+  const sent = { name: entry.name, client_type: entry.client_type };
   return submit(deps, {
     area: "clients",
     write: "CLIENT_LIST_BLOCK",
     read: "BLOCKED_LIST_GET",
-    body: buildBlock(entry),
+    body: buildBlock({ mac: entry.mac, ...sent }),
     // The count, so an unreadable MAC form still shows the write took (and the
     // restore runs); `verify` finds the entry by macKey.
     paths: ["client_list.#"],
@@ -267,7 +284,9 @@ export async function unblockClient(
       const list = (
         snap as { client_list?: { mac: string; name?: string; client_type?: string }[] }
       ).client_list;
-      return buildBlock(list?.find((c) => c.mac === mac) ?? entry);
+      // The 0x4018 entry, which may outlive its 0x4012 one (deco-local's fallback).
+      const e = list?.find((c) => c.mac === mac) ?? entry;
+      return buildBlock({ mac, name: e.name ?? "", client_type: e.client_type ?? "other" });
     },
     restoreWrite: "CLIENT_LIST_BLOCK",
   });

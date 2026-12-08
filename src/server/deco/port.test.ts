@@ -58,13 +58,13 @@ describe("write", () => {
   it("refuses a write below m4-verified unless allowUnverified", async () => {
     const s = fakeSession();
     const port = createLivePort(s);
-    const t = () => mintGateTicket({ area: "clients", jobId: 1 });
-    expect((await refusal(port.write("CLIENT_LIST_SET", BODY, { ticket: t() }))).reason).toBe(
-      "unverified",
-    );
+    const t = () => mintGateTicket({ area: "ipv6-firewall", jobId: 1 });
+    expect(
+      (await refusal(port.write("IPV6_FIREWALL_LIST_ADD", BODY, { ticket: t() }))).reason,
+    ).toBe("unverified");
     expect(s.write).not.toHaveBeenCalled();
-    await port.write("CLIENT_LIST_SET", BODY, { ticket: t(), allowUnverified: true });
-    expect(s.write).toHaveBeenCalledWith(0x4013, BODY, expect.anything(), {
+    await port.write("IPV6_FIREWALL_LIST_ADD", BODY, { ticket: t(), allowUnverified: true });
+    expect(s.write).toHaveBeenCalledWith(0x4231, BODY, expect.anything(), {
       existingLinkOnly: undefined,
     });
   });

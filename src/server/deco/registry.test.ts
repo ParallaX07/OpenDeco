@@ -57,6 +57,9 @@ describe("registry", () => {
           "IP_RESERVATION_LIST_ADD",
           "IP_RESERVATION_MODIFY",
           "IP_RESERVATION_LIST_REMOVE",
+          "CLIENT_LIST_SET",
+          "CLIENT_LIST_BLOCK",
+          "BLOCKED_LIST_UNBLOCK",
         ].includes(w.name)
           ? "m4-verified"
           : "upstream-verified",

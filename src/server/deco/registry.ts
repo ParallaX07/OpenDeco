@@ -182,12 +182,21 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // gate will tell them apart from main-network writes by body when the Wi-Fi
   // feature enables them.
   write("WIRELESS_SET", 0x4008, { area: "wifi", disruptive: true, reads: ["WIRELESS_GET"] }),
-  write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }),
-  write("CLIENT_LIST_BLOCK", 0x4017, {
-    area: "clients",
-    reads: ["CLIENT_LIST_GET", "BLOCKED_LIST_GET"],
-  }),
-  write("BLOCKED_LIST_UNBLOCK", 0x4019, { area: "clients", reads: ["BLOCKED_LIST_GET"] }),
+  // m4-verified 2026-12-09 (jobs 17-20, docs/capabilities.md). CLIENT_LIST_SET's
+  // grade covers the rename shape only; the feature refuses the device-type shape.
+  write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }, "m4-verified"),
+  write(
+    "CLIENT_LIST_BLOCK",
+    0x4017,
+    { area: "clients", reads: ["CLIENT_LIST_GET", "BLOCKED_LIST_GET"] },
+    "m4-verified",
+  ),
+  write(
+    "BLOCKED_LIST_UNBLOCK",
+    0x4019,
+    { area: "clients", reads: ["BLOCKED_LIST_GET"] },
+    "m4-verified",
+  ),
   write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }, "m4-verified"),
   write(
     "IP_RESERVATION_LIST_ADD",
