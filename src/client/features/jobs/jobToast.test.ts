@@ -1,0 +1,62 @@
+import type { WriteJobState } from "@shared/schemas/jobs";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { makeJob } from "@/test/fixtures";
+import { jobText, jobToastId, showJobToast } from "./jobToast";
+
+vi.mock("sonner", () => ({
+  toast: { loading: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+}));
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("jobText", () => {
+  it.each<[WriteJobState, string]>([
+    ["queued", "waiting for its turn"],
+    ["snapshotting", "saving the current settings"],
+    ["sending", "sending"],
+    ["verifying", "verifying"],
+    ["done", "done"],
+    ["restored", "restored the previous value"],
+  ])("describes %s", (state, text) => {
+    expect(jobText(makeJob({ state }), null)).toContain(text);
+  });
+
+  it("router busy shows the live countdown", () => {
+    expect(jobText(makeJob({ state: "router_busy" }), 12)).toContain("retrying in 12 s");
+  });
+
+  it("failed shows the reason", () => {
+    const job = makeJob({ state: "failed", error: "read-back did not match" });
+    expect(jobText(job, null)).toContain("failed, read-back did not match");
+  });
+});
+
+describe("showJobToast", () => {
+  it("updates one toast per job in place, by id", () => {
+    const job = makeJob({ state: "sending" });
+    showJobToast(job, null, () => {});
+    showJobToast({ ...job, state: "verifying" }, null, () => {});
+    const ids = vi.mocked(toast.loading).mock.calls.map((c) => c[1]?.id);
+    expect(ids).toEqual([jobToastId(job), jobToastId(job)]);
+  });
+
+  it("in flight cannot be swiped away; done auto-closes", () => {
+    showJobToast(makeJob({ state: "router_busy" }), 3, () => {});
+    expect(vi.mocked(toast.loading).mock.calls[0]![1]).toMatchObject({
+      duration: Infinity,
+      dismissible: false,
+    });
+    showJobToast(makeJob({ state: "done" }), null, () => {});
+    expect(vi.mocked(toast.success).mock.calls[0]![1]?.duration).not.toBe(Infinity);
+  });
+
+  it("failed stays until closed, and closing clears the job", () => {
+    const onClose = vi.fn();
+    showJobToast(makeJob({ state: "failed", error: "x" }), null, onClose);
+    const opts = vi.mocked(toast.error).mock.calls[0]![1]!;
+    expect(opts).toMatchObject({ duration: Infinity, closeButton: true });
+    opts.onDismiss?.({} as never);
+    expect(onClose).toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,5 @@
 import { Info } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 // What each write area is called in the app's menus.
 export const AREA_LABEL: Record<string, string> = {
@@ -17,15 +18,17 @@ export const writesOffText = (area: string): string =>
 export function WritesOffNote({ area, show }: { area: string; show: boolean }) {
   if (!show) return null;
   return (
-    <p
-      className="flex items-start gap-2 rounded-xl bg-brand-tonal px-3 py-2 text-[13px] text-brand-ink"
+    <Alert
+      role="note"
+      className="rounded-xl border-0 bg-brand-tonal text-brand-ink"
       data-testid="writes-off-note"
     >
-      <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>
-        {writesOffText(area)} Add <code className="rounded bg-surface/60 px-1">{area}</code> to
-        DECO_WRITES to switch them on; until then this is read-only.
-      </span>
-    </p>
+      <Info aria-hidden />
+      <AlertTitle>{writesOffText(area)}</AlertTitle>
+      <AlertDescription className="text-[13px] text-brand-ink/80">
+        Add <code className="rounded bg-surface/60 px-1">{area}</code> to DECO_WRITES to switch them
+        on; until then this is read-only.
+      </AlertDescription>
+    </Alert>
   );
 }

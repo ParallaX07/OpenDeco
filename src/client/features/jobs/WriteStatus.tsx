@@ -7,11 +7,11 @@ import { useCountdown } from "@/hooks/useCountdown";
 import { useStatus } from "@/hooks/useStatus";
 import { api } from "@/lib/api";
 import { isTerminal, useJobsStore } from "@/stores/jobs";
-import { WriteStatusView } from "./WriteStatusView";
+import { showJobToast } from "./jobToast";
 
 // Keeps the jobs store in step with the server: tracks the active job from
 // /api/status, polls /api/jobs/:id until it ends, clears a done job after a
-// short linger. Call it once, in the app frame. A feature that starts a write calls useJobsStore.track(id).
+// short linger, and shows the job as a toast. Call it once, in the app frame. A feature that starts a write calls useJobsStore.track(id).
 export function useJobSync() {
   const { data: status } = useStatus();
   const { trackedId, current, track, setCurrent, clear } = useJobsStore();
@@ -38,18 +38,16 @@ export function useJobSync() {
     const id = setTimeout(clear, DONE_LINGER_MS);
     return () => clearTimeout(id);
   }, [current?.state, current?.id, clear]);
+
+  useJobToast();
 }
 
-export function WriteStatus({ className }: { className?: string }) {
+// Mirrors the current job into its toast (jobToast.ts). Call once, with useJobSync.
+export function useJobToast() {
   const current = useJobsStore((s) => s.current);
   const clear = useJobsStore((s) => s.clear);
   const secondsLeft = useCountdown(current?.state === "router_busy" ? current.busyUntil : null);
-  return (
-    <WriteStatusView
-      job={current}
-      secondsLeft={secondsLeft}
-      onDismiss={clear}
-      className={className}
-    />
-  );
+  useEffect(() => {
+    if (current) showJobToast(current, secondsLeft, clear);
+  }, [current, secondsLeft, clear]);
 }
