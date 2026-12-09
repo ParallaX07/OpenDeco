@@ -304,7 +304,7 @@ export function createGate(deps: GateDeps): Gate {
     ) {
       await new Promise((resolve) => setTimeout(resolve, limits.wifiReadbackSettleMs));
       try {
-        current = await port.read(job.readName);
+        current = await port.read(job.readName, { existingLinkOnly: true });
         after = pickPaths(current, paths);
         bad = mismatches(after, expected);
       } catch {
