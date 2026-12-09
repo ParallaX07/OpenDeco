@@ -183,11 +183,10 @@ export const saveBeamforming = toggle("BEAMFORMING_SET", "BEAMFORMING_GET");
 export async function saveSchedule(
   deps: Deps,
   req: z.infer<typeof scheduleRequestSchema>,
-  opts: { asRead?: boolean } = {},
 ): Promise<Started> {
   deps.reads.invalidate("WIFI_SCHEDULE_SETTINGS_GET");
   const current = (await deps.reads.get("WIFI_SCHEDULE_SETTINGS_GET")).value;
-  const built = buildScheduleBody(req, current, opts.asRead);
+  const built = buildScheduleBody(req, current);
   if (!built.ok) return refusedBody(built);
   const started = await submit(
     deps,
@@ -196,7 +195,9 @@ export async function saveSchedule(
       write: "WIFI_SCHEDULE_SETTINGS_SET",
       read: "WIFI_SCHEDULE_SETTINGS_GET",
       body: built.body,
-      paths: leafPaths(built.body.params),
+      // has_set_wifi_schedule is sent (true) but not verified: the router flips it to true
+      // itself on any schedule write (live job 43, 2026-12-09: a write-back of false read back true).
+      paths: leafPaths(built.body.params).filter((p) => p !== "has_set_wifi_schedule"),
       disruptive: true,
       confirm: req.confirm,
     },

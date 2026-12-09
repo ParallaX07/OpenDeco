@@ -314,7 +314,11 @@ describe("extras", () => {
     await ctx.gate.settled();
     ctx.deco.sent.length = 0;
     expect(ctx.deco.sent).toEqual([]);
-    expect((await run(ctx, "/api/wifi/schedule", { ...body, confirm: "wifi" })).state).toBe("done");
+    const job = await run(ctx, "/api/wifi/schedule", { ...body, confirm: "wifi" });
+    expect(job.state).toBe("done");
+    // the router flips has_set_wifi_schedule itself (live job 43): it is sent but not verified
+    expect(JSON.parse(job.expectedJson)).not.toHaveProperty("has_set_wifi_schedule");
+    expect(JSON.parse(job.expectedJson)).toHaveProperty("time_begin");
     expect(ctx.deco.get("WIFI_SCHEDULE_SETTINGS_GET")).toEqual({
       has_set_wifi_schedule: true,
       enable: true,

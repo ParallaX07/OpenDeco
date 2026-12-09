@@ -91,15 +91,13 @@ export function buildMainBody(req: z.infer<typeof mainRequestSchema>, read: Wire
 export function buildScheduleBody(
   req: z.infer<typeof scheduleRequestSchema>,
   read: unknown,
-  // A write-back (live script): `has_set_wifi_schedule` as read, not forced true.
-  asRead = false,
 ): Built {
   const r = read as Obj | null;
   const keys = ["has_set_wifi_schedule", "enable", "time_begin", "time_end", "enable_band2_4"];
   if (!r || keys.some((k) => !(k in r))) return no("The Deco did not report the Wi-Fi schedule");
   // The full 5 keys, `has_set_wifi_schedule` true as the app sends it on save.
   return envelope({
-    has_set_wifi_schedule: asRead ? r.has_set_wifi_schedule : true,
+    has_set_wifi_schedule: true,
     enable: req.enabled,
     time_begin: req.timeBegin,
     time_end: req.timeEnd,

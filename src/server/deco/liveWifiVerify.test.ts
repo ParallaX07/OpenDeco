@@ -94,12 +94,12 @@ describe("planStep", () => {
     expect(bodies("guest-off", on)).toHaveLength(1);
   });
 
-  it("extras: write-back first, then flip, then restore; the schedule is an as-read write-back", () => {
+  it("extras: write-back first, then flip, then restore; the schedule is a write-back with has_set_wifi_schedule true", () => {
     expect(bodies("fast-roaming").map((p) => p.enable)).toEqual([false, true, false]);
     expect(bodies("beamforming").map((p) => p.enable)).toEqual([true, false, true]);
     expect(bodies("schedule")).toEqual([
       {
-        has_set_wifi_schedule: false,
+        has_set_wifi_schedule: true,
         enable: false,
         time_begin: 0,
         time_end: 420,

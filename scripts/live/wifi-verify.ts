@@ -15,7 +15,7 @@
 //   guest-duration  guest off: 3600 (or 14400), then the read value
 //   fast-roaming    write-back of the read value, flip, restore
 //   beamforming     write-back of the read value, flip, restore
-//   schedule        as-read write-back only (has_set_wifi_schedule as read)   needs --confirm wifi
+//   schedule        write-back of the read schedule (has_set_wifi_schedule true, as the panel sends) needs --confirm wifi
 //   main-hide       Hide Network flipped, then restored                       needs --confirm wifi
 //   main-text       name + password to --ssid/WIFI_TEMP_PASSWORD, then the read ones  needs --confirm wifi
 //   band            --band off, then on (the other band must be on)           needs --confirm wifi
@@ -222,9 +222,9 @@ export function planStep(step: Step, reads: Reads, opts: StepOpts = {}): Plan {
         return no(`the read schedule is not writable (${req.error.issues[0]?.message})`);
       out.push({
         kind: "schedule",
-        label: "write-back of the read schedule (has_set_wifi_schedule as read)",
+        label: "write-back of the read schedule (has_set_wifi_schedule true, as the panel sends)",
         req: req.data,
-        body: unwrap(buildScheduleBody(req.data, reads.schedule, true), "schedule"),
+        body: unwrap(buildScheduleBody(req.data, reads.schedule), "schedule"),
       });
       return { ok: true, requests: out };
     }
@@ -527,7 +527,7 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
         case "beamforming":
           return saveBeamforming(deps2, r.req);
         case "schedule":
-          return saveSchedule(deps2, r.req, { asRead: true });
+          return saveSchedule(deps2, r.req);
       }
     };
 
