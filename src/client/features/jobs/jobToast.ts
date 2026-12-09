@@ -2,8 +2,23 @@ import { DONE_LINGER_MS } from "@shared/polling";
 import type { JobView } from "@shared/schemas/jobs";
 import { toast } from "sonner";
 
+// What each write is called on screen; registry names are internal.
+const WRITE_LABEL: Record<string, string> = {
+  AUTO_LED_SET: "LED",
+  IPV6_SET: "IPv6 settings",
+  IPV6_FIREWALL_LIST_ADD: "Add firewall rule",
+  IPV6_FIREWALL_LIST_REMOVE: "Remove firewall rule",
+  WIRELESS_SET: "Wi-Fi settings",
+  CLIENT_LIST_SET: "Client settings",
+  CLIENT_LIST_BLOCK: "Block device",
+  BLOCKED_LIST_UNBLOCK: "Unblock device",
+  IP_RESERVATION_LIST_ADD: "Add reservation",
+  IP_RESERVATION_MODIFY: "Edit reservation",
+  IP_RESERVATION_LIST_REMOVE: "Remove reservation",
+};
+
 export function jobText(job: JobView, secondsLeft: number | null): string {
-  const what = job.name;
+  const what = WRITE_LABEL[job.name] ?? job.name;
   switch (job.state) {
     case "queued":
       return `${what}: waiting for its turn`;

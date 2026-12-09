@@ -26,6 +26,12 @@ describe("jobText", () => {
     expect(jobText(makeJob({ state: "router_busy" }), 12)).toContain("retrying in 12 s");
   });
 
+  it("names the write for people, not by its registry name", () => {
+    expect(jobText(makeJob({ name: "CLIENT_LIST_BLOCK", state: "done" }), null)).toBe(
+      "Block device: done",
+    );
+  });
+
   it("failed shows the reason", () => {
     const job = makeJob({ state: "failed", error: "read-back did not match" });
     expect(jobText(job, null)).toContain("failed, read-back did not match");
