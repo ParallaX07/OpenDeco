@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DONE_LINGER_MS, JOB_POLL_MS } from "@shared/polling";
 import { queryKeys } from "@shared/query-keys";
 import { jobViewSchema } from "@shared/schemas/jobs";
@@ -38,6 +38,22 @@ export function useJobSync() {
     const id = setTimeout(clear, DONE_LINGER_MS);
     return () => clearTimeout(id);
   }, [current?.state, current?.id, clear]);
+
+  // The server caches router reads and drops them when a job ends: refetch
+  // every data view then.
+  const qc = useQueryClient();
+  const endedKey = current && isTerminal(current.state) ? `${current.id}:${current.state}` : null;
+  useEffect(() => {
+    if (!endedKey) return;
+    for (const queryKey of [
+      queryKeys.status,
+      queryKeys.overview,
+      queryKeys.clients,
+      queryKeys.ipv6,
+    ]) {
+      void qc.invalidateQueries({ queryKey });
+    }
+  }, [endedKey, qc]);
 
   useJobToast();
 }

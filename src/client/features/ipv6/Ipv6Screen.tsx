@@ -1,14 +1,11 @@
 import { DIAL_TYPE_LABELS, type Ipv6View } from "@shared/schemas/ipv6";
-import { useQueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@shared/query-keys";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStatus } from "@/hooks/useStatus";
-import { isTerminal, useJobsStore } from "@/stores/jobs";
 import { AddRuleFlow, RemoveRuleConfirm } from "./FirewallDialogs";
 import { FirewallList } from "./FirewallList";
 import { SettingsForm } from "./SettingsForm";
@@ -60,7 +57,6 @@ function Skeletons() {
 }
 
 export function Ipv6Screen() {
-  const qc = useQueryClient();
   const { data: status } = useStatus();
   const writesOn = status?.writes.includes("ipv6") ?? false;
   const fwWritesOn = status?.writes.includes("ipv6-firewall") ?? false;
@@ -72,20 +68,12 @@ export function Ipv6Screen() {
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
 
-  // The router's answer is cached server-side for up to a poll window; once a
-  // job ends the server drops it, so refetch.
-  const job = useJobsStore((s) => s.current);
-  const ended = job && isTerminal(job.state) ? `${job.id}:${job.state}` : null;
-  useEffect(() => {
-    if (ended) void qc.invalidateQueries({ queryKey: queryKeys.ipv6 });
-  }, [ended, qc]);
-
   const view = ipv6.data;
   const busy = save.isPending || add.isPending || remove.isPending;
   return (
     <div className="max-w-160">
       <SubPageBar title="IPv6" backTo="/more/internet-connection" />
-      <Freshness readAt={view?.readAt} stale={view?.stale} />
+      <Freshness readAt={view?.readAt} stale={view?.stale || ipv6.isError} />
       <div className="flex flex-col gap-3">
         {ipv6.isPending ? (
           <Skeletons />

@@ -22,21 +22,46 @@ export type Wiring = {
   close(): Promise<void>;
 };
 
+// The gate's port: the raw router port, never the cached one (a cached read
+// could satisfy a verify). It forwards reads and writes unchanged. Reads taken
+// while the post-write lockout runs, after the gate has sent a write (the
+// verify read-back), are also copied into the cached port, which only feeds the
+// app's own reads. Pre-write snapshot reads are never copied.
+export function createGatePort(
+  raw: RouterPort,
+  cached: { remember(name: string, value: unknown): void },
+  lockout: { locked(): boolean },
+): RouterPort {
+  let written = false;
+  return {
+    async read(name, opts) {
+      const value = await raw.read(name, opts);
+      if (!lockout.locked()) written = false;
+      else if (written) cached.remember(name, value);
+      return value;
+    },
+    write(name, body, opts) {
+      written = true;
+      return raw.write(name, body, opts);
+    },
+  };
+}
+
 export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const router = await createRouter(env, db);
   const lockout = createLockout();
-  // The gate reads and writes through the raw port.
+  const port = withReadCache(router.port, lockout);
+  const gatePort = createGatePort(router.port, port, lockout);
   const gate = createGate({
     db,
     mode: env.DECO_MODE,
-    port: router.port,
+    port: gatePort,
     session: router.session,
     lockout,
     enabledAreas: env.DECO_WRITES,
   });
   // A restart mid-job finishes at the verify step before anything new is written.
   void gate.resume().catch((err) => log.error("resuming write jobs failed", err));
-  const port = withReadCache(router.port, lockout);
   return {
     port,
     session: router.session,

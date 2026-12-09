@@ -19,7 +19,12 @@ export function useSessionActions() {
   const closeDialog = useUiStore((s) => s.closeDialog);
   const refresh = (message: string) => () => {
     toast.success(message);
-    return qc.invalidateQueries({ queryKey: queryKeys.status });
+    // The data views may have been served stale while the session was unusable.
+    return Promise.all(
+      [queryKeys.status, queryKeys.overview, queryKeys.clients, queryKeys.ipv6].map((queryKey) =>
+        qc.invalidateQueries({ queryKey }),
+      ),
+    );
   };
   const post = (path: string, body?: unknown) => api(path, okSchema, { method: "POST", body });
 

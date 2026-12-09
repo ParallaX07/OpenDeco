@@ -20,7 +20,7 @@ import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card } from "@/features/ipv6/rows";
 import { showMac, TypeIcon } from "./clientUi";
-import { useBlocked, useRefreshOnJobEnd, useUnblock } from "./useClientActions";
+import { useBlocked, useUnblock } from "./useClientActions";
 
 export function BlockedList(p: {
   view: BlockedView;
@@ -89,7 +89,6 @@ export function BlockedScreen() {
   const q = useBlocked();
   const writesOn = useWritesOn("clients");
   const unblock = useUnblock();
-  useRefreshOnJobEnd();
   return (
     <div className="max-w-160">
       <SubPageBar title="Block List" />

@@ -76,7 +76,7 @@ function Clients() {
           <Card role="complementary" aria-label="Client detail" className="min-h-80">
             <CardContent>
               {selected ? (
-                <ClientDetail client={selected} />
+                <ClientDetail key={selected.mac} client={selected} />
               ) : (
                 <Empty className="py-10">
                   <EmptyDescription className="text-ink-muted">
@@ -90,7 +90,7 @@ function Clients() {
           <Sheet open={selected !== undefined} onOpenChange={(open) => !open && close()}>
             <SheetContent>
               <SheetTitle className="sr-only">Client detail</SheetTitle>
-              {selected ? <ClientDetail client={selected} /> : null}
+              {selected ? <ClientDetail key={selected.mac} client={selected} /> : null}
             </SheetContent>
           </Sheet>
         )}

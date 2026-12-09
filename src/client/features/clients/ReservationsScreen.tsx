@@ -18,7 +18,6 @@ import { ReservationDialog, type ReservationTarget } from "./ReservationDialog";
 import {
   useAddReservation,
   useEditReservation,
-  useRefreshOnJobEnd,
   useRemoveReservation,
   useReservations,
 } from "./useClientActions";
@@ -130,7 +129,6 @@ export function ReservationsScreen() {
   const remove = useRemoveReservation();
   const [target, setTarget] = useState<ReservationTarget | null>(null);
   const [removing, setRemoving] = useState<Entry | null>(null);
-  useRefreshOnJobEnd();
   const pending = add.isPending || edit.isPending || remove.isPending;
   // Clients without a reservation (matched on the MAC as the router sends it).
   const reserved = new Set(q.data?.reservations.map((r) => r.mac.toLowerCase()));

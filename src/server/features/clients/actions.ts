@@ -80,7 +80,12 @@ function preflight(deps: ActionDeps, area: string): Started | undefined {
   }
 }
 
-const WATCHED = ["CLIENT_LIST_GET", "BLOCKED_LIST_GET", "IP_RESERVATION_LIST_GET"];
+const WATCHED = [
+  "CLIENT_LIST_GET",
+  "BLOCKED_LIST_GET",
+  "IP_RESERVATION_LIST_GET",
+  "CLIENT_LEASE_GET",
+];
 
 function submit(deps: ActionDeps, spec: WriteSpec): Started {
   try {

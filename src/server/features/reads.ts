@@ -56,6 +56,9 @@ export function createReads(deps: {
   const entries = new Map<string, { value: unknown; readAt: number }>();
   const inflight = new Map<string, Promise<ReadResult>>();
   const failedAt = new Map<string, number>();
+  // Bumped by invalidate(): a read that started before it must not be cached.
+  const generation = new Map<string, number>();
+  const genOf = (name: string) => generation.get(name) ?? 0;
 
   const fallback = (name: string, state: SessionState, retryAt: number | null): ReadResult => {
     const e = entries.get(name);
@@ -65,6 +68,7 @@ export function createReads(deps: {
 
   async function fetchOne(name: string): Promise<ReadResult> {
     const started = now();
+    const gen = genOf(name);
     try {
       const value = await port.read(name);
       const took = now() - started;
@@ -76,6 +80,9 @@ export function createReads(deps: {
         return { value, readAt: e?.readAt ?? now(), stale: true };
       }
       const readAt = now();
+      // Invalidated while this read was out: it may predate a write. Hand it to
+      // its waiters but never cache it.
+      if (gen !== genOf(name)) return { value, readAt, stale: true };
       entries.set(name, { value, readAt });
       failedAt.delete(name);
       return { value, readAt, stale: false };
@@ -90,7 +97,8 @@ export function createReads(deps: {
         err instanceof SessionUnavailableError ? err.retryAt : st.retryAt,
       );
     } finally {
-      inflight.delete(name);
+      // Only our own entry: invalidate() may have dropped it for a newer read.
+      if (gen === genOf(name)) inflight.delete(name);
     }
   }
 
@@ -99,17 +107,20 @@ export function createReads(deps: {
       for (const n of names) {
         entries.delete(n);
         failedAt.delete(n);
+        inflight.delete(n);
+        generation.set(n, genOf(n) + 1);
       }
     },
     async get(name) {
       const t = now();
       const e = entries.get(name);
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
+      // An unusable session serves the cache as stale, never as fresh.
+      const st = session.status();
+      if (!READABLE.has(st.state)) return fallback(name, st.state, st.retryAt);
       if (e && t - e.readAt < ttl) return { value: e.value, readAt: e.readAt, stale: false };
       const pending = inflight.get(name);
       if (pending) return pending;
-      const st = session.status();
-      if (!READABLE.has(st.state)) return fallback(name, st.state, st.retryAt);
       const failed = failedAt.get(name);
       if (failed !== undefined && t - failed < limits.readFailureBackoffMs) {
         return fallback(name, st.state, st.retryAt);

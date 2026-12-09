@@ -1,7 +1,10 @@
 // Cached-read fallback for the app's reads. While the write gate's lockout is
 // running (the control port is shut after a write) a read is answered from the
 // last successful read of that name instead of knocking on the locked port.
-// The gate itself reads through the raw port, never this wrapper.
+// The gate itself reads through the raw port, never this wrapper: nothing in
+// this cache can satisfy a verify. remember() only feeds this cache, which the
+// app's reads use; the gate's read-back is copied in by wiring.ts so the app
+// sees the new value during the lockout, and the gate never reads it back.
 
 import type { RouterPort } from "./port.ts";
 
@@ -15,6 +18,8 @@ export class RouterBusyError extends Error {
 export type CachedPort = RouterPort & {
   // True when the last read of `name` was served from cache.
   isStale(name: string): boolean;
+  // Stores a value read elsewhere (the gate's read-back) as the last read of `name`.
+  remember(name: string, value: unknown): void;
 };
 
 export function withReadCache(port: RouterPort, lockout: { locked(): boolean }): CachedPort {
@@ -34,5 +39,9 @@ export function withReadCache(port: RouterPort, lockout: { locked(): boolean }):
     },
     write: (name, body, opts) => port.write(name, body, opts),
     isStale: (name) => stale.has(name),
+    remember(name, value) {
+      cache.set(name, value);
+      stale.delete(name);
+    },
   };
 }

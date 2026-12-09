@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { RouterPort } from "../deco/port.ts";
+import { createReads } from "./reads.ts";
+
+const session = { status: () => ({ state: "connected", retryAt: null }) as never };
+
+describe("reads cache and invalidate", () => {
+  it("does not cache a read that was in flight when invalidate ran", async () => {
+    let value = "old";
+    let release!: () => void;
+    let held = true;
+    const port: RouterPort = {
+      async read() {
+        const seen = value;
+        if (held) await new Promise<void>((r) => (release = r));
+        return seen;
+      },
+      write: async () => undefined,
+    };
+    const reads = createReads({ port, session, now: () => 0 });
+    const first = reads.get("IP_RESERVATION_LIST_GET"); // starts before the write
+    await Promise.resolve();
+    value = "new"; // the write lands
+    reads.invalidate("IP_RESERVATION_LIST_GET");
+    held = false;
+    release();
+    await first;
+    expect((await reads.get("IP_RESERVATION_LIST_GET")).value).toBe("new");
+  });
+
+  it("a read started after invalidate is cached while the older one is ignored", async () => {
+    let calls = 0;
+    const port: RouterPort = { read: async () => ++calls, write: async () => undefined };
+    const reads = createReads({ port, session, now: () => 0 });
+    await reads.get("X");
+    reads.invalidate("X");
+    expect((await reads.get("X")).value).toBe(2);
+    expect((await reads.get("X")).value).toBe(2);
+    expect(calls).toBe(2);
+  });
+
+  it("serves a cached value as stale, not fresh, while the session is unusable", async () => {
+    let state = "connected";
+    const sess = { status: () => ({ state, retryAt: 5 }) as never };
+    const port: RouterPort = { read: async () => "v", write: async () => undefined };
+    const reads = createReads({ port, session: sess, now: () => 0 });
+    expect((await reads.get("X")).stale).toBe(false);
+    state = "released_for_app";
+    expect(await reads.get("X")).toMatchObject({ value: "v", stale: true });
+  });
+});

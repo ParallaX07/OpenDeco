@@ -49,6 +49,12 @@ export type AppOptions = {
 export function createApp(env: Env, options: AppOptions = {}) {
   const app = new Hono();
 
+  // The API is live data: never let a browser or proxy reuse an answer.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
   // Never put error details in the response; they go to the redacted log.
   app.onError((err, c) => {
     log.error("unhandled error", c.req.method, c.req.path, err);

@@ -71,6 +71,15 @@ describe("auth", () => {
   });
 });
 
+describe("caching headers", () => {
+  it("every /api response is no-store, errors included", async () => {
+    const { api, app } = await mk();
+    expect((await api("/api/overview")).headers.get("cache-control")).toBe("no-store");
+    expect((await api("/api/nope")).headers.get("cache-control")).toBe("no-store");
+    expect((await app.request("/api/overview")).headers.get("cache-control")).toBe("no-store");
+  });
+});
+
 describe("GET /api/overview", () => {
   it("builds nodes, counts, WAN and speed from the fixtures", async () => {
     const { api } = await mk();

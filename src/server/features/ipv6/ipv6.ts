@@ -275,7 +275,7 @@ export async function saveSettings(
     }
   }
   const finished = Promise.all(started.map((s) => s.finished)).finally(() =>
-    reads.invalidate("IPV6_GET", "INTERNET_GET", "IPV6_FIREWALL_LIST_GET"),
+    reads.invalidate("IPV6_GET", "INTERNET_GET", "IPV4_GET", "IPV6_FIREWALL_LIST_GET"),
   );
   const jobIds = started.map((s) => s.jobId);
   return { ok: true, jobId: jobIds[0]!, jobIds, warning, finished };

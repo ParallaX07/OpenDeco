@@ -437,6 +437,18 @@ describe("reservations", () => {
   const list = async (api: Api) =>
     reservationViewSchema.parse(await (await api("/api/reservations")).json());
 
+  it("lists the new entry and the removal right after each job, from a warm cache", async () => {
+    const { api } = await mk();
+    const before = (await list(api)).reservations.length; // cached before the write
+    const mac = "02-00-00-00-00-01";
+    await waitJob(await post(api, "/api/reservations", { mac, ip: "192.168.68.240" }));
+    const added = (await list(api)).reservations;
+    expect(added).toHaveLength(before + 1);
+    expect(added.map((r) => r.mac)).toContain(mac);
+    await waitJob(await post(api, "/api/reservations/remove", { mac }));
+    expect((await list(api)).reservations).toHaveLength(before);
+  });
+
   it("adds a custom MAC (normalised), edits its address and removes it", async () => {
     const { api, deco } = await mk();
     const add = await waitJob(

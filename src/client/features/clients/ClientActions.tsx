@@ -32,7 +32,6 @@ import {
   useBlock,
   useClientDetail,
   useEditReservation,
-  useRefreshOnJobEnd,
   useRemoveReservation,
   useRename,
   useSaveMeta,
@@ -381,7 +380,6 @@ export function ClientActions({ client }: { client: ClientView }) {
   const edit = useEditReservation();
   const remove = useRemoveReservation();
   const meta = useSaveMeta(client.mac);
-  useRefreshOnJobEnd();
   const pending = [rename, block, unblock, add, edit, remove, meta].some((m) => m.isPending);
   if (isPending) return <ActionsSkeleton />;
   if (!detail) return null;

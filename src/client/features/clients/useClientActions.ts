@@ -9,10 +9,9 @@ import {
   type DeviceMeta,
 } from "@shared/schemas/clients";
 import { jobStartedSchema } from "@shared/schemas/ipv6";
-import { useEffect } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { isTerminal, useJobsStore } from "@/stores/jobs";
+import { useJobsStore } from "@/stores/jobs";
 
 const common = {
   refetchInterval: NETWORK_POLL_MS,
@@ -25,6 +24,8 @@ export function useClientDetail(mac: string) {
     queryKey: queryKeys.clientDetail(mac),
     queryFn: () => api(`/api/clients/${encodeURIComponent(mac)}`, clientDetailViewSchema),
     ...common,
+    // Never show the previous device's detail while this one loads.
+    placeholderData: undefined,
   });
 }
 
@@ -42,17 +43,6 @@ export function useReservations() {
     queryFn: () => api("/api/reservations", reservationViewSchema),
     ...common,
   });
-}
-
-// The server caches router reads for up to a poll window and drops them when a
-// job ends, so refetch every client view then.
-export function useRefreshOnJobEnd(): void {
-  const qc = useQueryClient();
-  const job = useJobsStore((s) => s.current);
-  const ended = job && isTerminal(job.state) ? `${job.id}:${job.state}` : null;
-  useEffect(() => {
-    if (ended) void qc.invalidateQueries({ queryKey: queryKeys.clients });
-  }, [ended, qc]);
 }
 
 // POST a write; the answer is the job id, which the write status area follows.
