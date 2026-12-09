@@ -109,7 +109,10 @@ export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
 
 // Guarded opcodes a phase has enabled by amendment. An enabled opcode stays in
 // the guarded tier: the gate still demands a typed confirmation word for every
-// call (registry `confirmWord`).
+// call (registry `confirmWord`). One body-level exception: a WIRELESS_SET body
+// that classifyWirelessParams (gate/wirelessBody.ts) proves guest-only is a
+// normal write with no word, once 0x4008 is enabled here; every other
+// WIRELESS_SET body keeps the word or is refused.
 export const ENABLED_GUARDED: ReadonlySet<number> = new Set<number>([
   // IPV6_SET: enabled for the IPv6 feature by amendment, 2026-12-08.
   0x4007,

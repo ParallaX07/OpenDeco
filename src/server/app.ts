@@ -8,6 +8,7 @@ import { mountAuth } from "./auth/panelAuth.ts";
 import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
 import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
+import { mountWifiRoutes } from "./features/wifi/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
 import { arpNeighbourMac, type NeighbourMac } from "./features/clients/neighbour.ts";
@@ -101,6 +102,7 @@ export function createApp(env: Env, options: AppOptions = {}) {
           (j) => (j as { enable_ipv6?: unknown } | null)?.enable_ipv6 === true,
         )?.json;
       mountIpv6Routes(app, { reads, gate: { submit }, lastOn });
+      mountWifiRoutes(app, { reads, gate: { submit } });
     }
   }
   if (db) {

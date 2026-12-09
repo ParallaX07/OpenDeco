@@ -48,10 +48,22 @@ export function sameValue(a: unknown, b: unknown): boolean {
   );
 }
 
+// The Deco reads a guest duration back as a string ("-1") although the app
+// sends an int (docs/protocol/wifi.md): the one path compared as a number.
+const NUMERIC_TEXT = /(^|\.)access_duration$/;
+const sameAt = (path: string, a: unknown, b: unknown) =>
+  sameValue(a, b) ||
+  (NUMERIC_TEXT.test(path) &&
+    (typeof a === "string" || typeof a === "number") &&
+    (typeof b === "string" || typeof b === "number") &&
+    a !== "" &&
+    b !== "" &&
+    Number(a) === Number(b));
+
 // The paths whose read-back differs from what it should be (empty = verified).
 export function mismatches(actual: Record<string, unknown>, expected: Record<string, unknown>) {
   return Object.keys(expected).filter(
-    (path) => actual[path] === undefined || !sameValue(actual[path], expected[path]),
+    (path) => actual[path] === undefined || !sameAt(path, actual[path], expected[path]),
   );
 }
 

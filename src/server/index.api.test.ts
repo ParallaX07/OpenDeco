@@ -27,7 +27,7 @@ describe("GET /api/health", () => {
   });
 
   it("parses DECO_WRITES as a list of known areas, off by default", () => {
-    expect(() => parseEnv({ DECO_WRITES: "wifi" })).toThrow(/DECO_WRITES/);
+    expect(() => parseEnv({ DECO_WRITES: "wan" })).toThrow(/DECO_WRITES/);
     expect(() => parseEnv({ DECO_WRITES: "off,led" })).toThrow(/DECO_WRITES/);
     expect(parseEnv({ DECO_WRITES: " OFF " }).DECO_WRITES).toEqual([]);
     expect(parseEnv({}).DECO_WRITES).toEqual([]);

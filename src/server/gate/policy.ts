@@ -6,6 +6,7 @@ import type { Db } from "../db/client.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "../deco/denylist.ts";
 import { getEntry, type RegistryEntry } from "../deco/registry.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
+import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
 
 export type GateRefusal =
   | "area_off"
@@ -57,6 +58,12 @@ export type PolicyInput = {
   allowUnverified: boolean;
   // The typed confirmation word the caller collected (guarded writes only).
   confirm?: string;
+  // The write's params: WIRELESS_SET is sorted (guest / main / refused) by its body.
+  params?: unknown;
+  // Guarded opcodes enabled by amendment. Default: ENABLED_GUARDED. Only tests
+  // pass another set (the gate's `enabledGuarded` dep); the port and the
+  // session always use ENABLED_GUARDED.
+  enabledGuarded?: ReadonlySet<number>;
   stopped: WritesStopped | undefined;
 };
 
@@ -91,12 +98,37 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       `"${entry.name}" is ${entry.grade}, below m4-verified`,
     );
   }
-  if ((entry.guarded || isGuardedOpcode(entry.opcode)) && !ENABLED_GUARDED.has(entry.opcode)) {
+  if (
+    (entry.guarded || isGuardedOpcode(entry.opcode)) &&
+    !(input.enabledGuarded ?? ENABLED_GUARDED).has(entry.opcode)
+  ) {
     throw new GateRefusedError("guarded", `"${entry.name}" is in the guarded tier, not enabled`);
+  }
+  // WIRELESS_SET is one opcode for two risk levels: the body decides. A guest-only partial is a
+  // normal write (no typed word); a main-network body keeps the guarded word; anything else is refused.
+  let guestOnly = false;
+  if (entry.name === "WIRELESS_SET") {
+    const cls = classifyWirelessParams(input.params);
+    if (cls.kind === "refused") {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${cls.why}`);
+    }
+    guestOnly = cls.kind === "guest";
+    // Each shape has its own grade, whatever the opcode's grade says.
+    const weak =
+      cls.kind === "guest"
+        ? cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified")
+        : [];
+    if (weak.length > 0 && !input.allowUnverified) {
+      throw new GateRefusedError(
+        "unverified",
+        `WIRELESS_SET shape ${weak.join(", ")} is below m4-verified`,
+      );
+    }
   }
   // Enabled guarded writes (and any write with a confirmWord) need the typed word, every call. No word on
   // the entry means nothing can satisfy it: refused.
   if (
+    !guestOnly &&
     (entry.guarded || isGuardedOpcode(entry.opcode) || entry.confirmWord) &&
     (!entry.confirmWord || input.confirm !== entry.confirmWord)
   ) {

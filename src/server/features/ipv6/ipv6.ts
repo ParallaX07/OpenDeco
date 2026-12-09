@@ -183,7 +183,7 @@ export type Started =
     }
   | ({ ok: false } & Refusal);
 
-const refuse = (kind: Refusal["kind"], error: string, reason?: string): Started => ({
+export const refuse = (kind: Refusal["kind"], error: string, reason?: string): Started => ({
   ok: false,
   kind,
   error,
@@ -191,7 +191,7 @@ const refuse = (kind: Refusal["kind"], error: string, reason?: string): Started 
 });
 
 // A gate refusal before anything was queued (area off, wrong word, writes stopped, busy).
-function fromGate(err: unknown): Started {
+export function fromGate(err: unknown): Started {
   if (!(err instanceof GateRefusedError)) throw err;
   return refuse(err.reason === "unconfirmed" ? "invalid" : "conflict", err.message, err.reason);
 }

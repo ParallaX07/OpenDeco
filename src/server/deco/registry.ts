@@ -178,10 +178,37 @@ export const REGISTRY: readonly RegistryEntry[] = [
     reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
     confirm: "ipv6-firewall",
   }),
-  // Guarded: not enabled yet. Guest/IoT partials will be normal writes; the
-  // gate will tell them apart from main-network writes by body when the Wi-Fi
-  // feature enables them.
-  write("WIRELESS_SET", 0x4008, { area: "wifi", disruptive: true, reads: ["WIRELESS_GET"] }),
+  // WIRELESS_SET is guarded (not enabled yet). Area `wifi` covers it and the
+  // extras below; the gate sorts a WIRELESS_SET body by content
+  // (gate/wirelessBody.ts): a guest-only partial is a normal write, a body with
+  // a `host` key needs the typed word, anything else is refused. Every one
+  // restarts the radios, so it is disruptive. docs/protocol/wifi.md.
+  write("WIRELESS_SET", 0x4008, {
+    area: "wifi",
+    disruptive: true,
+    reads: ["WIRELESS_GET", "CLIENT_LIST_GET"],
+    confirm: "wifi",
+  }),
+  // Fast Roaming (TMP_APPV2_OP_11R_SET): capture-confirmed (pydeco), one key.
+  write("FAST_ROAMING_SET", 0x4209, {
+    area: "wifi",
+    disruptive: true, // radio re-apply: no automatic restore
+    reads: ["FAST_ROAMING_GET"],
+  }),
+  // Beamforming: X60 write-back only (deco-local), one key.
+  write("BEAMFORMING_SET", 0x421c, {
+    area: "wifi",
+    disruptive: true, // radio re-apply: no automatic restore
+    reads: ["BEAMFORMING_GET"],
+  }),
+  // Wi-Fi schedule: the full 5 keys. While on, every Deco's Wi-Fi goes off in the
+  // window, including the phone running the panel: disruptive, typed word.
+  write("WIFI_SCHEDULE_SETTINGS_SET", 0x43c3, {
+    area: "wifi",
+    disruptive: true,
+    reads: ["WIFI_SCHEDULE_SETTINGS_GET", "ECO_MODE_SETTINGS_GET"],
+    confirm: "wifi",
+  }),
   // m4-verified 2026-12-09 (jobs 17-20, docs/capabilities.md). CLIENT_LIST_SET's
   // grade covers the rename shape only; the feature refuses the device-type shape.
   write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }, "m4-verified"),

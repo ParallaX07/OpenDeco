@@ -38,6 +38,7 @@ import { writeAudit } from "./audit.ts";
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody } from "./restore.ts";
+import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, mismatches, pickPaths, sameValue } from "./verify.ts";
 
 // restore_json: {"body", "write"?} (`write` names the write that sends the body
@@ -109,6 +110,9 @@ export type GateDeps = {
   // Lets writes below m4-verified through. Only scripts/live/ builds a gate
   // with this on (a test scans src/ for it); the app's gate never does.
   allowUnverified?: boolean;
+  // Tests only: guarded opcodes treated as enabled, instead of ENABLED_GUARDED
+  // (a test scans src/ for this name). The port and session ignore it.
+  enabledGuarded?: ReadonlySet<number>;
   // The canary only: hold the lock for the whole window when the port never
   // closes, instead of ending at lockNeverClosedCutoffMs.
   holdFullWhenNeverClosed?: boolean;
@@ -423,6 +427,18 @@ export function createGate(deps: GateDeps): Gate {
     }
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
+    if (job.name === "WIRELESS_SET") {
+      // Against the Deco's own fresh read: both bands off, bands that differ, a
+      // password on an open network, a text change while a band is off, and
+      // the grade of every shape the body really changes.
+      const state = checkWirelessState((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      if (!state.ok)
+        return fail(job, `WIRELESS_SET refused against the Deco's state: ${state.why}`);
+      const weak = state.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified");
+      if (weak.length > 0 && !deps.allowUnverified) {
+        return fail(job, `WIRELESS_SET shape ${weak.join(", ")} is below m4-verified`);
+      }
+    }
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
@@ -477,6 +493,8 @@ export function createGate(deps: GateDeps): Gate {
         enabledAreas: deps.enabledAreas,
         allowUnverified: deps.allowUnverified ?? false,
         confirm: spec.confirm,
+        params: spec.body?.params,
+        enabledGuarded: deps.enabledGuarded,
         stopped: policyRepo.stopped(db),
       });
       const params: unknown = spec.body?.params;
@@ -487,6 +505,12 @@ export function createGate(deps: GateDeps): Gate {
         spec.paths.length === 0
       ) {
         throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
+      }
+      if (spec.restoreWrite === "WIRELESS_SET") {
+        throw new GateRefusedError(
+          "bad_spec",
+          "WIRELESS_SET is never restored by the gate: it is disruptive, undo it by hand",
+        );
       }
       if (spec.restoreWrite) {
         // The restore is a write too: the same policy checks, with the job's

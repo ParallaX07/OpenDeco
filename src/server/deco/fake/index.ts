@@ -43,13 +43,26 @@ const OP_CLIENT_EVENT = 0x4015;
 const WRITE_APPLIES_TO_READ: Readonly<Record<number, number>> = {
   0x401b: 0x401a, // AUTO_LED_SET -> AUTO_LED_GET
   0x4007: 0x4006, // IPV6_SET -> IPV6_GET
+  0x4209: 0x4208, // FAST_ROAMING_SET -> FAST_ROAMING_GET
+  0x421c: 0x421b, // BEAMFORMING_SET -> BEAMFORMING_GET
+  0x43c3: 0x43c2, // WIFI_SCHEDULE_SETTINGS_SET -> WIFI_SCHEDULE_SETTINGS_GET
 };
+// Deep-merges partial params into a read result (arrays and scalars replace).
+const mergeDeep = (cur: any, p: any): any =>
+  cur && p && typeof cur === "object" && typeof p === "object" && !Array.isArray(p)
+    ? {
+        ...cur,
+        ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, mergeDeep(cur[k], v)])),
+      }
+    : p;
 // Writes that edit a list read, by write opcode: (the read's current result,
 // the write's params) -> the new result. Shapes: docs/protocol/clients.md.
 type Rows = Record<string, unknown>[];
 type Applier = { read: number; apply: (cur: any, params: any) => unknown };
 const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur[key] : []);
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
+  // WIRELESS_SET: partial bodies merge into the band objects (docs/protocol/wifi.md).
+  0x4008: { read: 0x4009, apply: mergeDeep },
   // CLIENT_LIST_SET: the sparse entries replace the same keys of the client with that MAC.
   0x4013: {
     read: 0x4012,

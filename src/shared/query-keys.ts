@@ -10,5 +10,7 @@ export const queryKeys = {
   reservations: ["clients", "reservations"] as const,
   ipv6: ["ipv6"] as const,
   ipv6Firewall: ["ipv6", "firewall"] as const,
+  wifi: ["wifi"] as const,
+  wifiPasswords: ["wifi", "passwords"] as const,
   job: (id: number) => ["job", id] as const,
 };

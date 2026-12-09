@@ -1,0 +1,210 @@
+// Wi-Fi service: the view, the password reveal and the writes. Every write goes
+// through the gate. Guest and extras are normal writes; a main-network change
+// carries the typed word (the gate sorts WIRELESS_SET bodies, gate/wirelessBody.ts).
+
+import type { z } from "zod";
+import {
+  WIFI_BANDS,
+  enableReadSchema,
+  scheduleReadSchema,
+  wirelessReadSchema,
+  type WifiView,
+  type enabledRequestSchema,
+  type guestRequestSchema,
+  type mainRequestSchema,
+  type scheduleRequestSchema,
+} from "../../../shared/schemas/wifi.ts";
+import type { WriteBody } from "../../deco/port.ts";
+import type { Gate, WriteSpec } from "../../gate/jobs.ts";
+import { leafPaths, pickPaths, getPath } from "../../gate/verify.ts";
+import { decodeText } from "../decode.ts";
+import { fromGate, refuse, type Started } from "../ipv6/ipv6.ts";
+import { readMeta, tryGet, type Reads } from "../reads.ts";
+import { buildGuestBody, buildMainBody, buildScheduleBody, type Built } from "./body.ts";
+
+type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
+
+const nonEmpty = (v: string) => (v === "" ? null : v);
+const num = (v: unknown) =>
+  v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+
+export async function loadWifi(reads: Reads): Promise<WifiView> {
+  const [w, roam, beam, sched] = await Promise.all([
+    reads.get("WIRELESS_GET"),
+    tryGet(reads, "FAST_ROAMING_GET"),
+    tryGet(reads, "BEAMFORMING_GET"),
+    tryGet(reads, "WIFI_SCHEDULE_SETTINGS_GET"),
+  ]);
+  const read = wirelessReadSchema.parse(w.value);
+  // No password is read here at all: the view cannot leak one.
+  const host = read.band5_1?.host ?? read.band2_4?.host;
+  const guests = WIFI_BANDS.map((b) => read[b]?.guest);
+  const guest = guests.find((g) => g) ?? undefined;
+  const enable = (r: typeof roam) => {
+    const p = enableReadSchema.safeParse(r?.value);
+    return p.success ? p.data.enable : null;
+  };
+  const s = scheduleReadSchema.safeParse(sched?.value);
+  return {
+    ...readMeta([w, roam, beam, sched]),
+    main: {
+      ssid: host?.ssid === undefined ? null : decodeText(host.ssid),
+      security: host?.encryption_mode ?? null,
+      hidden: typeof host?.enable_hide_ssid === "boolean" ? host.enable_hide_ssid : null,
+      bands: {
+        band2_4: read.band2_4?.host?.enable ?? null,
+        band5_1: read.band5_1?.host?.enable ?? null,
+      },
+    },
+    guest: {
+      enabled: guests.every((g) => typeof g?.enable === "boolean")
+        ? guests.every((g) => g?.enable === true)
+        : null,
+      ssid: guest?.ssid === undefined ? null : decodeText(guest.ssid),
+      security: guest?.encryption_mode ?? null,
+      hasPassword: typeof guest?.password === "string" && guest.password !== "",
+      durationSeconds: num(guest?.access_duration),
+      remainingSeconds: num(guest?.remain_time),
+    },
+    fastRoaming: enable(roam),
+    beamforming: enable(beam),
+    schedule: s.success
+      ? {
+          enabled: s.data.enable,
+          timeBegin: s.data.time_begin,
+          timeEnd: s.data.time_end,
+          keep24GhzOn: s.data.enable_band2_4,
+        }
+      : null,
+  };
+}
+
+// The one place a password leaves the server (the route is behind the panel login).
+export async function loadPasswords(reads: Reads) {
+  reads.invalidate("WIRELESS_GET");
+  const read = wirelessReadSchema.parse((await reads.get("WIRELESS_GET")).value);
+  const pick = (v: string | undefined) => (v ? nonEmpty(decodeText(v)) : null);
+  return {
+    main: pick(read.band5_1?.host?.password ?? read.band2_4?.host?.password),
+    guest: pick(read.band5_1?.guest?.password ?? read.band2_4?.guest?.password),
+  };
+}
+
+const wirelessSpec = (body: WriteBody, over: Partial<WriteSpec> = {}): WriteSpec => ({
+  area: "wifi",
+  write: "WIRELESS_SET",
+  read: "WIRELESS_GET",
+  body,
+  // Only the keys sent: the read-back carries remain_time and retyped numbers too.
+  paths: leafPaths(body.params),
+  disruptive: true,
+  ...over,
+});
+
+async function submit(deps: Deps, spec: WriteSpec, invalidate: string[]): Promise<Started> {
+  try {
+    const s = deps.gate.submit(spec);
+    const finished = s.finished
+      .then((job) => [job])
+      .finally(() => deps.reads.invalidate(...invalidate));
+    return { ok: true, jobId: s.jobId, jobIds: [s.jobId], warning: null, finished };
+  } catch (err) {
+    return fromGate(err);
+  }
+}
+
+const refusedBody = (b: Extract<Built, { ok: false }>) => refuse("invalid", b.why, "unsupported");
+
+// A fresh read, never the cache: the body is built from what the Deco holds now.
+async function freshWireless(reads: Reads) {
+  reads.invalidate("WIRELESS_GET");
+  return wirelessReadSchema.parse((await reads.get("WIRELESS_GET")).value);
+}
+
+// Guest: a partial on both bands. No typed word: the gate classifies the body as guest-only.
+export async function saveGuest(
+  deps: Deps,
+  req: z.infer<typeof guestRequestSchema>,
+): Promise<Started> {
+  const built = buildGuestBody(req, await freshWireless(deps.reads));
+  if (!built.ok) return refusedBody(built);
+  return submit(deps, wirelessSpec(built.body), ["WIRELESS_GET", "CLIENT_LIST_GET"]);
+}
+
+// Main network: guarded. The word is the caller's; the keys not being changed
+// (and both bands' `enable`) must still hold in the gate's own fresh read.
+export async function saveMain(
+  deps: Deps,
+  req: z.infer<typeof mainRequestSchema>,
+): Promise<Started> {
+  const read = await freshWireless(deps.reads);
+  const built = buildMainBody(req, read);
+  if (!built.ok) return refusedBody(built);
+  const unchanged = leafPaths(built.body.params).filter(
+    (p) => getPath(built.body.params, p) === getPath(read, p),
+  );
+  const values = pickPaths(read, [...WIFI_BANDS.map((b) => `${b}.host.enable`), ...unchanged]);
+  return submit(
+    deps,
+    wirelessSpec(built.body, {
+      confirm: req.confirm,
+      expectedPaths: { read: "WIRELESS_GET", values },
+    }),
+    ["WIRELESS_GET", "CLIENT_LIST_GET"],
+  );
+}
+
+// Fast Roaming and Beamforming: one key. Disruptive (radio re-apply): a failed verify stops writes.
+const toggle = (
+  write: "FAST_ROAMING_SET" | "BEAMFORMING_SET",
+  read: "FAST_ROAMING_GET" | "BEAMFORMING_GET",
+) =>
+  async function (deps: Deps, req: z.infer<typeof enabledRequestSchema>): Promise<Started> {
+    deps.reads.invalidate(read);
+    if (!enableReadSchema.safeParse((await deps.reads.get(read)).value).success) {
+      return refuse("invalid", "The Deco did not report this setting", "unsupported");
+    }
+    return submit(
+      deps,
+      {
+        area: "wifi",
+        write,
+        read,
+        body: { operation: "set", params: { enable: req.enabled } },
+        paths: ["enable"],
+        disruptive: true,
+      },
+      [read],
+    );
+  };
+export const saveFastRoaming = toggle("FAST_ROAMING_SET", "FAST_ROAMING_GET");
+export const saveBeamforming = toggle("BEAMFORMING_SET", "BEAMFORMING_GET");
+
+export async function saveSchedule(
+  deps: Deps,
+  req: z.infer<typeof scheduleRequestSchema>,
+): Promise<Started> {
+  deps.reads.invalidate("WIFI_SCHEDULE_SETTINGS_GET");
+  const current = (await deps.reads.get("WIFI_SCHEDULE_SETTINGS_GET")).value;
+  const built = buildScheduleBody(req, current);
+  if (!built.ok) return refusedBody(built);
+  const started = await submit(
+    deps,
+    {
+      area: "wifi",
+      write: "WIFI_SCHEDULE_SETTINGS_SET",
+      read: "WIFI_SCHEDULE_SETTINGS_GET",
+      body: built.body,
+      paths: leafPaths(built.body.params),
+      disruptive: true,
+      confirm: req.confirm,
+    },
+    ["WIFI_SCHEDULE_SETTINGS_GET", "ECO_MODE_SETTINGS_GET"],
+  );
+  // No read carries the router's clock, so a window that contains "now" cannot
+  // be refused here: say so instead.
+  return started.ok && req.enabled ? { ...started, warning: SCHEDULE_WARNING } : started;
+}
+
+const SCHEDULE_WARNING =
+  "The Deco's clock is not read here. If the window contains the current time, Wi-Fi goes off at once, including this device.";
