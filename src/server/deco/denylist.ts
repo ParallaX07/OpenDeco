@@ -116,6 +116,10 @@ export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
 export const ENABLED_GUARDED: ReadonlySet<number> = new Set<number>([
   // IPV6_SET: enabled for the IPv6 feature by amendment, 2026-12-08.
   0x4007,
+  // WIRELESS_SET: enabled for the Wi-Fi feature by amendment, 2026-12-09 (user).
+  // Guest-only partials are normal writes; main-network bodies need the word
+  // `wifi`; each shape stays below m4-verified (WIRELESS_SHAPE_GRADES).
+  0x4008,
 ]);
 
 export class DeniedOpcodeError extends Error {

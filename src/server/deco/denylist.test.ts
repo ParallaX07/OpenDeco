@@ -49,10 +49,11 @@ describe("denylist", () => {
     }
   });
 
-  it("covers exactly the Guarded list of docs/safety.md, and only IPV6_SET is enabled", () => {
+  it("covers exactly the Guarded list of docs/safety.md, and only IPV6_SET and WIRELESS_SET are enabled", () => {
     const guardedText = section("**Guarded** (refused", "Opcode numbers come from");
     expect(new Set(opcodesIn(guardedText))).toEqual(new Set(GUARDED.keys()));
-    expect([...ENABLED_GUARDED]).toEqual([0x4007]); // IPV6_SET only (enabled by amendment, 2026-12-08)
+    // IPV6_SET (amendment 2026-12-08) and WIRELESS_SET (amendment 2026-12-09)
+    expect([...ENABLED_GUARDED]).toEqual([0x4007, 0x4008]);
   });
 
   it("keeps the Never opcodes and the Guarded opcodes apart", () => {

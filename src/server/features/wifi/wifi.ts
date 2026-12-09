@@ -183,10 +183,11 @@ export const saveBeamforming = toggle("BEAMFORMING_SET", "BEAMFORMING_GET");
 export async function saveSchedule(
   deps: Deps,
   req: z.infer<typeof scheduleRequestSchema>,
+  opts: { asRead?: boolean } = {},
 ): Promise<Started> {
   deps.reads.invalidate("WIFI_SCHEDULE_SETTINGS_GET");
   const current = (await deps.reads.get("WIFI_SCHEDULE_SETTINGS_GET")).value;
-  const built = buildScheduleBody(req, current);
+  const built = buildScheduleBody(req, current, opts.asRead);
   if (!built.ok) return refusedBody(built);
   const started = await submit(
     deps,

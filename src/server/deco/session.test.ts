@@ -9,7 +9,6 @@ import { mintGateTicket } from "./ticket.ts";
 import {
   DecoSession,
   HOST_KEY_SETTING,
-  SessionRefusedError,
   SessionUnavailableError,
   type DecoLink,
   type SessionConfig,
@@ -374,7 +373,7 @@ describe("serialization", () => {
 });
 
 const OP_LED_SET = 0x401b;
-const OP_WIRELESS_SET = 0x4008; // guarded, not enabled
+const OP_WIRELESS_SET = 0x4008;
 const WRITE_BODY = { operation: "write", params: { enable: false } };
 const ticket = () => mintGateTicket({ area: "led", jobId: 1 });
 
@@ -490,11 +489,7 @@ describe("session API", () => {
         reason: "no_gate_ticket",
       });
     }
-    // guarded and not enabled, even with a ticket
-    const wifi = mintGateTicket({ area: "wifi", jobId: 1 });
-    const e = await session.write(OP_WIRELESS_SET, WRITE_BODY, wifi).catch((x: unknown) => x);
-    expect(e).toBeInstanceOf(SessionRefusedError);
-    expect(e).toMatchObject({ reason: "guarded" });
+    // (no registry write is guarded and not enabled now: WIRELESS_SET was enabled by amendment 2026-12-09)
     // a ticket for another write area is refused before anything else
     await expect(session.write(OP_WIRELESS_SET, WRITE_BODY, ticket())).rejects.toMatchObject({
       reason: "wrong_area",
