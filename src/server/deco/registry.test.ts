@@ -60,6 +60,9 @@ describe("registry", () => {
           "CLIENT_LIST_SET",
           "CLIENT_LIST_BLOCK",
           "BLOCKED_LIST_UNBLOCK",
+          "WIRELESS_SET",
+          "FAST_ROAMING_SET",
+          "BEAMFORMING_SET",
         ].includes(w.name)
           ? "m4-verified"
           : "upstream-verified",

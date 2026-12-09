@@ -68,6 +68,9 @@ export function buildMainBody(req: z.infer<typeof mainRequestSchema>, read: Wire
   if (!hosts.band2_4 || !hosts.band5_1) return no("The Deco did not report the main network keys");
   if (req.band !== undefined) {
     // Band on/off: only the toggled band's host object. Never both bands off.
+    if (req.band === "band5_1") {
+      return no("5 GHz carries the mesh backhaul; its toggle has never been tested");
+    }
     const other = WIFI_BANDS.find((b) => b !== req.band)!;
     if (req.bandEnabled === false && hosts[other]!.enable !== true) {
       return no("That would turn off both bands");

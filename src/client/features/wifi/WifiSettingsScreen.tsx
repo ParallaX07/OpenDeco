@@ -304,13 +304,17 @@ function ScheduleForm(p: {
   );
 }
 
+// The M4's Deco app has no Wi-Fi Schedule screen, and only a disabled write-back has run on the
+// M4 (2026-12-09), so the gate refuses the write: the row shows the schedule and says why.
+const SCHEDULE_NOTE =
+  "A panel extra: the Deco app has no Wi-Fi Schedule on the M4. Changing it is not available yet: it is not verified on the M4. Router time zone.";
+
 function Schedule(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
   const { schedule } = p.view;
   const save = useSaveSchedule();
   const [editing, setEditing] = useState(false);
   const [toConfirm, setToConfirm] = useState<ScheduleChange | null>(null);
   if (!schedule) return null;
-  const locked = !p.writesOn || p.busy || save.isPending;
   return (
     <>
       <SectionLabel>Wi-Fi Schedule</SectionLabel>
@@ -323,10 +327,10 @@ function Schedule(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
               : "Disabled"
           }
           onClick={() => setEditing(true)}
-          disabled={locked}
+          disabled
         />
       </Card>
-      <p className="px-1 text-[13px] text-ink-muted">Router time zone.</p>
+      <p className="px-1 text-[13px] text-ink-muted">{SCHEDULE_NOTE}</p>
       <EditPanel open={editing} onOpenChange={setEditing} title="Wi-Fi Schedule">
         <ScheduleForm
           schedule={schedule}

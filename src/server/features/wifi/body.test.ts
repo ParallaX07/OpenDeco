@@ -115,6 +115,13 @@ describe("buildMainBody", () => {
     expect(buildMainBody(main({ band: "band5_1", bandEnabled: false }), READ)).toMatchObject({
       ok: false,
     });
+    // a 5 GHz toggle is refused whatever the state: it carries the mesh backhaul, never tested
+    for (const bandEnabled of [true, false]) {
+      expect(buildMainBody(main({ band: "band5_1", bandEnabled }), READ)).toMatchObject({
+        ok: false,
+        why: expect.stringMatching(/5 GHz/),
+      });
+    }
   });
 });
 

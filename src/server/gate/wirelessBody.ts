@@ -30,14 +30,16 @@ export type WirelessShape =
   | "main-security"
   | "main-hide"
   | "band";
+// m4-verified live 2026-12-09 (jobs 29-36, 44-49, docs/capabilities.md). `band` was run on
+// band2_4 only: a 5 GHz host toggle is refused (it carries the mesh backhaul, never tested).
 export const WIRELESS_SHAPE_GRADES: Readonly<Record<WirelessShape, Grade>> = {
-  "guest-enable": "upstream-verified",
-  "guest-text": "inferred", // the delta form has not run anywhere
-  "guest-duration": "inferred",
-  "main-text": "upstream-verified",
-  "main-security": "inferred",
-  "main-hide": "inferred",
-  band: "inferred",
+  "guest-enable": "m4-verified",
+  "guest-text": "m4-verified",
+  "guest-duration": "m4-verified",
+  "main-text": "m4-verified",
+  "main-security": "inferred", // wpa2 <-> wpa2+wpa not run
+  "main-hide": "m4-verified",
+  band: "m4-verified",
 };
 
 export type WirelessClass =
@@ -214,6 +216,11 @@ export function checkWirelessState(
   if (text) shapes.push("main-text");
   if (changed("encryption_mode")) shapes.push("main-security");
   if (changed("enable_hide_ssid")) shapes.push("main-hide");
-  if (changed("enable")) shapes.push("band");
+  if (changed("enable")) {
+    if (isObj(params.band5_1) && hosts[1]!.enable !== before[1]!.enable) {
+      return no("5 GHz carries the mesh backhaul; its main network toggle has never been tested");
+    }
+    shapes.push("band");
+  }
   return { ok: true, shapes };
 }

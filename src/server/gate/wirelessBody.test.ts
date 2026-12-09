@@ -361,19 +361,20 @@ describe("the read-back of a disruptive Wi-Fi write", () => {
 
 describe("per-shape grades", () => {
   it("no shape is m4-verified yet", () => {
-    expect(Object.values(WIRELESS_SHAPE_GRADES).every((g) => g !== "m4-verified")).toBe(true);
+    expect(WIRELESS_SHAPE_GRADES["main-security"]).not.toBe("m4-verified");
+    expect(WIRELESS_SHAPE_GRADES["guest-text"]).toBe("m4-verified");
   });
 
   it("a shape below m4-verified is refused whatever the opcode's grade, unless unverified is allowed", () => {
-    const entry = getEntry("WIRELESS_SET") as { grade: string };
-    const was = entry.grade;
-    entry.grade = "m4-verified"; // as if the opcode were promoted on its first shape
+    const grades = WIRELESS_SHAPE_GRADES as Record<string, string>;
+    const was = grades["guest-enable"];
+    grades["guest-enable"] = "inferred"; // as if a shape had not been run on the M4
     try {
       const body = both("guest", { enable: true });
       expect(submit(body, undefined, { allowUnverified: false })).toBe("unverified");
       expect(submit(body, undefined, { allowUnverified: true })).toBe("queued");
     } finally {
-      entry.grade = was;
+      grades["guest-enable"] = was;
     }
   });
 });

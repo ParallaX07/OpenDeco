@@ -183,26 +183,47 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // (gate/wirelessBody.ts): a guest-only partial is a normal write, a body with
   // a `host` key needs the typed word, anything else is refused. Every one
   // restarts the radios, so it is disruptive. docs/protocol/wifi.md.
-  write("WIRELESS_SET", 0x4008, {
-    area: "wifi",
-    disruptive: true,
-    reads: ["WIRELESS_GET", "CLIENT_LIST_GET"],
-    confirm: "wifi",
-  }),
+  // m4-verified 2026-12-09 (jobs 29-36, 44-49): the grade is per shape (WIRELESS_SHAPE_GRADES);
+  // main-security and a 5 GHz band toggle stay refused.
+  write(
+    "WIRELESS_SET",
+    0x4008,
+    {
+      area: "wifi",
+      disruptive: true,
+      reads: ["WIRELESS_GET", "CLIENT_LIST_GET"],
+      confirm: "wifi",
+    },
+    "m4-verified",
+  ),
   // Fast Roaming (TMP_APPV2_OP_11R_SET): capture-confirmed (pydeco), one key.
-  write("FAST_ROAMING_SET", 0x4209, {
-    area: "wifi",
-    disruptive: true, // radio re-apply: no automatic restore
-    reads: ["FAST_ROAMING_GET"],
-  }),
+  // m4-verified 2026-12-09 (jobs 37-39).
+  write(
+    "FAST_ROAMING_SET",
+    0x4209,
+    {
+      area: "wifi",
+      disruptive: true, // radio re-apply: no automatic restore
+      reads: ["FAST_ROAMING_GET"],
+    },
+    "m4-verified",
+  ),
   // Beamforming: X60 write-back only (deco-local), one key.
-  write("BEAMFORMING_SET", 0x421c, {
-    area: "wifi",
-    disruptive: true, // radio re-apply: no automatic restore
-    reads: ["BEAMFORMING_GET"],
-  }),
+  // m4-verified 2026-12-09 (jobs 40-42).
+  write(
+    "BEAMFORMING_SET",
+    0x421c,
+    {
+      area: "wifi",
+      disruptive: true, // radio re-apply: no automatic restore
+      reads: ["BEAMFORMING_GET"],
+    },
+    "m4-verified",
+  ),
   // Wi-Fi schedule: the full 5 keys. While on, every Deco's Wi-Fi goes off in the
   // window, including the phone running the panel: disruptive, typed word.
+  // Stays upstream-verified: on the M4 only a disabled write-back ran (job 43, 2026-12-09), never
+  // enable:true, and the Deco app has no Wi-Fi Schedule screen on this model.
   write("WIFI_SCHEDULE_SETTINGS_SET", 0x43c3, {
     area: "wifi",
     disruptive: true,
