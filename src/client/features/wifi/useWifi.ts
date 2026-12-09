@@ -1,0 +1,84 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { NETWORK_POLL_MS } from "@shared/polling";
+import { queryKeys } from "@shared/query-keys";
+import { jobStartedSchema } from "@shared/schemas/ipv6";
+import { wifiPasswordsSchema, wifiViewSchema } from "@shared/schemas/wifi";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
+import { isTerminal, useJobsStore } from "@/stores/jobs";
+
+export function useWifi() {
+  return useQuery({
+    queryKey: queryKeys.wifi,
+    queryFn: () => api("/api/wifi", wifiViewSchema),
+    refetchInterval: NETWORK_POLL_MS,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+// The only place a password reaches the client. Fetched on demand, dropped from
+// the cache as soon as nothing watches it (gcTime 0), never put in a store.
+export function useWifiPasswords(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.wifiPasswords,
+    queryFn: () => api("/api/wifi/passwords", wifiPasswordsSchema),
+    enabled,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+// True while a write job is queued or running: controls wait for it.
+export function useJobActive(): boolean {
+  return useJobsStore((s) => s.trackedId !== null && !(s.current && isTerminal(s.current.state)));
+}
+
+export function useWifiWrite<V>(path: string, body: (v: V) => unknown) {
+  const track = useJobsStore((s) => s.track);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: V) => api(path, jobStartedSchema, { method: "POST", body: body(v) }),
+    onSuccess: ({ jobId, warning }) => {
+      track(jobId);
+      if (warning) toast.error(warning, { duration: Infinity });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Could not start the change");
+      void qc.invalidateQueries({ queryKey: queryKeys.wifi });
+    },
+  });
+}
+
+export type GuestChange = {
+  enabled?: boolean;
+  ssid?: string;
+  security?: "none" | "wpa2";
+  password?: string;
+  durationSeconds?: number;
+};
+export type MainChange = {
+  ssid?: string;
+  password?: string;
+  security?: "wpa2" | "wpa2+wpa";
+  hidden?: boolean;
+  band?: "band2_4" | "band5_1";
+  bandEnabled?: boolean;
+};
+export type ScheduleChange = {
+  enabled: boolean;
+  timeBegin: number;
+  timeEnd: number;
+  keep24GhzOn: boolean;
+};
+
+export const useSaveGuest = () => useWifiWrite<GuestChange>("/api/wifi/guest", (v) => v);
+export const useSaveMain = () =>
+  useWifiWrite<MainChange & { confirm: string }>("/api/wifi/main", (v) => v);
+export const useSaveSchedule = () =>
+  useWifiWrite<ScheduleChange & { confirm: string }>("/api/wifi/schedule", (v) => v);
+export const useSaveFastRoaming = () =>
+  useWifiWrite<{ enabled: boolean }>("/api/wifi/fast-roaming", (v) => v);
+export const useSaveBeamforming = () =>
+  useWifiWrite<{ enabled: boolean }>("/api/wifi/beamforming", (v) => v);

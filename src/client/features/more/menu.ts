@@ -57,8 +57,8 @@ export const moreMenu = {
     item("qos", "QoS", Gauge, "coming"),
   ],
   group1: [
-    item("wifi-settings", "Wi-Fi Settings", Wifi, "coming"),
-    item("guest-network", "Guest Network", UserRound, "coming"),
+    item("wifi-settings", "Wi-Fi Settings", Wifi, "built"),
+    item("guest-network", "Guest Network", UserRound, "built"),
     item("iot-network", "IoT Network", CircuitBoard, "coming"),
     item("wps", "WPS", Plug, "coming"),
     item("internet-connection", "Internet Connection", Globe, "built", [
@@ -79,8 +79,8 @@ export const moreMenu = {
       sub("lan-ip", "LAN IP"),
       sub("dhcp-server", "DHCP Server"),
       sub("address-reservation", "Address Reservation", "built"),
-      sub("fast-roaming", "Fast Roaming"),
-      sub("beamforming", "Beamforming"),
+      sub("fast-roaming", "Fast Roaming", "built"),
+      sub("beamforming", "Beamforming", "built"),
       sub("nat-forwarding", "NAT Forwarding", "coming", [
         sub("port-forwarding", "Port Forwarding"),
         sub("sip-alg", "SIP ALG"),

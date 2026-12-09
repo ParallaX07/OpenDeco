@@ -18,8 +18,12 @@ import { Route as AppMoreIndexRouteImport } from './routes/_app.more.index'
 import { Route as AppMoreItemRouteImport } from './routes/_app.more.$item'
 import { Route as AppMoreAboutRouteImport } from './routes/_app.more.about'
 import { Route as AppMoreAddressReservationRouteImport } from './routes/_app.more.address-reservation'
+import { Route as AppMoreBeamformingRouteImport } from './routes/_app.more.beamforming'
 import { Route as AppMoreBlockListRouteImport } from './routes/_app.more.block-list'
+import { Route as AppMoreFastRoamingRouteImport } from './routes/_app.more.fast-roaming'
+import { Route as AppMoreGuestNetworkRouteImport } from './routes/_app.more.guest-network'
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
+import { Route as AppMoreWifiSettingsRouteImport } from './routes/_app.more.wifi-settings'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -66,14 +70,34 @@ const AppMoreAddressReservationRoute =
     path: '/more/address-reservation',
     getParentRoute: () => AppRoute,
   } as any)
+const AppMoreBeamformingRoute = AppMoreBeamformingRouteImport.update({
+  id: '/more/beamforming',
+  path: '/more/beamforming',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreBlockListRoute = AppMoreBlockListRouteImport.update({
   id: '/more/block-list',
   path: '/more/block-list',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreFastRoamingRoute = AppMoreFastRoamingRouteImport.update({
+  id: '/more/fast-roaming',
+  path: '/more/fast-roaming',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreGuestNetworkRoute = AppMoreGuestNetworkRouteImport.update({
+  id: '/more/guest-network',
+  path: '/more/guest-network',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreInternetIpv6Route = AppMoreInternetIpv6RouteImport.update({
   id: '/more/internet-ipv6',
   path: '/more/internet-ipv6',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreWifiSettingsRoute = AppMoreWifiSettingsRouteImport.update({
+  id: '/more/wifi-settings',
+  path: '/more/wifi-settings',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -85,8 +109,12 @@ export interface FileRoutesByFullPath {
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
   '/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/more/beamforming': typeof AppMoreBeamformingRoute
   '/more/block-list': typeof AppMoreBlockListRoute
+  '/more/fast-roaming': typeof AppMoreFastRoamingRoute
+  '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more/': typeof AppMoreIndexRoute
 }
 export interface FileRoutesByTo {
@@ -97,8 +125,12 @@ export interface FileRoutesByTo {
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
   '/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/more/beamforming': typeof AppMoreBeamformingRoute
   '/more/block-list': typeof AppMoreBlockListRoute
+  '/more/fast-roaming': typeof AppMoreFastRoamingRoute
+  '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more': typeof AppMoreIndexRoute
 }
 export interface FileRoutesById {
@@ -111,8 +143,12 @@ export interface FileRoutesById {
   '/_app/more/$item': typeof AppMoreItemRoute
   '/_app/more/about': typeof AppMoreAboutRoute
   '/_app/more/address-reservation': typeof AppMoreAddressReservationRoute
+  '/_app/more/beamforming': typeof AppMoreBeamformingRoute
   '/_app/more/block-list': typeof AppMoreBlockListRoute
+  '/_app/more/fast-roaming': typeof AppMoreFastRoamingRoute
+  '/_app/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/_app/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/_app/more/': typeof AppMoreIndexRoute
 }
 export interface FileRouteTypes {
@@ -125,8 +161,12 @@ export interface FileRouteTypes {
     | '/more/$item'
     | '/more/about'
     | '/more/address-reservation'
+    | '/more/beamforming'
     | '/more/block-list'
+    | '/more/fast-roaming'
+    | '/more/guest-network'
     | '/more/internet-ipv6'
+    | '/more/wifi-settings'
     | '/more/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -137,8 +177,12 @@ export interface FileRouteTypes {
     | '/more/$item'
     | '/more/about'
     | '/more/address-reservation'
+    | '/more/beamforming'
     | '/more/block-list'
+    | '/more/fast-roaming'
+    | '/more/guest-network'
     | '/more/internet-ipv6'
+    | '/more/wifi-settings'
     | '/more'
   id:
     | '__root__'
@@ -150,8 +194,12 @@ export interface FileRouteTypes {
     | '/_app/more/$item'
     | '/_app/more/about'
     | '/_app/more/address-reservation'
+    | '/_app/more/beamforming'
     | '/_app/more/block-list'
+    | '/_app/more/fast-roaming'
+    | '/_app/more/guest-network'
     | '/_app/more/internet-ipv6'
+    | '/_app/more/wifi-settings'
     | '/_app/more/'
   fileRoutesById: FileRoutesById
 }
@@ -225,6 +273,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreAddressReservationRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/beamforming': {
+      id: '/_app/more/beamforming'
+      path: '/more/beamforming'
+      fullPath: '/more/beamforming'
+      preLoaderRoute: typeof AppMoreBeamformingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/block-list': {
       id: '/_app/more/block-list'
       path: '/more/block-list'
@@ -232,11 +287,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreBlockListRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/fast-roaming': {
+      id: '/_app/more/fast-roaming'
+      path: '/more/fast-roaming'
+      fullPath: '/more/fast-roaming'
+      preLoaderRoute: typeof AppMoreFastRoamingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/guest-network': {
+      id: '/_app/more/guest-network'
+      path: '/more/guest-network'
+      fullPath: '/more/guest-network'
+      preLoaderRoute: typeof AppMoreGuestNetworkRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/internet-ipv6': {
       id: '/_app/more/internet-ipv6'
       path: '/more/internet-ipv6'
       fullPath: '/more/internet-ipv6'
       preLoaderRoute: typeof AppMoreInternetIpv6RouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/wifi-settings': {
+      id: '/_app/more/wifi-settings'
+      path: '/more/wifi-settings'
+      fullPath: '/more/wifi-settings'
+      preLoaderRoute: typeof AppMoreWifiSettingsRouteImport
       parentRoute: typeof AppRoute
     }
   }
@@ -249,8 +325,12 @@ interface AppRouteChildren {
   AppMoreItemRoute: typeof AppMoreItemRoute
   AppMoreAboutRoute: typeof AppMoreAboutRoute
   AppMoreAddressReservationRoute: typeof AppMoreAddressReservationRoute
+  AppMoreBeamformingRoute: typeof AppMoreBeamformingRoute
   AppMoreBlockListRoute: typeof AppMoreBlockListRoute
+  AppMoreFastRoamingRoute: typeof AppMoreFastRoamingRoute
+  AppMoreGuestNetworkRoute: typeof AppMoreGuestNetworkRoute
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
+  AppMoreWifiSettingsRoute: typeof AppMoreWifiSettingsRoute
   AppMoreIndexRoute: typeof AppMoreIndexRoute
 }
 
@@ -261,8 +341,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreItemRoute: AppMoreItemRoute,
   AppMoreAboutRoute: AppMoreAboutRoute,
   AppMoreAddressReservationRoute: AppMoreAddressReservationRoute,
+  AppMoreBeamformingRoute: AppMoreBeamformingRoute,
   AppMoreBlockListRoute: AppMoreBlockListRoute,
+  AppMoreFastRoamingRoute: AppMoreFastRoamingRoute,
+  AppMoreGuestNetworkRoute: AppMoreGuestNetworkRoute,
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
+  AppMoreWifiSettingsRoute: AppMoreWifiSettingsRoute,
   AppMoreIndexRoute: AppMoreIndexRoute,
 }
 

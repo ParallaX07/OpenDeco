@@ -50,11 +50,15 @@ describe("more menu", () => {
         .filter((i) => i.status === "built")
         .map((i) => i.id),
     ).toEqual([
+      "wifi-settings",
+      "guest-network",
       "internet-connection",
       "internet-ipv6",
       "block-list",
       "advanced",
       "address-reservation",
+      "fast-roaming",
+      "beamforming",
       "about",
     ]);
   });

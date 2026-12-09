@@ -50,6 +50,7 @@ export function useJobSync() {
       queryKeys.overview,
       queryKeys.clients,
       queryKeys.ipv6,
+      queryKeys.wifi,
     ]) {
       void qc.invalidateQueries({ queryKey });
     }

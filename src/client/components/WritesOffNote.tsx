@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 export const AREA_LABEL: Record<string, string> = {
   clients: "Clients",
   reservations: "Address Reservation",
+  wifi: "Wi-Fi",
   ipv6: "IPv6",
   "ipv6-firewall": "IPv6 Firewall",
 };
