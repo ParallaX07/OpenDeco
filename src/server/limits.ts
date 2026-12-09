@@ -36,6 +36,13 @@ const values = {
   // closes it.
   postWriteLockoutMs: 150 * SECOND,
 
+  // A Wi-Fi write restarts the radios: the first read-back right after it can
+  // still show the old value. If it does, the gate waits this long and reads
+  // once more before it calls the write "not applied". ceiling: one extra
+  // read-back, 10 s (deco-local saw 10-30 s radio restarts; the M4's rename
+  // read-back took 5-7 s). Revisit once the M4's Wi-Fi writes have been timed live.
+  wifiReadbackSettleMs: 10 * SECOND,
+
   // One bare TCP connect to the control port (no SSH) while it may be shut.
   probeConnectTimeoutMs: 3 * SECOND,
   // After a write the lock is held until the port has closed and reopened. If it

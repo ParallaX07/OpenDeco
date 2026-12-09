@@ -14,6 +14,7 @@ import {
   type Reads,
   type Step,
 } from "../../../scripts/live/wifi-verify.ts";
+import { policyRepo } from "../gate/policy.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { overrideLimits } from "../testing/limits.ts";
@@ -141,6 +142,19 @@ describe("planStep", () => {
     ).toBe(false);
   });
 
+  it("refuses a restore whose read value does not round-trip through base64", () => {
+    for (const bad of ["Zm9vYg", "not base64!", "Zm9vYh=="]) {
+      const p = planStep("main-text", reads(wireless((w) => (w.band5_1.host.ssid = bad))), {
+        ssid: "Tmp",
+        password: "tmp-pass-9999",
+        confirm: "wifi",
+      });
+      expect(p.ok, bad).toBe(false);
+    }
+    const guest = reads(wireless((w) => (w.band2_4.guest.ssid = "Zm9vYg")));
+    expect(planStep("guest-ssid", guest, { confirm: "wifi" }).ok).toBe(false);
+  });
+
   it("masks passwords in what it prints", () => {
     const p = planStep("main-text", reads(), {
       ssid: "Tmp",
@@ -195,6 +209,7 @@ describe("runWifiVerify (against the fake Deco)", () => {
       step: "guest-ssid",
       yes: true,
       link: "ethernet",
+      checkLink: async () => null,
       outDir: out,
       print: (l) => lines.push(l),
       makeSession: () => {
@@ -237,6 +252,47 @@ describe("runWifiVerify (against the fake Deco)", () => {
     expect((await run({ step: "main-hide", confirm: undefined })).exitCode).toBe(2);
     expect((await run({ step: "nope" })).exitCode).toBe(2);
     expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("refuses when the route to the Deco is not wired (--link ethernet is checked)", async () => {
+    await start();
+    const r = await run({ checkLink: async () => "the route leaves through wlan0" });
+    expect(r.exitCode).toBe(2);
+    expect(lines.join("\n")).toContain("wlan0");
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("a read that throws before the restore stops writes, names the leftover and still writes the result file", async () => {
+    await start();
+    let armed = false;
+    const r = await run({
+      print: (l) => {
+        lines.push(l);
+        if (/job \d+ \(.*\): done/.test(l)) armed = true;
+      },
+      makeSession: () => {
+        const f = fake!;
+        const s = new DecoSession({
+          db: t.db,
+          config: { host: f.host, email: f.email, password: f.password },
+          discover: (host) => discover(host, { port: f.tdpPort, timeoutMs: 1_000 }),
+        });
+        const read = s.read.bind(s);
+        s.read = (async (...a: Parameters<typeof s.read>) => {
+          if (armed) throw new Error("boom");
+          return read(...a);
+        }) as typeof s.read;
+        sessions.push(s);
+        return s;
+      },
+    });
+    const text = lines.join("\n");
+    expect(r.exitCode).toBe(1);
+    expect(text).toContain("STOPPED");
+    expect(text).toContain("temporary value");
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+    expect(r.file).not.toBeNull();
+    expect(JSON.parse(readFileSync(r.file!, "utf8")).results.length).toBeGreaterThan(0);
   });
 
   it("a state that does not fit the step sends nothing", async () => {

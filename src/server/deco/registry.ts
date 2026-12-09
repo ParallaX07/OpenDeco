@@ -178,7 +178,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
     confirm: "ipv6-firewall",
   }),
-  // WIRELESS_SET is guarded (not enabled yet). Area `wifi` covers it and the
+  // WIRELESS_SET is guarded and enabled by amendment (2026-12-09). Area `wifi` covers it and the
   // extras below; the gate sorts a WIRELESS_SET body by content
   // (gate/wirelessBody.ts): a guest-only partial is a normal write, a body with
   // a `host` key needs the typed word, anything else is refused. Every one

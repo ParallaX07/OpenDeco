@@ -6,6 +6,7 @@ import type { RouterPort } from "../deco/port.ts";
 import { createGate, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
 import { GateRefusedError } from "./policy.ts";
+import { overrideLimits } from "../testing/limits.ts";
 import { leafPaths, mismatches } from "./verify.ts";
 import {
   WIRELESS_SHAPE_GRADES,
@@ -280,6 +281,81 @@ describe("the gate checks WIRELESS_SET against the Deco's state", () => {
     expect(job.state).toBe("failed");
     expect(job.error).toMatch(/both bands/);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("the read-back of a disruptive Wi-Fi write", () => {
+  // The Deco can still report the old value right after a main-network change.
+  async function runWith(appliesOnRead: number) {
+    const t = makeTempDb();
+    const restore = overrideLimits({
+      minRequestGapMs: 0,
+      lockedPortProbeGapMs: 5,
+      postWriteLockoutMs: 200,
+      wifiReadbackSettleMs: 20,
+    });
+    const state = structuredClone(loadFixtures().reads.get(0x4009)) as any;
+    for (const b of ["band2_4", "band5_1"]) {
+      state[b].host.enable = true;
+      state[b].host.ssid = b64("Home");
+      state[b].host.password = b64("password-1");
+    }
+    let wrote = false;
+    let readsAfter = 0;
+    const gate = createGate({
+      db: t.db,
+      port: {
+        read: async () => {
+          const v = structuredClone(state);
+          if (wrote && ++readsAfter >= appliesOnRead) {
+            for (const b of ["band2_4", "band5_1"]) v[b].host.enable_hide_ssid = true;
+          }
+          return v;
+        },
+        write: async () => void (wrote = true),
+      },
+      mode: "fake",
+      session: {
+        status: () => ({ readOnly: false, firmware: null }) as never,
+        probeReachable: async () => true,
+      },
+      lockout: createLockout(),
+      enabledAreas: ["wifi"],
+      allowUnverified: true,
+      enabledGuarded: new Set([0x4008]),
+    });
+    const hostBody = { ...state.band2_4.host, enable_hide_ssid: true };
+    const params = both("host", {
+      enable: hostBody.enable,
+      ssid: hostBody.ssid,
+      password: hostBody.password,
+      encryption_mode: hostBody.encryption_mode,
+      enable_hide_ssid: true,
+    });
+    try {
+      const job = await gate.submit({
+        area: "wifi",
+        write: "WIRELESS_SET",
+        read: "WIRELESS_GET",
+        body: { operation: "set", params },
+        paths: leafPaths(params),
+        confirm: "wifi",
+      }).finished;
+      return { job, readsAfter };
+    } finally {
+      restore();
+      t.cleanup();
+    }
+  }
+
+  it("reads once more after a settle delay when the first read-back still shows the old value", async () => {
+    const r = await runWith(2);
+    expect(r.job.state, r.job.error ?? undefined).toBe("done");
+  });
+
+  it("fails and stops writes when the value never shows up", async () => {
+    const r = await runWith(99);
+    expect(r.job.state).toBe("failed");
   });
 });
 

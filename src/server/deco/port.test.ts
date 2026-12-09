@@ -83,6 +83,8 @@ describe("write", () => {
   it("refuses guarded writes even with a ticket and allowUnverified", async () => {
     const s = fakeSession();
     const port = createLivePort(s);
+    // No real write is guarded-and-not-enabled now (WIRELESS_SET was enabled), so this loop is empty;
+    // session.test.ts covers the refusal with a temporary registry entry.
     for (const entry of REGISTRY.filter(
       (e) => e.kind === "write" && GUARDED.has(e.opcode) && !ENABLED_GUARDED.has(e.opcode),
     )) {

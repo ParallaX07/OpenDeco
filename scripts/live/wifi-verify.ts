@@ -3,8 +3,9 @@
 // the save* services), so a run proves the UI's bodies. Body source and order:
 // docs/protocol/wifi.md "Safe test plan".
 //
-//   vp run live:wifi-verify --step <name> --link ethernet [--yes] [--dry-run]
-//        [--confirm wifi] [--ssid <temp name>] [--password <temp password>] [--band band2_4|band5_1]
+//   [WIFI_TEMP_PASSWORD=<temp password>] vp run live:wifi-verify --step <name> --link ethernet
+//        [--yes] [--dry-run] [--confirm wifi] [--ssid <temp name>] [--band band2_4|band5_1]
+//   The temporary password comes from the environment, never from argv.
 //
 // Steps, in order (each restores what it changed, in the same run):
 //   guest-on        guest off -> on
@@ -16,7 +17,7 @@
 //   beamforming     write-back of the read value, flip, restore
 //   schedule        as-read write-back only (has_set_wifi_schedule as read)   needs --confirm wifi
 //   main-hide       Hide Network flipped, then restored                       needs --confirm wifi
-//   main-text       name + password to --ssid/--password, then the read ones  needs --confirm wifi
+//   main-text       name + password to --ssid/WIFI_TEMP_PASSWORD, then the read ones  needs --confirm wifi
 //   band            --band off, then on (the other band must be on)           needs --confirm wifi
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
@@ -26,13 +27,18 @@
 // keys sent, audit) with allowUnverified, which only scripts/live/ may use. A
 // WIRELESS_SET restarts the radios: Wi-Fi devices drop for 10-30 s. Without --yes
 // only the plan and the exact bodies (passwords masked) are printed. Requests run
-// in order and the run stops on the first failure, with no retry. One login
-// attempt, never retried (a rejection sets the persisted login lock). After each
+// in order and the run stops on the first failure, with no retry. Expect 1 + N
+// logins (N = writes): the session releases itself while the lock is held and
+// logs in again for the next read. Each login is a single attempt, never
+// retried, and guarded by the persisted login lock (a rejection sets it).
+// --link ethernet is checked: the route to the Deco must leave through a wired interface. After each
 // write the control port is probed (never faster than limits.lockedPortProbeGapMs)
 // and its closing and reopening are recorded. Run by the orchestrating session
 // only, with the user present.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -143,6 +149,19 @@ export type PlannedRequest =
     };
 export type Plan = { ok: true; requests: PlannedRequest[] } | { ok: false; why: string };
 
+// A read ssid/password the panel could not put back byte for byte: not strict
+// base64, or not UTF-8 text that decodeText returns decoded.
+const roundTrips = (v: unknown) => {
+  if (v === undefined || v === "") return true;
+  if (typeof v !== "string") return false;
+  const bytes = Buffer.from(v, "base64");
+  return (
+    bytes.toString("base64") === v &&
+    Buffer.from(bytes.toString("utf8")).equals(bytes) &&
+    decodeText(v) === bytes.toString("utf8")
+  );
+};
+
 // What a step needs to read first.
 export const readsFor = (step: Step): (keyof Reads)[] =>
   step === "fast-roaming"
@@ -215,6 +234,17 @@ export function planStep(step: Step, reads: Reads, opts: StepOpts = {}): Plan {
     const read: WirelessRead = parsed.data;
     const guest = (b: WifiBand) => read[b]?.guest;
     const host = (b: WifiBand) => read[b]?.host;
+    // A restore sends the read value back as text the builders re-encode: refuse
+    // unless that gives the very same base64 string (docs/protocol/wifi.md section 2).
+    for (const b of WIFI_BANDS) {
+      if (
+        ![host(b)?.ssid, host(b)?.password, guest(b)?.ssid, guest(b)?.password].every(roundTrips)
+      ) {
+        return no(
+          `a name or password read from ${b} does not round-trip through base64; nothing sent`,
+        );
+      }
+    }
 
     if (step.startsWith("guest-")) {
       const enabled = WIFI_BANDS.map((b) => guest(b)?.enable);
@@ -280,7 +310,7 @@ export function planStep(step: Step, reads: Reads, opts: StepOpts = {}): Plan {
       add("restore Hide Network", { hidden });
     } else if (step === "main-text") {
       if (!opts.ssid || !opts.password)
-        return no("pass --ssid and --password (the temporary values)");
+        return no("pass --ssid and set WIFI_TEMP_PASSWORD (the temporary values)");
       const orig = {
         ssid: decodeText(host("band5_1")?.ssid),
         password: decodeText(host("band5_1")?.password),
@@ -316,13 +346,31 @@ export type VerifyDeps = {
   confirm?: string;
   yes?: boolean;
   dryRun?: boolean;
-  // Required for a real write: --link ethernet.
+  // Required for a real write: --link ethernet, and checked against the route to the Deco.
   link?: string;
+  // Returns why the route to the Deco is not wired, or null. Default: ip route + /sys/class/net.
+  checkLink?: (host: string | undefined) => Promise<string | null>;
   makeSession?: () => DecoSession;
   outDir?: string;
   now?: () => number;
   print?: (line: string) => void;
 };
+
+// Cheap check that the panel host reaches the Deco over a wired interface:
+// `ip route get <host>` names the interface, and a wireless one has
+// /sys/class/net/<if>/wireless (or phy80211). Linux only; anything else is refused.
+export async function wiredRouteProblem(host: string | undefined): Promise<string | null> {
+  if (!host) return "DECO_HOST is not set, so the route to the Deco cannot be checked";
+  try {
+    const { stdout } = await promisify(execFile)("ip", ["-o", "route", "get", host]);
+    const dev = /\bdev (\S+)/.exec(stdout)?.[1];
+    if (!dev) return "could not read the interface of the route to the Deco";
+    const wireless = ["wireless", "phy80211"].some((n) => existsSync(`/sys/class/net/${dev}/${n}`));
+    return wireless ? `the route to the Deco leaves through ${dev}, a wireless interface` : null;
+  } catch {
+    return "could not run `ip route get` to check the link";
+  }
+}
 
 export type PortTiming = {
   closedAfterMs: number | null;
@@ -350,6 +398,8 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
     if (needsWord(step) && deps.confirm !== WIFI_CONFIRM) {
       return refuse(`this step needs --confirm ${WIFI_CONFIRM}.`);
     }
+    const route = await (deps.checkLink ?? wiredRouteProblem)(deps.env.DECO_HOST);
+    if (route) return refuse(`--link ethernet is not true: ${route}.`);
   }
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
@@ -481,52 +531,69 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
       }
     };
 
-    for (const r of plan) {
-      ackAt = null;
-      timing = {
-        closedAfterMs: null,
-        reopenedAfterMs: null,
-        neverClosed: false,
-        heldMs: null,
-        probes: [],
-      };
-      const row = {
-        label: r.label,
-        jobId: null as number | null,
-        state: "refused",
-        error: null as string | null,
-        port: timing,
-      };
-      results.push(row);
-      const started = await send(r);
-      if (!started.ok) {
-        row.error = started.error;
-        stop(`refused (${started.reason ?? started.kind}): ${started.error}`);
-        break;
+    let at = "";
+    try {
+      for (const r of plan) {
+        at = r.label;
+        ackAt = null;
+        timing = {
+          closedAfterMs: null,
+          reopenedAfterMs: null,
+          neverClosed: false,
+          heldMs: null,
+          probes: [],
+        };
+        const row = {
+          label: r.label,
+          jobId: null as number | null,
+          state: "refused",
+          error: null as string | null,
+          port: timing,
+        };
+        results.push(row);
+        const started = await send(r);
+        if (!started.ok) {
+          row.error = started.error;
+          stop(`refused (${started.reason ?? started.kind}): ${started.error}`);
+          break;
+        }
+        if (started.warning) print(`WARNING: ${started.warning}`);
+        row.jobId = started.jobId;
+        const jobs = await started.finished;
+        const job = jobs[0]!;
+        row.state = job.state;
+        row.error = job.error;
+        print(`job ${job.id} (${r.label}): ${job.state}${job.error ? ` - ${job.error}` : ""}`);
+        if (job.state !== "done") {
+          stop("the job did not finish as done; writes are stopped, nothing more is sent");
+          break;
+        }
+        // Hold: the gate probes the port (never faster than the gap) until it has closed and reopened.
+        await gate.settled();
+        timing.heldMs = ackAt === null ? null : rel();
+        timing.neverClosed = timing.closedAfterMs === null;
+        print(
+          `  port closed: ${timing.neverClosed ? `never (within ${timing.heldMs} ms, provisional)` : `${timing.closedAfterMs} ms`}; ` +
+            `reopened: ${timing.reopenedAfterMs ?? "n/a"} ms (probes at least ${limits.lockedPortProbeGapMs} ms apart)`,
+        );
+        if (!timing.neverClosed && timing.reopenedAfterMs === null) {
+          stop(`the control port closed and did not reopen within ${limits.postWriteLockoutMs} ms`);
+          break;
+        }
       }
-      if (started.warning) print(`WARNING: ${started.warning}`);
-      row.jobId = started.jobId;
-      const jobs = await started.finished;
-      const job = jobs[0]!;
-      row.state = job.state;
-      row.error = job.error;
-      print(`job ${job.id} (${r.label}): ${job.state}${job.error ? ` - ${job.error}` : ""}`);
-      if (job.state !== "done") {
-        stop("the job did not finish as done; writes are stopped, nothing more is sent");
-        break;
+    } catch (err) {
+      // A send or a fresh read threw: a restore may never have run. Say what is left changed.
+      const why = `${redact(err)} while "${at}"; the setting changed by that request (or an earlier one in this step) may still be on its temporary value`;
+      try {
+        policyRepo.stop(deps.db, {
+          reason: `wifi-verify: ${why}`,
+          jobId: results.findLast((x) => x.jobId !== null)?.jobId ?? 0,
+          at: now(),
+        });
+      } catch {
+        /* keep going: the message below still tells the user */
       }
-      // Hold: the gate probes the port (never faster than the gap) until it has closed and reopened.
-      await gate.settled();
-      timing.heldMs = ackAt === null ? null : rel();
-      timing.neverClosed = timing.closedAfterMs === null;
-      print(
-        `  port closed: ${timing.neverClosed ? `never (within ${timing.heldMs} ms, provisional)` : `${timing.closedAfterMs} ms`}; ` +
-          `reopened: ${timing.reopenedAfterMs ?? "n/a"} ms (probes at least ${limits.lockedPortProbeGapMs} ms apart)`,
-      );
-      if (!timing.neverClosed && timing.reopenedAfterMs === null) {
-        stop(`the control port closed and did not reopen within ${limits.postWriteLockoutMs} ms`);
-        break;
-      }
+      stop(`${why}. Writes are stopped; check the Deco by hand and restore from the app`);
     }
     timing = null;
 
@@ -583,7 +650,14 @@ async function main(): Promise<void> {
     return;
   }
   // The temporary password is a secret too: never in a log line.
-  const pw = arg("--password");
+  if (arg("--password") !== undefined) {
+    console.log(
+      "--password is not accepted (it would sit in argv): set WIFI_TEMP_PASSWORD instead.",
+    );
+    process.exitCode = 2;
+    return;
+  }
+  const pw = process.env.WIFI_TEMP_PASSWORD || undefined;
   if (pw) registerSecrets({ ...env, SESSION_SECRET: pw });
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {

@@ -4,7 +4,8 @@ import { makeTempDb } from "../db/testDb.ts";
 import { limits } from "../limits.ts";
 import { loginLockRepo } from "../repos/loginLockRepo.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
-import { EXPECTED_FIRMWARE } from "./registry.ts";
+import { ENABLED_GUARDED, GUARDED } from "./denylist.ts";
+import { EXPECTED_FIRMWARE, REGISTRY, type RegistryEntry } from "./registry.ts";
 import { mintGateTicket } from "./ticket.ts";
 import {
   DecoSession,
@@ -489,7 +490,28 @@ describe("session API", () => {
         reason: "no_gate_ticket",
       });
     }
-    // (no registry write is guarded and not enabled now: WIRELESS_SET was enabled by amendment 2026-12-09)
+    // a guarded write that is not enabled is refused even with the right ticket (a temporary registry entry,
+    // because no real write is guarded-and-not-enabled since WIRELESS_SET was enabled)
+    const opcode = [...GUARDED.keys()].find(
+      (op) => !ENABLED_GUARDED.has(op) && !REGISTRY.some((e) => e.opcode === op),
+    )!;
+    expect(opcode).toBeDefined();
+    const temp: RegistryEntry = {
+      name: "TEST_GUARDED_WRITE",
+      opcode,
+      kind: "write",
+      grade: "m4-verified",
+      guarded: true,
+      area: "led",
+    };
+    (REGISTRY as RegistryEntry[]).push(temp);
+    try {
+      await expect(session.write(opcode, WRITE_BODY, ticket())).rejects.toMatchObject({
+        reason: "guarded",
+      });
+    } finally {
+      (REGISTRY as RegistryEntry[]).splice(REGISTRY.indexOf(temp), 1);
+    }
     // a ticket for another write area is refused before anything else
     await expect(session.write(OP_WIRELESS_SET, WRITE_BODY, ticket())).rejects.toMatchObject({
       reason: "wrong_area",

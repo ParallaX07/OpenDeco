@@ -287,11 +287,30 @@ export function createGate(deps: GateDeps): Gate {
     }
 
     const before = snapshotValues(job);
-    const after = pickPaths(current, paths);
+    let after = pickPaths(current, paths);
     const expected = job.restoreAttempted
       ? before
       : (JSON.parse(job.expectedJson) as Record<string, unknown>);
-    const bad = mismatches(after, expected);
+    let bad = mismatches(after, expected);
+    // A Wi-Fi write restarts the radios: a first read-back that still shows the
+    // old value gets one more look after a settle delay before it counts.
+    if (
+      bad.length > 0 &&
+      !verifyOnly &&
+      !job.restoreAttempted &&
+      job.disruptive &&
+      job.area === "wifi" &&
+      paths.every((p) => sameValue(after[p], before[p]))
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, limits.wifiReadbackSettleMs));
+      try {
+        current = await port.read(job.readName);
+        after = pickPaths(current, paths);
+        bad = mismatches(after, expected);
+      } catch {
+        // keep the first read-back: it decides
+      }
+    }
     const customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     if (bad.length === 0 && !customBad) {
