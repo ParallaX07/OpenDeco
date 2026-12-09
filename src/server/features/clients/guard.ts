@@ -69,7 +69,12 @@ export const hostIsOnLan = (host: Identity, lan: { ip: string; mask: string } | 
 function requesterProblem(ctx: GuardContext, what: string): Refusal | null {
   const ip = ctx.requesterIp;
   if (ip === undefined || !(isLoopback(ip) || ctx.host.ips.has(ip) || ctx.requesterMac)) {
-    return no("requester_unknown", `Could not tell which device you are using, so ${what}.`);
+    // Name the address so a mismatch (VPN, stale Deco lease) can be spotted.
+    const from = ip === undefined ? "an unreadable address" : ip;
+    return no(
+      "requester_unknown",
+      `Could not match this browser's address (${from}) to an online client, so ${what}.`,
+    );
   }
   if (!ctx.hostOnLan) {
     return no(
