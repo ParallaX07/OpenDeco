@@ -45,7 +45,7 @@ const identity = (macs: (string | undefined)[], ips: (string | undefined)[]): Id
 
 export async function loadContext(
   reads: Reads,
-  who: { requesterIp: string | undefined; host: Identity },
+  who: { requesterIp: string | undefined; requesterMac?: string; host: Identity },
 ): Promise<ClientsContext> {
   const [list, blocked, resv, devices, ipv4, lan, dhcp, bw, lease] = await Promise.all([
     reads.get("CLIENT_LIST_GET"),
@@ -75,9 +75,12 @@ export async function loadContext(
       dhcpRead?.success ? dhcpRead.data.gateway : undefined,
     ].filter((v): v is string => !!v),
   );
-  const requester = who.requesterIp
-    ? clientRead.client_list.find((c) => c.online === true && c.ip === who.requesterIp)
-    : undefined;
+  const requester = clientRead.client_list.find(
+    (c) =>
+      c.online === true &&
+      ((who.requesterIp !== undefined && c.ip === who.requesterIp) ||
+        (who.requesterMac !== undefined && macKey(c.mac) === who.requesterMac)),
+  );
   const bandwidthRead = bw ? bandwidthResultSchema.safeParse(bw.value) : undefined;
   const bandwidth = bandwidthRead?.success ? bandwidthRead.data.has_set_bandwidth : undefined;
   const maybe = (r: ReadResult | null): ReadResult[] => (r ? [r] : []);

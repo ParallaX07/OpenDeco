@@ -34,6 +34,7 @@ import {
 } from "./actions.ts";
 import { loadContext } from "./context.ts";
 import { localHostIdentity, type HostSource } from "./guard.ts";
+import type { NeighbourMac } from "./neighbour.ts";
 import { blockedView, reservationView } from "./views.ts";
 
 export type ClientRouteDeps = {
@@ -43,6 +44,8 @@ export type ClientRouteDeps = {
   gate?: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
   // The request's socket address (never a header).
   requestIp: (c: Context) => string | undefined;
+  // The MAC behind a request address (the host's ARP table); none in tests.
+  neighbourMac?: NeighbourMac;
   host?: HostSource;
   now?: () => number;
 };
@@ -54,7 +57,11 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
   const { reads, db } = deps;
   const now = deps.now ?? Date.now;
   const host = deps.host ?? localHostIdentity;
-  const who = (c: Context): Who => ({ requesterIp: deps.requestIp(c) });
+  const who = (c: Context): Who => {
+    const requesterIp = deps.requestIp(c);
+    const requesterMac = requesterIp ? deps.neighbourMac?.(requesterIp) : undefined;
+    return { requesterIp, requesterMac };
+  };
 
   async function respond(c: Context, run: () => Promise<Response>) {
     try {

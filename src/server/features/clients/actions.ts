@@ -56,7 +56,8 @@ export type ActionDeps = {
   // script, with explicit approval, sets this; no route does.
   verifiedShapes?: boolean;
 };
-export type Who = { requesterIp: string | undefined };
+// requesterMac: from the panel host's ARP table, when the socket address is there.
+export type Who = { requesterIp: string | undefined; requesterMac?: string };
 
 const refuse = (kind: "invalid" | "conflict", error: string, reason: string): Started => ({
   ok: false,
@@ -98,6 +99,7 @@ async function freshContext(deps: ActionDeps, who: Who) {
   deps.reads.invalidate(...WATCHED);
   return loadContext(deps.reads, {
     requesterIp: who.requesterIp,
+    requesterMac: who.requesterMac,
     host: (deps.host ?? localHostIdentity)(),
   });
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   blockedViewSchema,
   clientDetailViewSchema,
+  clientsViewSchema,
   reservationViewSchema,
 } from "../../../shared/schemas/clients.ts";
 import { createApp } from "../../app.ts";
@@ -113,6 +114,8 @@ async function mk(
     initial?: Record<string, unknown>;
     areas?: string[];
     requesterIp?: string | undefined;
+    // The MAC the host's ARP table holds for the requester's address.
+    requesterArpMac?: string;
     host?: Identity;
     // The panel host has no address on the Deco's LAN.
     hostOffLan?: boolean;
@@ -146,6 +149,7 @@ async function mk(
       };
     },
     requestIp: () => requesterIp,
+    neighbourMac: () => opts.requesterArpMac,
   });
   const api = authed(app, await login(app));
   return { app, api, deco, gate, hostReads: () => hostReads };
@@ -364,6 +368,20 @@ describe("block guard", () => {
     expect(await res.json()).toMatchObject({ reason: "self" });
     const detail = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());
     expect(detail).toMatchObject({ canBlock: false, blockRefusal: { reason: "self" } });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("knows the requester by its ARP MAC when the Deco lists an old address", async () => {
+    // The Deco still lists ONLINE at .105; the phone now asks from .200.
+    const { api, deco } = await mk({
+      requesterIp: "192.168.68.200",
+      requesterArpMac: "mac00000013",
+    });
+    expect(await refusal(await post(api, `/api/clients/${ONLINE}/block`))).toMatchObject({
+      reason: "self",
+    });
+    const list = clientsViewSchema.parse(await (await api("/api/clients")).json());
+    expect(list.clients.find((x) => x.mac === ONLINE)?.isMe).toBe(true);
     expect(deco.sent).toEqual([]);
   });
 

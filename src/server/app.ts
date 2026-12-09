@@ -10,6 +10,7 @@ import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
+import { arpNeighbourMac, type NeighbourMac } from "./features/clients/neighbour.ts";
 import type { Gate } from "./gate/jobs.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
@@ -40,6 +41,7 @@ export type AppOptions = {
   // default), and the request-address reader. Tests only.
   hostIdentity?: HostSource;
   requestIp?: (c: Context) => string | undefined;
+  neighbourMac?: NeighbourMac;
   // Clock, for tests of session expiry and lockouts.
   now?: () => number;
 };
@@ -71,13 +73,16 @@ export function createApp(env: Env, options: AppOptions = {}) {
     const reads =
       options.reads ??
       createReads({ port: options.port as ReadsPort, session: options.session, now });
-    mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp);
+    // The ARP lookup only pairs with the real socket address; injected ones are fakes.
+    const neighbourMac = options.neighbourMac ?? (options.requestIp ? undefined : arpNeighbourMac);
+    mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
     const submit = options.gate?.submit?.bind(options.gate);
     mountClientRoutes(app, {
       reads,
       db,
       gate: submit ? { submit, preflight: options.gate?.preflight?.bind(options.gate) } : undefined,
       requestIp: options.requestIp ?? requestIp,
+      neighbourMac,
       host: options.hostIdentity,
       now,
     });
