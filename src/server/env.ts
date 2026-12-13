@@ -20,9 +20,9 @@ const passwordString = z
 // `ipv6-firewall` stays out: its writes have not run on the M4.
 // `clients` (rename, block, unblock) and `reservations`: m4-verified 2026-12-09
 // (jobs 14-20). Device type stays refused in the feature (shape not verified).
-// `wifi`: main network (guarded, typed word), Guest Network, Fast Roaming,
-// Beamforming, Wi-Fi schedule. None is m4-verified yet, and WIRELESS_SET stays
-// refused until its opcode is enabled by amendment (ENABLED_GUARDED).
+// `wifi`: m4-verified 2026-12-09: WIRELESS_SET (guest, main name/password, hide, 2.4 GHz band),
+// Fast Roaming and Beamforming. Main security and the 5 GHz band stay refused per shape; the
+// Wi-Fi schedule is still upstream-verified only (the gate refuses it).
 export const WRITE_AREAS = ["led", "ipv6", "clients", "reservations", "wifi"] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 

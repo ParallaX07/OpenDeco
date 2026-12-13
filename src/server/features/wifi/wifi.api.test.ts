@@ -269,6 +269,26 @@ describe("main network", () => {
     expect(params.band5_1.host.enable).toBe(true);
   });
 
+  it("refuses a security change (not verified on the M4) with a 400 and sends nothing", async () => {
+    const ctx = await mk(["wifi"], { bothBandsOn: true });
+    const res = await post(ctx.api, "/api/wifi/main", { security: "wpa2+wpa", confirm: "wifi" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/main-security/);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
+  it("refuses the 5 GHz band toggle with a 400 and sends nothing", async () => {
+    const ctx = await mk(["wifi"], { bothBandsOn: true });
+    const res = await post(ctx.api, "/api/wifi/main", {
+      band: "band5_1",
+      bandEnabled: false,
+      confirm: "wifi",
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/5 GHz/);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
   it("never turns both bands off, and turns a band back on", async () => {
     const ctx = await mk();
     const res = await post(ctx.api, "/api/wifi/main", {

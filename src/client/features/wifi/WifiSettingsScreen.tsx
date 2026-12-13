@@ -1,21 +1,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  MAIN_SECURITIES,
-  WIFI_CONFIRM,
-  passwordSchema,
-  ssidSchema,
-  type WifiView,
-} from "@shared/schemas/wifi";
+import { WIFI_CONFIRM, passwordSchema, ssidSchema, type WifiView } from "@shared/schemas/wifi";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@shared/query-keys";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -23,24 +16,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
-import { SECURITY_LABELS, clockToMinutes, minutesToClock } from "@/lib/wifi";
+import { SECURITY_LABELS, minutesToClock } from "@/lib/wifi";
 import { Card, ChoiceRow, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
-import { EditPanel, MainConfirm, PasswordRow, Segmented } from "./parts";
-import {
-  useJobActive,
-  useSaveMain,
-  useSaveSchedule,
-  useWifi,
-  useWifiPasswords,
-  type MainChange,
-  type ScheduleChange,
-} from "./useWifi";
+import { EditPanel, MainConfirm, PasswordRow } from "./parts";
+import { useJobActive, useSaveMain, useWifi, useWifiPasswords, type MainChange } from "./useWifi";
 
 const editSchema = z.object({
   ssid: ssidSchema,
   // Blank keeps the current password.
   password: passwordSchema.or(z.literal("")),
-  security: z.enum(MAIN_SECURITIES),
 });
 type EditValues = z.infer<typeof editSchema>;
 
@@ -50,7 +34,6 @@ function EditForm(p: { view: WifiView; onSubmit: (change: MainChange) => void })
     defaultValues: {
       ssid: p.view.main.ssid ?? "",
       password: "",
-      security: (p.view.main.security as EditValues["security"]) ?? "wpa2",
     },
   });
   return (
@@ -60,7 +43,6 @@ function EditForm(p: { view: WifiView; onSubmit: (change: MainChange) => void })
         const change: MainChange = {};
         if (v.ssid !== p.view.main.ssid) change.ssid = v.ssid;
         if (v.password) change.password = v.password;
-        if (v.security !== p.view.main.security) change.security = v.security;
         if (Object.keys(change).length === 0) return void toast.error("Nothing to change");
         p.onSubmit(change);
       }, toastFirstFieldError)}
@@ -87,21 +69,6 @@ function EditForm(p: { view: WifiView; onSubmit: (change: MainChange) => void })
             {...f.register("password")}
           />
         </Field>
-        <Field>
-          <FieldLabel id="main-security">Security</FieldLabel>
-          <Controller
-            control={f.control}
-            name="security"
-            render={({ field }) => (
-              <Segmented
-                label="Security"
-                value={field.value}
-                onChange={field.onChange}
-                options={MAIN_SECURITIES.map((s) => ({ value: s, label: SECURITY_LABELS[s] }))}
-              />
-            )}
-          />
-        </Field>
         <Button type="submit" size="pill" className="w-full">
           Continue
         </Button>
@@ -111,8 +78,12 @@ function EditForm(p: { view: WifiView; onSubmit: (change: MainChange) => void })
 }
 
 const BANDS = [
-  { key: "band2_4", label: "2.4 GHz" },
-  { key: "band5_1", label: "5 GHz" },
+  { key: "band2_4", label: "2.4 GHz", note: undefined },
+  {
+    key: "band5_1",
+    label: "5 GHz",
+    note: "5 GHz carries the link between your Decos; not tested on the M4.",
+  },
 ] as const;
 
 function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
@@ -132,11 +103,7 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
   };
   const ask = (change: MainChange, summary: string) => setPending({ change, summary });
   const dirtyLabel = (c: MainChange) =>
-    [
-      c.ssid !== undefined && `name to "${c.ssid}"`,
-      c.password !== undefined && "the password",
-      c.security !== undefined && `security to ${SECURITY_LABELS[c.security]}`,
-    ]
+    [c.ssid !== undefined && `name to "${c.ssid}"`, c.password !== undefined && "the password"]
       .filter(Boolean)
       .join(", ");
 
@@ -171,7 +138,7 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
         />
         <ChoiceRow
           label="Edit"
-          value="Name, password, security"
+          value="Name, password"
           onClick={() => setEditing(true)}
           disabled={locked}
         />
@@ -182,8 +149,9 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
           <SwitchRow
             key={b.key}
             label={b.label}
+            helper={b.note}
             checked={main.bands[b.key] ?? false}
-            disabled={locked || main.bands[b.key] === null}
+            disabled={locked || main.bands[b.key] === null || b.note !== undefined}
             onChange={(bandEnabled) =>
               ask(
                 { band: b.key, bandEnabled },
@@ -221,99 +189,13 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
   );
 }
 
-const TIME_PLACEHOLDER = "--:--";
-
-function ScheduleForm(p: {
-  schedule: NonNullable<WifiView["schedule"]>;
-  onSubmit: (v: ScheduleChange) => void;
-}) {
-  const f = useForm({
-    defaultValues: {
-      enabled: p.schedule.enabled,
-      begin: minutesToClock(p.schedule.timeBegin),
-      end: minutesToClock(p.schedule.timeEnd),
-      keep24GhzOn: p.schedule.keep24GhzOn,
-    },
-  });
-  return (
-    <form
-      noValidate
-      onSubmit={f.handleSubmit((v) => {
-        const timeBegin = clockToMinutes(v.begin);
-        const timeEnd = clockToMinutes(v.end);
-        if (timeBegin === null || timeEnd === null) {
-          return toastFirstFieldError({ begin: { type: "x", message: "Enter both times" } });
-        }
-        p.onSubmit({ enabled: v.enabled, timeBegin, timeEnd, keep24GhzOn: v.keep24GhzOn });
-      })}
-    >
-      <FieldGroup className="gap-3">
-        <Card>
-          <Controller
-            control={f.control}
-            name="enabled"
-            render={({ field }) => (
-              <SwitchRow label="Wi-Fi Schedule" checked={field.value} onChange={field.onChange} />
-            )}
-          />
-        </Card>
-        <div className="flex gap-3">
-          <Field className="min-w-0 flex-1">
-            <FieldLabel htmlFor="sched-begin">Wi-Fi off from</FieldLabel>
-            <Input
-              id="sched-begin"
-              type="time"
-              className="h-11"
-              placeholder={TIME_PLACEHOLDER}
-              {...f.register("begin")}
-            />
-          </Field>
-          <Field className="min-w-0 flex-1">
-            <FieldLabel htmlFor="sched-end">until</FieldLabel>
-            <Input
-              id="sched-end"
-              type="time"
-              className="h-11"
-              placeholder={TIME_PLACEHOLDER}
-              {...f.register("end")}
-            />
-          </Field>
-        </div>
-        <Card>
-          <Controller
-            control={f.control}
-            name="keep24GhzOn"
-            render={({ field }) => (
-              <SwitchRow
-                label="Keep 2.4 GHz on"
-                helper="Only the 5 GHz band goes off."
-                checked={field.value}
-                onChange={field.onChange}
-              />
-            )}
-          />
-        </Card>
-        <p className="text-[13px] text-ink-muted">
-          Times are in the router's own time zone, as it reports them.
-        </p>
-        <Button type="submit" size="pill" className="w-full">
-          Continue
-        </Button>
-      </FieldGroup>
-    </form>
-  );
-}
-
 // The M4's Deco app has no Wi-Fi Schedule screen, and only a disabled write-back has run on the
 // M4 (2026-12-09), so the gate refuses the write: the row shows the schedule and says why.
 const SCHEDULE_NOTE =
   "A panel extra: the Deco app has no Wi-Fi Schedule on the M4. Changing it is not available yet: it is not verified on the M4. Router time zone.";
 
-function Schedule(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
+function Schedule(p: { view: WifiView }) {
   const { schedule } = p.view;
-  const save = useSaveSchedule();
-  const [editing, setEditing] = useState(false);
-  const [toConfirm, setToConfirm] = useState<ScheduleChange | null>(null);
   if (!schedule) return null;
   return (
     <>
@@ -326,39 +208,11 @@ function Schedule(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
               ? `Off ${minutesToClock(schedule.timeBegin)} to ${minutesToClock(schedule.timeEnd)}`
               : "Disabled"
           }
-          onClick={() => setEditing(true)}
+          onClick={() => {}}
           disabled
         />
       </Card>
       <p className="px-1 text-[13px] text-ink-muted">{SCHEDULE_NOTE}</p>
-      <EditPanel open={editing} onOpenChange={setEditing} title="Wi-Fi Schedule">
-        <ScheduleForm
-          schedule={schedule}
-          onSubmit={(v) => {
-            setEditing(false);
-            setToConfirm(v);
-          }}
-        />
-      </EditPanel>
-      <TypedConfirmDialog
-        open={toConfirm !== null}
-        onOpenChange={(o) => !o && setToConfirm(null)}
-        title="Change the Wi-Fi schedule?"
-        description={
-          <p>
-            {toConfirm?.enabled
-              ? `Wi-Fi switches off from ${minutesToClock(toConfirm.timeBegin)} to ${minutesToClock(toConfirm.timeEnd)} every day (router time zone)${toConfirm.keep24GhzOn ? ", except 2.4 GHz" : ""}. Devices on Wi-Fi lose their connection during that time.`
-              : "The schedule is switched off; Wi-Fi stays on all day."}
-          </p>
-        }
-        expected={WIFI_CONFIRM}
-        confirmLabel="Apply"
-        pending={save.isPending}
-        onConfirm={(confirm) => {
-          if (toConfirm) save.mutate({ ...toConfirm, confirm });
-          setToConfirm(null);
-        }}
-      />
     </>
   );
 }
@@ -382,7 +236,7 @@ export function WifiSettingsScreen() {
           <>
             <WritesOffNote area="wifi" show={!writesOn} />
             <MainNetwork view={view} writesOn={writesOn} busy={busy} />
-            <Schedule view={view} writesOn={writesOn} busy={busy} />
+            <Schedule view={view} />
           </>
         ) : (
           <Unavailable error={wifi.error} />

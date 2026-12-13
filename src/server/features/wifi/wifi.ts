@@ -17,6 +17,7 @@ import {
 import type { WriteBody } from "../../deco/port.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import { leafPaths, pickPaths, getPath } from "../../gate/verify.ts";
+import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "../../gate/wirelessBody.ts";
 import { decodeText } from "../decode.ts";
 import { fromGate, refuse, type Started } from "../ipv6/ipv6.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
@@ -140,6 +141,14 @@ export async function saveMain(
   const read = await freshWireless(deps.reads);
   const built = buildMainBody(req, read);
   if (!built.ok) return refusedBody(built);
+  // The gate's own checks against this fresh read, so a refused change is a 400 now,
+  // not a failed job later.
+  const state = checkWirelessState(built.body.params, read);
+  if (!state.ok) return refuse("invalid", state.why, "unsupported");
+  const weak = state.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified");
+  if (weak.length > 0) {
+    return refuse("invalid", `${weak.join(", ")} is not verified on the M4 yet`, "unsupported");
+  }
   const unchanged = leafPaths(built.body.params).filter(
     (p) => getPath(built.body.params, p) === getPath(read, p),
   );
