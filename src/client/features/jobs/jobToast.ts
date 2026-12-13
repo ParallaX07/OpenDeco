@@ -49,9 +49,97 @@ export const jobToastId = (job: JobView) => `write-job-${job.id}`;
 // One sonner toast per write job, updated in place as the job moves on
 // (same id), so the live state never stacks or shifts the page. In flight it
 // stays up; done fades after the linger; failed and restored stay until closed.
-export function showJobToast(job: JobView, secondsLeft: number | null, onClose: () => void): void {
+export type RollbackActions = { keep: () => void; revert: () => void };
+
+const STEP_LABEL: Record<string, string> = {
+  deco_internet: "Deco internet",
+  wan_address: "WAN address",
+  gateway_ping: "Gateway ping",
+  dns: "DNS",
+};
+const STATUS_LABEL = {
+  pass: "ok",
+  warn: "warning",
+  fail: "failed",
+  skipped: "skipped",
+  unknown: "unknown",
+} as const;
+
+// "Deco internet ok, WAN address ok, ..." or "checking the connection".
+export function checkSummary(check: NonNullable<JobView["rollback"]>["check"]): string {
+  if (!check) return "Checking the connection";
+  return check.steps.map((s) => `${STEP_LABEL[s.step]} ${STATUS_LABEL[s.status]}`).join(", ");
+}
+
+function showRollbackToast(
+  job: JobView,
+  secondsLeft: number | null,
+  onClose: () => void,
+  actions?: RollbackActions,
+): void {
+  const id = jobToastId(job);
+  const what = WRITE_LABEL[job.name] ?? job.name;
+  const rb = job.rollback!;
+  const cause: Record<string, string> = {
+    user: "you chose Revert",
+    timeout: "nobody answered",
+    check_failed: "the connection check failed",
+    boot: "the panel restarted",
+  };
+  switch (rb.state) {
+    case "pending":
+      toast.warning(
+        rb.deadline === null
+          ? `${what}: applied. Waiting for the Deco to come back before the revert countdown starts`
+          : `${what}: applied. Keep these changes? Reverting in ${secondsLeft ?? 0} s`,
+        {
+          id,
+          duration: Infinity,
+          dismissible: false,
+          description: checkSummary(rb.check),
+          action: actions && { label: "Keep Changes", onClick: actions.keep },
+          cancel: actions && { label: "Revert", onClick: actions.revert },
+        },
+      );
+      return;
+    case "kept":
+      toast.success(`${what}: changes kept`, { id, duration: DONE_LINGER_MS, closeButton: false });
+      return;
+    case "reverted":
+      toast.warning(
+        `${what}: reverting to the previous settings (${cause[rb.reason ?? ""] ?? "reverted"})`,
+        { id, duration: DONE_LINGER_MS, closeButton: false },
+      );
+      return;
+    case "revert_failed":
+      toast.error(`${what}: could not revert${job.error ? `, ${job.error}` : ""}`, {
+        id,
+        duration: Infinity,
+        closeButton: true,
+        onDismiss: onClose,
+      });
+      return;
+    case "expired":
+      toast.info(`${what}: changes kept (the revert window passed while the panel was down)`, {
+        id,
+        duration: DONE_LINGER_MS,
+        closeButton: false,
+      });
+  }
+}
+
+export function showJobToast(
+  job: JobView,
+  secondsLeft: number | null,
+  onClose: () => void,
+  actions?: RollbackActions,
+): void {
   const id = jobToastId(job);
   const text = jobText(job, secondsLeft);
+  if (job.state === "done" && job.rollback) {
+    showRollbackToast(job, secondsLeft, onClose, actions);
+    return;
+  }
   switch (job.state) {
     case "done":
       toast.success(text, { id, duration: DONE_LINGER_MS, closeButton: false });

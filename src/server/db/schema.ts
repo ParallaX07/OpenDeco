@@ -1,5 +1,9 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { WRITE_JOB_STATES, type WriteJobState } from "../../shared/schemas/jobs.ts";
+import {
+  ROLLBACK_STATES,
+  WRITE_JOB_STATES,
+  type WriteJobState,
+} from "../../shared/schemas/jobs.ts";
 
 // All instants are UTC epoch milliseconds (integer columns named *_at).
 // JSON columns are text holding JSON; parse them with the shared Zod schemas.
@@ -90,6 +94,17 @@ export const writeJobs = sqliteTable(
     // Shown ahead of the error when this job fails (plain text),
     // kept on the row so a restart between two linked jobs still shows it.
     failureNote: text("failure_note"),
+    // Apply-with-rollback (registry `rollback` writes): set once the job is
+    // done. The change is reverted at the deadline unless kept. A restart keeps
+    // the deadline (UTC epoch ms), so the watch survives it.
+    rollbackState: text("rollback_state", { enum: ROLLBACK_STATES }),
+    rollbackDeadline: integer("rollback_deadline"),
+    rollbackReason: text("rollback_reason"),
+    rollbackCheckJson: text("rollback_check_json"), // ConnectivityResult
+    // The job that sent the restore; and, on that job, the job it undoes (a
+    // restore is never watched itself).
+    rollbackJobId: integer("rollback_job_id"),
+    rollbackOf: integer("rollback_of"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

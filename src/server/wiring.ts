@@ -7,6 +7,8 @@ import type { RouterPort } from "./deco/port.ts";
 import { createRouter, type Router } from "./deco/router.ts";
 import type { Env } from "./env.ts";
 import { createReads, type Reads } from "./features/reads.ts";
+import { runConnectivityCheck } from "./features/connectivity/connectivity.ts";
+import { createSystemProbe } from "./features/connectivity/probe.ts";
 import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
 import { log } from "./log.ts";
@@ -52,6 +54,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const lockout = createLockout();
   const port = withReadCache(router.port, lockout);
   const gatePort = createGatePort(router.port, port, lockout);
+  const probe = createSystemProbe();
   const gate = createGate({
     db,
     mode: env.DECO_MODE,
@@ -59,6 +62,17 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     session: router.session,
     lockout,
     enabledAreas: env.DECO_WRITES,
+    connectivityCheck: () =>
+      runConnectivityCheck({
+        // The check never knocks on the Deco's door: not while the post-write
+        // lockout runs, and never with a new login (the existing link only).
+        // No answer is "unknown", not a failed link.
+        readInternet: async () => {
+          if (lockout.locked()) throw new Error("the Deco is locked after the write");
+          return gatePort.read("INTERNET_GET", { existingLinkOnly: true });
+        },
+        probe,
+      }),
   });
   // A restart mid-job finishes at the verify step before anything new is written.
   void gate.resume().catch((err) => log.error("resuming write jobs failed", err));

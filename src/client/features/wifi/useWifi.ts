@@ -5,7 +5,7 @@ import { jobStartedSchema } from "@shared/schemas/ipv6";
 import { wifiPasswordsSchema, wifiViewSchema } from "@shared/schemas/wifi";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { isTerminal, useJobsStore } from "@/stores/jobs";
+import { isSettled, useJobsStore } from "@/stores/jobs";
 
 export function useWifi() {
   return useQuery({
@@ -32,7 +32,7 @@ export function useWifiPasswords(enabled: boolean) {
 
 // True while a write job is queued or running: controls wait for it.
 export function useJobActive(): boolean {
-  return useJobsStore((s) => s.trackedId !== null && !(s.current && isTerminal(s.current.state)));
+  return useJobsStore((s) => s.trackedId !== null && !(s.current && isSettled(s.current)));
 }
 
 export function useWifiWrite<V>(path: string, body: (v: V) => unknown) {

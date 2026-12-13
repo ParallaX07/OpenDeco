@@ -85,3 +85,43 @@ describe("GET /api/jobs/:id and /api/audit", () => {
     expect(next.rows.map((r) => r.result)).toEqual(["r1"]);
   });
 });
+
+describe("POST /api/jobs/:id/keep and /revert", () => {
+  it("needs a login, reaches the gate, and serves the rollback view", async () => {
+    const calls: string[] = [];
+    const gate = {
+      keepChanges: (id: number) => (calls.push(`keep ${id}`), writeJobsRepo.get(t.db, id)),
+      revertChanges: async () => undefined,
+      writesStopped: () => undefined,
+      clearWritesStopped: () => undefined,
+    };
+    const id = writeJobsRepo.create(t.db, {
+      area: "led",
+      name: "AUTO_LED_SET",
+      opcode: 0x401b,
+      disruptive: false,
+      requestJson: "{}",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    writeJobsRepo.update(
+      t.db,
+      id,
+      { state: "done", rollbackState: "pending", rollbackDeadline: 500 },
+      2,
+    );
+    const env = await panelEnv();
+    const app = createApp(env, { db: t.db, gate });
+    expect([401, 403]).toContain(
+      (await app.request(`/api/jobs/${id}/keep`, { method: "POST" })).status,
+    );
+    const a = authed(app, await login(app));
+    const view = jobViewSchema.parse(await (await a(`/api/jobs/${id}`)).json());
+    expect(view.rollback).toMatchObject({ state: "pending", deadline: 500, check: null });
+    expect((await a(`/api/jobs/${id}/keep`, { method: "POST" })).status).toBe(200);
+    expect(calls).toEqual([`keep ${id}`]);
+    // revert answers 409 when the change is no longer waiting
+    expect((await a(`/api/jobs/${id}/revert`, { method: "POST" })).status).toBe(409);
+    expect((await a(`/api/jobs/9999/keep`, { method: "POST" })).status).toBe(404);
+  });
+});

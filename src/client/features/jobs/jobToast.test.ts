@@ -5,7 +5,7 @@ import { makeJob } from "@/test/fixtures";
 import { jobText, jobToastId, showJobToast } from "./jobToast";
 
 vi.mock("sonner", () => ({
-  toast: { loading: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+  toast: { loading: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 beforeEach(() => vi.clearAllMocks());
@@ -64,5 +64,41 @@ describe("showJobToast", () => {
     expect(opts).toMatchObject({ duration: Infinity, closeButton: true });
     opts.onDismiss?.({} as never);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("a pending rollback shows the check, the countdown and Keep Changes / Revert", () => {
+    const keep = vi.fn();
+    const revert = vi.fn();
+    const job = makeJob({
+      state: "done",
+      rollback: {
+        state: "pending",
+        deadline: 1,
+        reason: null,
+        restoreJobId: null,
+        check: {
+          checkedAt: 1,
+          ok: true,
+          steps: [{ step: "dns", status: "pass", detail: "example.com resolves" }],
+        },
+      },
+    });
+    showJobToast(job, 42, () => {}, { keep, revert });
+    const [text, opts] = vi.mocked(toast.warning).mock.calls[0]!;
+    expect(text).toContain("Reverting in 42 s");
+    expect(opts).toMatchObject({ duration: Infinity, description: "DNS ok" });
+    (opts!.action as { label: string; onClick: () => void }).onClick();
+    (opts!.cancel as { label: string; onClick: () => void }).onClick();
+    expect(keep).toHaveBeenCalled();
+    expect(revert).toHaveBeenCalled();
+  });
+
+  it("before the countdown starts it says it waits for the Deco", () => {
+    const job = makeJob({
+      state: "done",
+      rollback: { state: "pending", deadline: null, reason: null, restoreJobId: null, check: null },
+    });
+    showJobToast(job, null, () => {});
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Waiting for the Deco");
   });
 });

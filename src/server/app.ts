@@ -20,7 +20,8 @@ import { log } from "./log.ts";
 import { getEntry } from "./deco/registry.ts";
 import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
 import { auditRepo } from "./repos/auditRepo.ts";
-import { writeJobsRepo } from "./repos/writeJobsRepo.ts";
+import { writeJobsRepo, type WriteJobRow } from "./repos/writeJobsRepo.ts";
+import { parseCheck } from "./gate/rollback.ts";
 
 export type AppOptions = {
   // Opened and migrated by index.ts; routes get it as repos land.
@@ -34,7 +35,8 @@ export type AppOptions = {
   // routes. Narrow views: routes never reach the router any other way.
   session?: SessionControl;
   // The full gate (createWiring) also carries submit(); feature write routes need it.
-  gate?: GateControl & Partial<Pick<Gate, "submit" | "preflight">>;
+  gate?: GateControl &
+    Partial<Pick<Gate, "submit" | "preflight" | "keepChanges" | "revertChanges">>;
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
@@ -107,25 +109,50 @@ export function createApp(env: Env, options: AppOptions = {}) {
   }
   if (db) {
     // Polled by the UI for the live write status. No request or restore body.
+    const jobView = (job: WriteJobRow) =>
+      jobViewSchema.parse({
+        id: job.id,
+        area: job.area,
+        name: job.name,
+        state: job.state,
+        disruptive: job.disruptive,
+        paths: JSON.parse(job.pathsJson),
+        busyUntil: job.busyUntil,
+        error: job.error,
+        rollback: job.rollbackState
+          ? {
+              state: job.rollbackState,
+              deadline: job.rollbackDeadline ?? 0,
+              reason: job.rollbackReason,
+              restoreJobId: job.rollbackJobId,
+              check: parseCheck(job.rollbackCheckJson),
+            }
+          : null,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+      });
+    const jobById = (raw: string | undefined) => {
+      const id = Number(raw);
+      return Number.isSafeInteger(id) && id > 0 ? writeJobsRepo.get(db, id) : undefined;
+    };
     app.get("/api/jobs/:id", (c) => {
-      const id = Number(c.req.param("id"));
-      const job = Number.isSafeInteger(id) && id > 0 ? writeJobsRepo.get(db, id) : undefined;
-      if (!job) return c.json({ error: "not found" }, 404);
-      return c.json(
-        jobViewSchema.parse({
-          id: job.id,
-          area: job.area,
-          name: job.name,
-          state: job.state,
-          disruptive: job.disruptive,
-          paths: JSON.parse(job.pathsJson),
-          busyUntil: job.busyUntil,
-          error: job.error,
-          createdAt: job.createdAt,
-          updatedAt: job.updatedAt,
-        }),
-      );
+      const job = jobById(c.req.param("id"));
+      return job ? c.json(jobView(job)) : c.json({ error: "not found" }, 404);
     });
+    // Keep Changes / Revert on a job whose rollback is pending (logged-in only,
+    // like every /api route). 409 when it is no longer pending.
+    for (const action of ["keep", "revert"] as const) {
+      app.post(`/api/jobs/:id/${action}`, async (c) => {
+        const job = jobById(c.req.param("id"));
+        if (!job) return c.json({ error: "not found" }, 404);
+        const gate = options.gate;
+        if (!gate?.keepChanges || !gate.revertChanges) return c.json({ error: "not found" }, 404);
+        const done =
+          action === "keep" ? gate.keepChanges(job.id) : await gate.revertChanges(job.id);
+        if (!done) return c.json({ error: "this change is no longer waiting for an answer" }, 409);
+        return c.json(jobView(writeJobsRepo.get(db, job.id)!));
+      });
+    }
 
     // Newest first. ?limit= (capped) and ?before=<audit id> to page.
     app.get("/api/audit", (c) => {

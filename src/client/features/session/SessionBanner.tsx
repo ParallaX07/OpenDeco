@@ -1,6 +1,6 @@
 import { useSessionActions } from "@/hooks/useSessionActions";
 import { useStatus } from "@/hooks/useStatus";
-import { useJobsStore, isTerminal } from "@/stores/jobs";
+import { useJobsStore, isSettled } from "@/stores/jobs";
 import { useSessionUiStore } from "@/stores/session";
 import { useUiStore } from "@/stores/ui";
 import { SessionBannerView } from "./SessionBannerView";
@@ -12,7 +12,7 @@ export function SessionBanner() {
   const openDialog = useUiStore((s) => s.openDialog);
   const current = useJobsStore((s) => s.current);
   const jobInFlight =
-    (data?.activeJobId ?? null) !== null || (current !== null && !isTerminal(current.state));
+    (data?.activeJobId ?? null) !== null || (current !== null && !isSettled(current));
 
   return (
     <SessionBannerView

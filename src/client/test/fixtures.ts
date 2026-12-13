@@ -29,6 +29,7 @@ export function makeStatus(
 export function makeJob(over: Partial<JobView> = {}): JobView {
   return {
     id: 7,
+    rollback: null,
     area: "led",
     name: "LED",
     state: "sending",

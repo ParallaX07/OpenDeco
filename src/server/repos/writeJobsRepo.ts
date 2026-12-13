@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { writeJobs, type WriteJobState } from "../db/schema.ts";
 
@@ -14,6 +14,11 @@ export type NewWriteJob = Omit<
   | "snapshotIdsJson"
   | "restoreJson"
   | "hostKey"
+  | "rollbackState"
+  | "rollbackDeadline"
+  | "rollbackReason"
+  | "rollbackCheckJson"
+  | "rollbackJobId"
 >;
 export type WriteJobPatch = Partial<
   Pick<
@@ -26,6 +31,11 @@ export type WriteJobPatch = Partial<
     | "snapshotIdsJson"
     | "restoreJson"
     | "hostKey"
+    | "rollbackState"
+    | "rollbackDeadline"
+    | "rollbackReason"
+    | "rollbackCheckJson"
+    | "rollbackJobId"
   >
 >;
 
@@ -73,6 +83,38 @@ export const writeJobsRepo = {
       .where(eq(writeJobs.id, id))
       .returning()
       .get();
+  },
+
+  // Moves a job's rollback state only when it is still `from` (a keep, a
+  // revert and the timer can race). Returns the row, or undefined when it had
+  // already moved on.
+  moveRollback(
+    db: Db,
+    id: number,
+    from: WriteJobRow["rollbackState"],
+    patch: WriteJobPatch,
+    now: number,
+  ): WriteJobRow | undefined {
+    return db
+      .update(writeJobs)
+      .set({ ...patch, updatedAt: now })
+      .where(
+        and(
+          eq(writeJobs.id, id),
+          from === null ? isNull(writeJobs.rollbackState) : eq(writeJobs.rollbackState, from),
+        ),
+      )
+      .returning()
+      .get();
+  },
+
+  listRollbackPending(db: Db): WriteJobRow[] {
+    return db
+      .select()
+      .from(writeJobs)
+      .where(eq(writeJobs.rollbackState, "pending"))
+      .orderBy(asc(writeJobs.id))
+      .all();
   },
 
   // Oldest first, so a restart resumes jobs in the order they were made.

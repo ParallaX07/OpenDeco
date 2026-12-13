@@ -60,6 +60,27 @@ const values = {
   // the API view; raise it if real router errors are cut off.
   jobErrorMaxChars: 500,
 
+  // --- Automatic rollback (Keep Changes / Revert) ---
+  // After a watched write (registry `rollback`) is done, the user has this long
+  // to press Keep Changes; no answer sends the snapshot back. ceiling: 90 s,
+  // long enough to see the new connection work and tap, short enough that a
+  // dead link is back soon. Raise it if slow ISPs need longer to re-dial.
+  rollbackConfirmMs: 90 * SECOND,
+  // A failed connectivity check is retried this far apart for up to the settle
+  // window (a re-dial takes a while) before it reverts at once. ceiling: 30 s
+  // of grace, then revert.
+  rollbackCheckRetryMs: 5 * SECOND,
+  rollbackCheckSettleMs: 30 * SECOND,
+  // After a restart, a pending rollback past its deadline is still reverted if
+  // it expired no longer ago than this; older ones are dropped (the user has
+  // long since moved on and the snapshot may be stale). ceiling: 10 min.
+  rollbackBootGraceMs: 10 * MINUTE,
+
+  // --- Connectivity check probes (from the panel host) ---
+  // ceiling: one ICMP echo / one DNS lookup, 3 s each; the check retries.
+  connectivityPingTimeoutMs: 3 * SECOND,
+  connectivityDnsTimeoutMs: 3 * SECOND,
+
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).

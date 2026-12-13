@@ -29,6 +29,13 @@
       "when": 1796771453146,
       "tag": "0003_clever_shatterstar",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797173707286,
+      "tag": "0004_supreme_tarantula",
+      "breakpoints": true
     }
   ]
 }

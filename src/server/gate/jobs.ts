@@ -29,17 +29,19 @@ import {
   failedBeforeSending,
   type DecoSession,
 } from "../deco/session.ts";
+import type { ConnectivityResult } from "../../shared/schemas/connectivity.ts";
 import { mintGateTicket } from "../deco/ticket.ts";
 import { limits } from "../limits.ts";
 import { log, redact } from "../log.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { writeJobsRepo, type WriteJobPatch, type WriteJobRow } from "../repos/writeJobsRepo.ts";
 import { writeAudit } from "./audit.ts";
+import { createRollback, type RollbackReason } from "./rollback.ts";
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody } from "./restore.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
-import { getPath, mismatches, pickPaths, sameValue } from "./verify.ts";
+import { getPath, leafPaths, mismatches, pickPaths, sameValue } from "./verify.ts";
 
 // restore_json: {"body", "write"?} (`write` names the write that sends the body
 // when it is not the job's own). Rows from before the wrapper hold the bare body.
@@ -95,6 +97,9 @@ export type WriteSpec = {
   verify?: (current: unknown) => string | null;
   // Appended to the error when this job ends failed (what state the Deco is in).
   failureNote?: string;
+  // The job that sends a rollback restore: names the job it undoes. Set by the
+  // gate only; a restore is never watched itself.
+  rollbackOf?: number;
 };
 
 export type GateDeps = {
@@ -117,6 +122,9 @@ export type GateDeps = {
   // closes, instead of ending at lockNeverClosedCutoffMs.
   holdFullWhenNeverClosed?: boolean;
   now?: () => number;
+  // The connectivity check a rollback runs after a watched write (wiring
+  // supplies it). Without it the countdown runs and nothing is checked.
+  connectivityCheck?: () => Promise<ConnectivityResult>;
 };
 
 export type Submitted = { jobId: number; finished: Promise<WriteJobRow> };
@@ -137,6 +145,10 @@ export type Gate = {
   settled(): Promise<void>;
   writesStopped(): WritesStopped | undefined;
   clearWritesStopped(): void;
+  // Keep Changes / Revert on a job whose rollback is pending. Undefined when it
+  // is not pending (already kept, reverted or never watched).
+  keepChanges(jobId: number): WriteJobRow | undefined;
+  revertChanges(jobId: number): Promise<WriteJobRow | undefined>;
 };
 
 const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
@@ -167,6 +179,8 @@ export function createGate(deps: GateDeps): Gate {
   // Jobs this gate runs. Any other job in flight belongs to another process.
   const owned = new Set<number>();
   let tail: Promise<unknown> = Promise.resolve();
+  // Watched jobs that are done and wait for the lockout to clear.
+  const toBegin = new Set<number>();
   const reachable = () => session.probeReachable();
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const run = tail.then(task);
@@ -176,11 +190,75 @@ export function createGate(deps: GateDeps): Gate {
       .then(() =>
         lockout.settle(reachable, { holdFullWhenNeverClosed: deps.holdFullWhenNeverClosed }),
       )
-      .catch((err) => log.warn(`lock hold ended with an error: ${errorText(err)}`));
+      .catch((err) => log.warn(`lock hold ended with an error: ${errorText(err)}`))
+      .then(() => {
+        const ids = [...toBegin];
+        toBegin.clear();
+        for (const id of ids) rollback.begin(id);
+      })
+      .catch((err) => log.error(`starting a rollback failed: ${errorText(err)}`));
     return run;
   };
 
   const update = (id: number, patch: WriteJobPatch) => writeJobsRepo.update(db, id, patch, now());
+
+  // Sends the snapshot back as its own gated job (same write, or its
+  // restoreWrite), disruptive so that a restore that does not verify stops
+  // writes. Refused (nothing sent) unless the Deco is the one the snapshot is
+  // from, and unless the changed fields still hold what the write set.
+  async function sendRollback(job: WriteJobRow, reason: RollbackReason): Promise<void> {
+    const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
+    // Firmware and host key are compared in execute(), after the undo job's own
+    // fresh reads have logged in (the session has no firmware before that).
+    if (!job.restoreJson || !snap || job.mode !== deps.mode) {
+      throw new Error("the snapshot is from another Deco, or there is none");
+    }
+    const { body, write } = parseRestore(job.restoreJson);
+    const before = pickPaths(snap.json, JSON.parse(job.pathsJson) as string[]);
+    const paths = Object.keys(before).filter((p) => before[p] !== undefined);
+    if (!body || paths.length === 0) throw new Error("nothing to restore");
+    // The undo may only run while nothing else changed: every field the restore
+    // body names must still hold its snapshot value, and the changed fields
+    // what the write set.
+    const held: Record<string, unknown> = {};
+    for (const p of leafPaths(body.params)) {
+      const v = getPath(snap.json, p);
+      if (v !== undefined) held[p] = v;
+    }
+    const values = { ...held, ...(JSON.parse(job.expectedJson) as Record<string, unknown>) };
+    const writeName = write ?? job.name;
+    const { jobId, finished } = submitSpec(
+      {
+        area: job.area,
+        write: writeName,
+        read: job.readName,
+        body,
+        paths,
+        expected: before,
+        disruptive: true,
+        allowNewKeys: true,
+        confirm: getEntry(writeName)?.confirmWord,
+        expectedPaths: { read: job.readName, values },
+        stopOnFailure: true,
+        rollbackOf: job.id,
+        failureNote: `The automatic revert (${reason}) failed; the Deco may still hold the changed settings`,
+      },
+      true,
+    );
+    writeJobsRepo.update(db, job.id, { rollbackJobId: jobId }, now());
+    void finished;
+  }
+
+  const rollback = createRollback({
+    db,
+    now,
+    check: deps.connectivityCheck,
+    revert: sendRollback,
+    mine: (j) => j.mode === deps.mode,
+    onRevertFailed: (j, why) => {
+      if (!policyRepo.stopped(db)) stopWrites(j, `the automatic revert could not be sent: ${why}`);
+    },
+  });
 
   const stopWrites = (job: WriteJobRow, reason: string) => {
     policyRepo.stop(db, { reason, jobId: job.id, at: now() });
@@ -314,7 +392,17 @@ export function createGate(deps: GateDeps): Gate {
     const customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     if (bad.length === 0 && !customBad) {
-      job = update(job.id, { state: job.restoreAttempted ? "restored" : "done" });
+      // A watched write is `pending` in the same update that marks it done, so
+      // no other write can slip in before the watch starts.
+      const watched =
+        !job.restoreAttempted &&
+        job.rollbackOf === null &&
+        job.restoreJson !== null &&
+        getEntry(job.name)?.rollback === true;
+      job = update(job.id, {
+        state: job.restoreAttempted ? "restored" : "done",
+        ...(watched && { rollbackState: "pending" as const }),
+      });
       // A restore sent by another write (unblock for a block) names it.
       const via = job.restoreAttempted ? parseRestore(job.restoreJson).write : undefined;
       if (via) job = update(job.id, { error: `${job.error ?? ""} (restored via ${via})`.trim() });
@@ -423,6 +511,24 @@ export function createGate(deps: GateDeps): Gate {
       hostKey: status.pinnedFingerprint,
     });
     if (status.readOnly) return fail(job, `the session is read-only: ${status.readOnlyReason}`);
+    if (spec.rollbackOf !== undefined) {
+      // An undo goes only to the Deco its snapshot came from. Checked here, after
+      // the fresh reads above (the first login after a restart sets these).
+      const orig = writeJobsRepo.get(db, spec.rollbackOf);
+      const origSnap =
+        orig?.snapshotId == null ? undefined : snapshotsRepo.get(db, orig.snapshotId);
+      if (
+        !orig ||
+        !origSnap ||
+        orig.hostKey !== status.pinnedFingerprint ||
+        origSnap.firmware !== status.firmware
+      ) {
+        return fail(
+          job,
+          "the undo is refused: the Deco's host key or firmware differs; nothing sent",
+        );
+      }
+    }
     if (
       spec.expectedBefore &&
       !sameValue(values.get(spec.expectedBefore.read), spec.expectedBefore.value)
@@ -461,12 +567,13 @@ export function createGate(deps: GateDeps): Gate {
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
-    const restoreJson = job.disruptive
-      ? null
-      : JSON.stringify({
-          body: buildRestoreBody(spec.restore, snapshot),
-          ...(spec.restoreWrite && { write: spec.restoreWrite }),
-        });
+    const restoreJson =
+      job.disruptive && (!entry.rollback || spec.rollbackOf !== undefined)
+        ? null
+        : JSON.stringify({
+            body: buildRestoreBody(spec.restore, snapshot),
+            ...(spec.restoreWrite && { write: spec.restoreWrite }),
+          });
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson });
@@ -500,90 +607,109 @@ export function createGate(deps: GateDeps): Gate {
     if (spec?.stopOnFailure && job.state === "failed" && !policyRepo.stopped(db)) {
       stopWrites(job, job.error ?? "a job that must not fail failed");
     }
+    // Its countdown starts once the post-write lockout has cleared (enqueue).
+    if (job.state === "done" && job.rollbackState === "pending") toBegin.add(job.id);
     return job;
   };
 
-  return {
-    submit(spec) {
-      const entry = checkPolicy({
+  function submitSpec(spec: WriteSpec, internal: boolean): Submitted {
+    if (!internal) {
+      const waiting = rollback.pending().find(Boolean);
+      if (waiting) {
+        throw new GateRefusedError(
+          "busy",
+          `job ${waiting.id} is waiting for Keep Changes or Revert`,
+        );
+      }
+    }
+    return submitNow(spec);
+  }
+
+  function submitNow(spec: WriteSpec): Submitted {
+    const entry = checkPolicy({
+      area: spec.area,
+      write: spec.write,
+      read: spec.read,
+      enabledAreas: deps.enabledAreas,
+      allowUnverified: deps.allowUnverified ?? false,
+      confirm: spec.confirm,
+      params: spec.body?.params,
+      enabledGuarded: deps.enabledGuarded,
+      stopped: policyRepo.stopped(db),
+    });
+    const params: unknown = spec.body?.params;
+    if (
+      typeof spec.body?.operation !== "string" ||
+      typeof params !== "object" ||
+      params === null ||
+      spec.paths.length === 0
+    ) {
+      throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
+    }
+    if (spec.restoreWrite === "WIRELESS_SET") {
+      throw new GateRefusedError(
+        "bad_spec",
+        "WIRELESS_SET is never restored by the gate: it is disruptive, undo it by hand",
+      );
+    }
+    if (spec.restoreWrite) {
+      // The restore is a write too: the same policy checks, with the job's
+      // confirm, and nothing disruptive or word-guarded.
+      const other = checkPolicy({
         area: spec.area,
-        write: spec.write,
+        write: spec.restoreWrite,
         read: spec.read,
         enabledAreas: deps.enabledAreas,
         allowUnverified: deps.allowUnverified ?? false,
         confirm: spec.confirm,
-        params: spec.body?.params,
-        enabledGuarded: deps.enabledGuarded,
         stopped: policyRepo.stopped(db),
       });
-      const params: unknown = spec.body?.params;
-      if (
-        typeof spec.body?.operation !== "string" ||
-        typeof params !== "object" ||
-        params === null ||
-        spec.paths.length === 0
-      ) {
-        throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
-      }
-      if (spec.restoreWrite === "WIRELESS_SET") {
+      if (other.disruptive || other.confirmWord) {
         throw new GateRefusedError(
           "bad_spec",
-          "WIRELESS_SET is never restored by the gate: it is disruptive, undo it by hand",
+          "the restore write must not be disruptive or need a typed word",
         );
       }
-      if (spec.restoreWrite) {
-        // The restore is a write too: the same policy checks, with the job's
-        // confirm, and nothing disruptive or word-guarded.
-        const other = checkPolicy({
-          area: spec.area,
-          write: spec.restoreWrite,
-          read: spec.read,
-          enabledAreas: deps.enabledAreas,
-          allowUnverified: deps.allowUnverified ?? false,
-          confirm: spec.confirm,
-          stopped: policyRepo.stopped(db),
-        });
-        if (other.disruptive || other.confirmWord) {
-          throw new GateRefusedError(
-            "bad_spec",
-            "the restore write must not be disruptive or need a typed word",
-          );
-        }
-      }
-      const disruptive = Boolean(entry.disruptive || spec.disruptive);
-      if (!disruptive && !spec.restore) {
-        throw new GateRefusedError("bad_spec", "a non-disruptive write needs a restore");
-      }
-      const expected = spec.expected ?? pickPaths(params, spec.paths);
-      if (spec.paths.some((p) => expected[p] === undefined)) {
-        throw new GateRefusedError("bad_spec", "a changed field has no expected value");
-      }
-      const at = now();
-      const id = writeJobsRepo.createIfIdle(
-        db,
-        {
-          area: spec.area,
-          name: entry.name,
-          opcode: entry.opcode,
-          disruptive,
-          mode: deps.mode,
-          requestJson: JSON.stringify(spec.body),
-          readName: spec.read,
-          pathsJson: JSON.stringify(spec.paths),
-          expectedJson: JSON.stringify(expected),
-          failureNote: spec.failureNote ?? null,
-          createdAt: at,
-          updatedAt: at,
-        },
-        owned,
-      );
-      if (id === undefined) {
-        throw new GateRefusedError("busy", "another write job is in flight (another process?)");
-      }
-      owned.add(id);
-      return { jobId: id, finished: enqueue(() => run(id, spec)) };
-    },
+    }
+    const disruptive = Boolean(entry.disruptive || spec.disruptive);
+    if (!disruptive && !spec.restore) {
+      throw new GateRefusedError("bad_spec", "a non-disruptive write needs a restore");
+    }
+    const expected = spec.expected ?? pickPaths(params, spec.paths);
+    if (spec.paths.some((p) => expected[p] === undefined)) {
+      throw new GateRefusedError("bad_spec", "a changed field has no expected value");
+    }
+    const at = now();
+    const id = writeJobsRepo.createIfIdle(
+      db,
+      {
+        area: spec.area,
+        name: entry.name,
+        opcode: entry.opcode,
+        disruptive,
+        mode: deps.mode,
+        requestJson: JSON.stringify(spec.body),
+        readName: spec.read,
+        pathsJson: JSON.stringify(spec.paths),
+        expectedJson: JSON.stringify(expected),
+        failureNote: spec.failureNote ?? null,
+        rollbackOf: spec.rollbackOf ?? null,
+        createdAt: at,
+        updatedAt: at,
+      },
+      owned,
+    );
+    if (id === undefined) {
+      throw new GateRefusedError("busy", "another write job is in flight (another process?)");
+    }
+    owned.add(id);
+    return { jobId: id, finished: enqueue(() => run(id, spec)) };
+  }
 
+  return {
+    submit: (spec) => submitSpec(spec, false),
+    keepChanges: (id) => rollback.keep(id),
+    revertChanges: (id) => rollback.revert(id, "user"),
     preflight(area) {
       const stopped = policyRepo.stopped(db);
       if (stopped) {
@@ -604,6 +730,7 @@ export function createGate(deps: GateDeps): Gate {
         .filter((j) => j.mode === deps.mode);
       for (const j of jobs) owned.add(j.id);
       await Promise.all(jobs.map((j) => enqueue(() => run(j.id, undefined, true))));
+      await rollback.resume();
     },
 
     settled: async () => {

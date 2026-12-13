@@ -6,6 +6,9 @@ services:
     build: .
     image: deco-panel:local
     network_mode: host
+    # The connectivity check pings the gateway. Docker's default capabilities
+    # include NET_RAW, which iputils-ping needs; if a host drops it, uncomment:
+    # cap_add: [NET_RAW]
     env_file: .env
     environment:
       # Fixed to the image's paths so a copied .env.example (DATA_DIR=./data)

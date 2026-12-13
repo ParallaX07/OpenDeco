@@ -2,6 +2,9 @@ import type { JobView } from "@shared/schemas/jobs";
 import { create } from "zustand";
 
 const TERMINAL = new Set<JobView["state"]>(["done", "restored", "failed"]);
+// A done write whose rollback still waits for Keep Changes is not settled.
+export const isSettled = (job: JobView): boolean =>
+  TERMINAL.has(job.state) && job.rollback?.state !== "pending";
 export const isTerminal = (state: JobView["state"]): boolean => TERMINAL.has(state);
 
 // The write job the status area shows. The server owns job data (polled with

@@ -1,0 +1,290 @@
+// Apply-with-rollback through the gate, with a stateful scripted port and a
+// temp SQLite. LED stands in for a watched write (the flag is set on its
+// registry entry for these tests only; no real opcode is watched yet).
+
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import type { ConnectivityResult } from "../../shared/schemas/connectivity.ts";
+import { makeTempDb } from "../db/testDb.ts";
+import { loadFixtures } from "../deco/fake/fixtures.ts";
+import type { RouterPort, WriteBody } from "../deco/port.ts";
+import { getEntry } from "../deco/registry.ts";
+import { auditRepo } from "../repos/auditRepo.ts";
+import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
+import { overrideLimits } from "../testing/limits.ts";
+import { runConnectivityCheck } from "../features/connectivity/connectivity.ts";
+import { createGate, type WriteSpec } from "./jobs.ts";
+import { createLockout } from "./lockout.ts";
+
+const FIXTURE = loadFixtures().reads.get(0x401a) as Record<string, unknown>;
+const OK: ConnectivityResult = { checkedAt: 1, ok: true, steps: [] };
+const BAD: ConnectivityResult = { ...OK, ok: false };
+
+let t: ReturnType<typeof makeTempDb>;
+let restoreLimits: () => void;
+beforeEach(() => {
+  t = makeTempDb();
+  (getEntry("AUTO_LED_SET") as { rollback?: boolean }).rollback = true;
+  restoreLimits = overrideLimits({
+    rollbackConfirmMs: 250,
+    rollbackCheckRetryMs: 10,
+    rollbackCheckSettleMs: 30,
+    rollbackBootGraceMs: 60_000,
+    lockedPortProbeGapMs: 5,
+    lockNeverClosedCutoffMs: 20,
+    postWriteLockoutMs: 200,
+    wifiReadbackSettleMs: 0,
+  });
+});
+afterEach(() => {
+  delete (getEntry("AUTO_LED_SET") as { rollback?: boolean }).rollback;
+  restoreLimits();
+  t.cleanup();
+});
+
+const until = async (fn: () => boolean, ms = 2_000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function setup(opts: { check?: () => Promise<ConnectivityResult>; stickAfter?: number } = {}) {
+  const state = { led: { ...FIXTURE, enable: true } as Record<string, unknown> };
+  const sent: WriteBody[] = [];
+  const port: RouterPort = {
+    read: async () => ({ ...state.led }),
+    write: async (_n, body) => {
+      sent.push(body);
+      if (opts.stickAfter === undefined || sent.length <= opts.stickAfter) {
+        state.led = { ...(body.params as Record<string, unknown>) };
+      }
+    },
+  };
+  const status = {
+    readOnly: false,
+    readOnlyReason: null,
+    firmware: "fw",
+    pinnedFingerprint: "fp",
+    state: "connected",
+  };
+  const make = (areas: string[] = ["led"]) =>
+    createGate({
+      db: t.db,
+      mode: "fake",
+      port,
+      session: { status: () => status as never, probeReachable: async () => true },
+      lockout: createLockout(),
+      enabledAreas: areas,
+      allowUnverified: true,
+      connectivityCheck: opts.check,
+    });
+  return { state, sent, make, status, gate: make() };
+}
+
+const spec = (): WriteSpec => ({
+  area: "led",
+  write: "AUTO_LED_SET",
+  read: "AUTO_LED_GET",
+  body: { operation: "set", params: { ...FIXTURE, enable: false } },
+  paths: ["enable"],
+  restore: (snap) => ({ operation: "set", params: snap as Record<string, unknown> }),
+});
+const row = (id: number) => writeJobsRepo.get(t.db, id)!;
+
+describe("automatic rollback", () => {
+  it("a done watched write is pending with a persisted deadline and blocks other writes", async () => {
+    const s = setup({ check: async () => OK });
+    const before = Date.now();
+    const { jobId, finished } = s.gate.submit(spec());
+    expect((await finished).state).toBe("done");
+    // pending in the same update that marks it done; the countdown starts once
+    // the lockout has cleared
+    expect(row(jobId).rollbackState).toBe("pending");
+    expect(row(jobId).state).toBe("done");
+    await until(() => row(jobId).rollbackDeadline !== null);
+    expect(row(jobId).rollbackDeadline).toBeGreaterThanOrEqual(before + 250);
+    await until(() => row(jobId).rollbackCheckJson !== null);
+    expect(() => s.gate.submit(spec())).toThrowError(/waiting for Keep Changes/);
+    s.gate.keepChanges(jobId);
+  });
+
+  it("restores when nobody answers by the deadline", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    expect(s.state.led.enable).toBe(false);
+    await until(() => row(jobId).rollbackState === "reverted");
+    const restoreId = row(jobId).rollbackJobId!;
+    await until(() => row(restoreId).state === "done");
+    expect(row(jobId).rollbackReason).toBe("timeout");
+    expect(s.state.led.enable).toBe(true);
+    expect(s.sent).toHaveLength(2);
+    expect(row(restoreId)).toMatchObject({ rollbackOf: jobId, name: "AUTO_LED_SET" });
+    // its own audit row
+    expect(auditRepo.list(t.db, { limit: 20 }).some((a) => a.jobId === restoreId)).toBe(true);
+    expect(s.gate.writesStopped()).toBeUndefined();
+  });
+
+  it("restores at once on a failed connectivity check", async () => {
+    const s = setup({ check: async () => BAD });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    await until(() => row(jobId).rollbackState === "reverted");
+    expect(row(jobId).rollbackReason).toBe("check_failed");
+    expect(Date.now()).toBeLessThan(Number(row(jobId).rollbackDeadline));
+    await until(() => s.state.led.enable === true);
+  });
+
+  it("does nothing after Keep Changes, even past the deadline", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    expect(s.gate.keepChanges(jobId)?.rollbackState).toBe("kept");
+    await sleep(350);
+    expect(s.sent).toHaveLength(1);
+    expect(s.state.led.enable).toBe(false);
+    expect(s.gate.keepChanges(jobId)).toBeUndefined();
+    expect(await s.gate.revertChanges(jobId)).toBeUndefined();
+  });
+
+  it("Revert sends the restore at once", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    const r = await s.gate.revertChanges(jobId);
+    expect(r).toMatchObject({ rollbackState: "reverted", rollbackReason: "user" });
+    await until(() => s.state.led.enable === true);
+  });
+
+  it("a restore that does not verify stops writes", async () => {
+    const s = setup({ check: async () => BAD, stickAfter: 1 });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    await until(() => row(jobId).rollbackJobId !== null);
+    const restoreId = row(jobId).rollbackJobId!;
+    await until(() => row(restoreId).state === "failed");
+    expect(s.gate.writesStopped()).toMatchObject({ jobId: restoreId });
+  });
+
+  it("after a restart: an expired pending rollback is restored, a stale one is dropped", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    // The "restart": a new gate on the same database, the deadline long past.
+    writeJobsRepo.update(t.db, jobId, { rollbackDeadline: Date.now() - 1_000 }, Date.now());
+    const g2 = s.make();
+    await g2.resume();
+    expect(row(jobId)).toMatchObject({ rollbackState: "reverted", rollbackReason: "boot" });
+    await until(() => s.state.led.enable === true);
+
+    // A stale one (older than the grace) sends nothing.
+    s.state.led = { ...FIXTURE, enable: false };
+    const sentBefore = s.sent.length;
+    const stale = writeJobsRepo.create(t.db, {
+      area: "led",
+      name: "AUTO_LED_SET",
+      opcode: 0x401b,
+      disruptive: false,
+      requestJson: "{}",
+      mode: "fake",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    writeJobsRepo.update(
+      t.db,
+      stale,
+      { state: "done", rollbackState: "pending", rollbackDeadline: Date.now() - 3_600_000 },
+      1,
+    );
+    await s.make().resume();
+    expect(row(stale)).toMatchObject({ rollbackState: "expired", rollbackReason: "stale" });
+    expect(s.sent).toHaveLength(sentBefore);
+  });
+
+  it("a restart before the deadline re-arms the timer", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    const g2 = s.make();
+    await g2.resume();
+    await until(() => row(jobId).rollbackState === "reverted");
+  });
+
+  it("a check that fails only because the Deco could not be read does not revert", async () => {
+    const s = setup({
+      check: () =>
+        runConnectivityCheck({
+          readInternet: async () => {
+            throw new Error("the Deco is locked after the write");
+          },
+          probe: { ping: async () => "reply", resolve: async () => true },
+        }),
+    });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    await until(() => row(jobId).rollbackCheckJson !== null);
+    await sleep(120); // well past the settle window and several retries
+    expect(row(jobId).rollbackState).toBe("pending");
+    expect(s.sent).toHaveLength(1);
+    s.gate.keepChanges(jobId);
+  });
+
+  it("a revert that cannot be queued ends revert_failed and stops writes", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    writeJobsRepo.update(t.db, jobId, { rollbackDeadline: Date.now() - 1_000 }, Date.now());
+    await s.make([]).resume(); // the area is off now: the undo is refused
+    expect(row(jobId).rollbackState).toBe("revert_failed");
+    expect(s.gate.writesStopped()).toMatchObject({ jobId });
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("a boot revert sends nothing when the firmware or host key differs after login", async () => {
+    for (const change of [{ firmware: "other" }, { pinnedFingerprint: "other" }]) {
+      const s = setup({ check: async () => OK });
+      const { jobId, finished } = s.gate.submit(spec());
+      await finished;
+      await s.gate.settled();
+      writeJobsRepo.update(t.db, jobId, { rollbackDeadline: Date.now() - 1_000 }, Date.now());
+      Object.assign(s.status, change);
+      await s.make().resume();
+      const restoreId = row(jobId).rollbackJobId!;
+      await until(() => row(restoreId).state === "failed");
+      expect(row(restoreId).error).toMatch(/host key or firmware differs/);
+      expect(s.sent).toHaveLength(1);
+      expect(s.gate.writesStopped()).toBeDefined();
+      s.gate.clearWritesStopped();
+      s.gate.keepChanges(jobId);
+      t.db.$client.exec("DELETE FROM audit_log; DELETE FROM write_jobs; DELETE FROM snapshots;");
+    }
+  });
+
+  it("the undo is refused when another field of the restore body changed since", async () => {
+    const s = setup({ check: async () => BAD });
+    const { jobId, finished } = s.gate.submit(spec()); // full-snapshot restore body
+    await finished;
+    s.state.led.time_end = 600; // changed in the app meanwhile
+    await until(() => row(jobId).rollbackJobId !== null);
+    const restoreId = row(jobId).rollbackJobId!;
+    await until(() => row(restoreId).state === "failed");
+    expect(row(restoreId).error).toMatch(/no longer holds/);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("a partial restore body only guards the fields it names", async () => {
+    const s = setup({ check: async () => BAD });
+    const partial = {
+      ...spec(),
+      restore: () => ({ operation: "set", params: { enable: true } }),
+    };
+    const { jobId, finished } = s.gate.submit(partial);
+    await finished;
+    s.state.led.time_end = 600; // not in the restore body: left alone
+    await until(() => row(jobId).rollbackJobId !== null);
+    await until(() => s.sent.length === 2);
+    expect(s.sent[1]!.params).toEqual({ enable: true });
+  });
+});

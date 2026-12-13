@@ -41,6 +41,11 @@ export type RegistryEntry = {
   // Guarded writes only: the word the caller must type for every call. The
   // gate refuses an enabled guarded write unless `spec.confirm` equals it.
   confirmWord?: string;
+  // Writes only. Apply-with-rollback: once a job of this write is done, the gate
+  // holds the change for Keep Changes and sends the snapshot back (the same
+  // write, as its own job) on a failed connectivity check, Revert or no answer.
+  // Needs a restore body even when the write is disruptive.
+  rollback?: boolean;
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -58,7 +63,13 @@ const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEnt
 const write = (
   name: string,
   opcode: number,
-  meta: { area: string; disruptive?: boolean; reads: readonly string[]; confirm?: string },
+  meta: {
+    area: string;
+    disruptive?: boolean;
+    reads: readonly string[];
+    confirm?: string;
+    rollback?: boolean;
+  },
   grade: Grade = "upstream-verified",
 ): RegistryEntry => ({
   name,
@@ -70,6 +81,7 @@ const write = (
   disruptive: meta.disruptive ?? false,
   snapshotReads: meta.reads,
   ...(meta.confirm && { confirmWord: meta.confirm }),
+  ...(meta.rollback && { rollback: true }),
 });
 
 // Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
