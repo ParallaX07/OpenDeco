@@ -4,16 +4,19 @@ import { writesLabel } from "@/lib/format";
 import { cn } from "cn";
 
 // "fake · writes off" in the header: which Deco the panel is on and which
-// write areas are enabled.
+// write areas are enabled. The write list grows per area, so the chip may
+// shrink and truncate (full text in the tooltip) instead of widening the page.
 export function ModeChip({ className }: { className?: string }) {
   const { data } = useStatus();
+  const label = data ? `${data.decoMode} · writes ${writesLabel(data.writes)}` : undefined;
   return (
     <Badge
       variant="muted"
       data-testid="mode-chip"
-      className={cn("h-8 min-w-24 px-3 text-[13px] tabular-nums", className)}
+      title={label}
+      className={cn("h-8 min-w-24 shrink justify-start px-3 text-[13px] tabular-nums", className)}
     >
-      {data ? `${data.decoMode} · writes ${writesLabel(data.writes)}` : " "}
+      <span className="truncate">{label ?? " "}</span>
     </Badge>
   );
 }

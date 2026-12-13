@@ -15,7 +15,7 @@ function More() {
     <div className="max-w-160">
       <div className="flex items-center justify-between gap-3">
         <TabTitle>More</TabTitle>
-        <ModeChip className="sm:hidden" />
+        <ModeChip className="min-w-0 sm:hidden" />
       </div>
       <MoreMenu />
       <section aria-label="Appearance" className="mt-4 flex flex-col gap-3 md:hidden">

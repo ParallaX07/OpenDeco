@@ -20,7 +20,7 @@ export function AppFrame() {
             <div className="min-w-0 flex-1">
               <SessionBanner />
             </div>
-            <ModeChip className="hidden sm:inline-flex" />
+            <ModeChip className="hidden max-w-1/2 sm:inline-flex" />
           </div>
         </header>
         {/* Room for the phone's tab bar. */}
