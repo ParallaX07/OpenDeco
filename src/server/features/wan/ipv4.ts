@@ -1,0 +1,136 @@
+// IPv4 service: the status and settings view, and the writes (Ignore Ping from
+// WAN, the Internet Settings form). Reads go through the read layer; every write
+// goes through the gate with the registry's typed word and automatic rollback
+// (Keep Changes / Revert). The PPPoE password is never read into a view and
+// never sent: the field is write-only and its change is refused (planSettings).
+
+import {
+  NOT_VERIFIED_HINT,
+  ipv4ReadSchema,
+  type Ipv4SaveRequest,
+  type Ipv4View,
+} from "../../../shared/schemas/ipv4.ts";
+import { ipv6ReadSchema } from "../../../shared/schemas/ipv6.ts";
+import { ENABLED_GUARDED } from "../../deco/denylist.ts";
+import type { WriteBody } from "../../deco/port.ts";
+import { getEntry } from "../../deco/registry.ts";
+import type { Gate, WriteSpec } from "../../gate/jobs.ts";
+import { GateRefusedError } from "../../gate/policy.ts";
+import { readMeta, tryGet, type Reads } from "../reads.ts";
+import { refuse, versionOf, type Started } from "../ipv6/ipv6.ts";
+import { pingBody, planSettings, restorePing, settingsFromRead } from "./body.ts";
+
+const nonEmpty = (v: string | undefined) => (v ? v : null);
+
+// Why a write would be refused right now, for the screen. The gate decides; this
+// only tells the user before they type the confirmation word.
+function writeState(): Ipv4View["writable"] {
+  const entry = getEntry("IPV4_SET");
+  if (entry?.grade !== "m4-verified") return { ok: false, reason: NOT_VERIFIED_HINT };
+  if (!ENABLED_GUARDED.has(entry.opcode)) {
+    return { ok: false, reason: "IPv4 writes are not enabled yet (guarded, needs an amendment)" };
+  }
+  return { ok: true, reason: null };
+}
+
+export async function loadIpv4(reads: Reads): Promise<Ipv4View> {
+  const [r, v6] = await Promise.all([reads.get("IPV4_GET"), tryGet(reads, "IPV6_GET")]);
+  const read = ipv4ReadSchema.parse(r.value);
+  const wan = read.wan;
+  const { settings, note } = settingsFromRead(read);
+  const ignorePing = typeof wan?.enable_ping === "boolean" ? wan.enable_ping : null;
+  const v6read = v6 ? ipv6ReadSchema.safeParse(v6.value) : undefined;
+  return {
+    ...readMeta([r, v6]),
+    writable: writeState(),
+    ignorePing,
+    status: {
+      connectionType: wan?.dial_type ?? null,
+      ip: nonEmpty(wan?.ip_info?.ip),
+      mask: nonEmpty(wan?.ip_info?.mask),
+      gateway: nonEmpty(wan?.ip_info?.gateway),
+      dns1: nonEmpty(wan?.ip_info?.dns1),
+      dns2: nonEmpty(wan?.ip_info?.dns2),
+    },
+    settings,
+    settingsNote: note,
+    ipv6FollowsAccount:
+      v6read?.success === true &&
+      v6read.data.enable_ipv6 &&
+      v6read.data.wan?.enable_share_ipv4 === true,
+    // Only what the forms edit: the ISP-assigned values change on their own.
+    version: versionOf({ ignorePing, settings }),
+  };
+}
+
+type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
+
+// A gate refusal before anything was queued, in words the screen can show.
+function refusal(err: unknown): Started {
+  if (!(err instanceof GateRefusedError)) throw err;
+  const text: Partial<Record<GateRefusedError["reason"], string>> = {
+    unverified: `${NOT_VERIFIED_HINT}: ${err.message}`,
+    guarded: "IPv4 writes are not enabled yet (guarded, needs an amendment).",
+  };
+  return refuse(
+    err.reason === "unconfirmed" ? "invalid" : "conflict",
+    text[err.reason] ?? err.message,
+    err.reason,
+  );
+}
+
+export async function saveIpv4({ reads, gate }: Deps, req: Ipv4SaveRequest): Promise<Started> {
+  // The server's own raw read is the base, never anything the client sent.
+  const raw = (await reads.get("IPV4_GET")).value;
+  const read = ipv4ReadSchema.parse(raw);
+  const ignorePing = typeof read.wan?.enable_ping === "boolean" ? read.wan.enable_ping : null;
+  const shown = settingsFromRead(read).settings;
+  if (versionOf({ ignorePing, settings: shown }) !== req.version) {
+    return refuse(
+      "conflict",
+      "The IPv4 settings changed since you opened them. Reload and retry.",
+      "stale",
+    );
+  }
+
+  let body: WriteBody;
+  let paths: string[];
+  let restore: (snapshot: unknown) => WriteBody;
+  let newKeys: boolean;
+  let before: Record<string, unknown>;
+  if (req.kind === "ping") {
+    if (ignorePing === null)
+      return refuse("invalid", "The Deco did not report Ignore Ping from WAN", "unsupported");
+    if (req.ignorePing === ignorePing) return refuse("invalid", "Nothing changed", "unchanged");
+    body = pingBody(req.ignorePing);
+    paths = ["wan.enable_ping"];
+    restore = restorePing;
+    newKeys = false;
+    before = { "wan.enable_ping": ignorePing };
+  } else {
+    const plan = planSettings(req.settings, read);
+    if (!plan.ok) return refuse("invalid", plan.why, "unsupported");
+    ({ body, paths, restore, newKeys, before } = plan);
+  }
+  const spec: WriteSpec = {
+    area: "wan",
+    write: "IPV4_SET",
+    read: "IPV4_GET",
+    body,
+    paths,
+    disruptive: true,
+    confirm: req.confirm,
+    restore,
+    allowNewKeys: newKeys,
+    expectedPaths: { read: "IPV4_GET", values: before },
+  };
+  try {
+    const s = gate.submit(spec);
+    const finished = s.finished
+      .then((job) => [job])
+      .finally(() => reads.invalidate("IPV4_GET", "INTERNET_GET", "IPV6_GET"));
+    return { ok: true, jobId: s.jobId, jobIds: [s.jobId], warning: null, finished };
+  } catch (err) {
+    return refusal(err);
+  }
+}

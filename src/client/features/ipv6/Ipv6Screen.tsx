@@ -5,6 +5,7 @@ import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { Item, ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InternetTabs } from "@/features/wan/InternetTabs";
 import { useStatus } from "@/hooks/useStatus";
 import { AddRuleFlow, RemoveRuleConfirm } from "./FirewallDialogs";
 import { FirewallList } from "./FirewallList";
@@ -75,6 +76,7 @@ export function Ipv6Screen() {
       <SubPageBar title="IPv6" backTo="/more/internet-connection" />
       <Freshness readAt={view?.readAt} stale={view?.stale || ipv6.isError} />
       <div className="flex flex-col gap-3">
+        <InternetTabs active="ipv6" />
         {ipv6.isPending ? (
           <Skeletons />
         ) : view ? (

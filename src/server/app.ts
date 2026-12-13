@@ -8,6 +8,7 @@ import { mountAuth } from "./auth/panelAuth.ts";
 import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
 import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
+import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
@@ -36,7 +37,7 @@ export type AppOptions = {
   session?: SessionControl;
   // The full gate (createWiring) also carries submit(); feature write routes need it.
   gate?: GateControl &
-    Partial<Pick<Gate, "submit" | "preflight" | "keepChanges" | "revertChanges">>;
+    Partial<Pick<Gate, "submit" | "check" | "preflight" | "keepChanges" | "revertChanges">>;
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
@@ -95,7 +96,8 @@ export function createApp(env: Env, options: AppOptions = {}) {
       host: options.hostIdentity,
       now,
     });
-    if (submit && db) {
+    const check = options.gate?.check?.bind(options.gate);
+    if (submit && check && db) {
       // The last IPV6_GET saved with IPv6 on (the gate's snapshots), never a new read.
       const lastOn = () =>
         snapshotsRepo.latestWhere(
@@ -103,8 +105,13 @@ export function createApp(env: Env, options: AppOptions = {}) {
           getEntry("IPV6_GET")!.opcode,
           (j) => (j as { enable_ipv6?: unknown } | null)?.enable_ipv6 === true,
         )?.json;
-      mountIpv6Routes(app, { reads, gate: { submit }, lastOn });
+      mountIpv6Routes(app, {
+        reads,
+        gate: { submit, check },
+        lastOn,
+      });
       mountWifiRoutes(app, { reads, gate: { submit } });
+      mountWanRoutes(app, { reads, gate: { submit } });
     }
   }
   if (db) {

@@ -5,9 +5,7 @@
 import {
   ASSIGNED_TYPES,
   DIAL_TYPES,
-  DIAL_TYPE_LABELS,
   GET_ADDR_TYPES,
-  WRITABLE_DIAL_TYPES,
   firewallReadSchema,
   ipv6ReadSchema,
   type FirewallRule,
@@ -79,11 +77,13 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
   const dial = wan.dial_type;
   if (!oneOf(DIAL_TYPES, dial))
     return no(`This connection type (${String(dial)}) is not shown here.`);
-  if (!WRITABLE_DIAL_TYPES.includes(dial)) {
-    return no(`${DIAL_TYPE_LABELS[dial]} cannot be changed from the panel yet.`);
-  }
-  if (!oneOf(GET_ADDR_TYPES, wan.get_addr_type)) return missing("wan.get_addr_type");
-  if (typeof wan.enable_prefix_delegation !== "boolean")
+  // Bridge sends only its type; 6to4 has no address type or prefix delegation.
+  const defaults = OFF_DEFAULTS;
+  if (dial === "bridge")
+    return { settings: { ...defaults, enabled: true, connectionType: dial }, note: null };
+  const full = dial === "dynamic_ipv6" || dial === "pppoev6";
+  if (full && !oneOf(GET_ADDR_TYPES, wan.get_addr_type)) return missing("wan.get_addr_type");
+  if (full && typeof wan.enable_prefix_delegation !== "boolean")
     return missing("wan.enable_prefix_delegation");
   if (typeof wan.enable_auto_dns !== "boolean") return missing("wan.enable_auto_dns");
   if (dial === "pppoev6" && typeof wan.enable_share_ipv4 !== "boolean") {
@@ -97,8 +97,8 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
       enabled: true,
       connectionType: dial,
       syncIpv4Account: dial === "pppoev6" && wan.enable_share_ipv4 === true,
-      getAddrType: wan.get_addr_type,
-      prefixDelegation: wan.enable_prefix_delegation,
+      getAddrType: full ? (wan.get_addr_type as Ipv6Settings["getAddrType"]) : defaults.getAddrType,
+      prefixDelegation: full ? wan.enable_prefix_delegation === true : defaults.prefixDelegation,
       autoDns: wan.enable_auto_dns,
       dns1: manual ? (wan.ip_info?.dns1 ?? "") : "",
       dns2: manual ? (wan.ip_info?.dns2 ?? "") : "",
@@ -196,7 +196,7 @@ export function fromGate(err: unknown): Started {
   return refuse(err.reason === "unconfirmed" ? "invalid" : "conflict", err.message, err.reason);
 }
 
-type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
+type Deps = { reads: Reads; gate: Pick<Gate, "submit" | "check"> };
 
 const MANUAL_RESTORE =
   'Set it back in the Deco app (Internet Connection, IPv6), or send {"enable_ipv6":false}.';
@@ -238,6 +238,15 @@ export async function saveSettings(
   // Only an off -> on change adds keys the saved snapshot lacks.
   const allowNewKeys = !basedOn.enable_ipv6 && req.settings.enabled;
   const [first, ...rest] = built.bodies;
+  // Every request of the change is checked before the first is sent, so a later
+  // one the gate refuses (an unverified shape) cannot leave the Deco half changed.
+  try {
+    for (const body of built.bodies) {
+      gate.check(ipv6Spec(body, req.confirm, { allowNewKeys }));
+    }
+  } catch (err) {
+    return fromGate(err);
+  }
   const started: ReturnType<Gate["submit"]>[] = [];
   try {
     started.push(

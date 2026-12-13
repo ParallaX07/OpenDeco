@@ -1,0 +1,635 @@
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  IPV4_CONFIRM,
+  ipv4ViewSchema,
+  type Ipv4Settings,
+  type Ipv4View,
+} from "../../../shared/schemas/ipv4.ts";
+import { createApp } from "../../app.ts";
+import { makeTempDb } from "../../db/testDb.ts";
+import { loadFixtures } from "../../deco/fake/fixtures.ts";
+import type { RouterPort, WriteBody } from "../../deco/port.ts";
+import { getEntry } from "../../deco/registry.ts";
+import { createGate } from "../../gate/jobs.ts";
+import { createLockout } from "../../gate/lockout.ts";
+import { policyRepo } from "../../gate/policy.ts";
+import { overrideLimits } from "../../testing/limits.ts";
+import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
+
+const fixtures = loadFixtures();
+// The real PPPoE password as INTERNET_GET returns it on our M4 (the fixture masks it).
+const SECRET = "pppoe-secret-zq9";
+const internetWithPassword = () => {
+  const v = structuredClone(fixtures.reads.get(0x400c)) as any;
+  v.ipv4.user_info.password = SECRET;
+  return v;
+};
+
+// An in-memory Deco: reads from the fixtures; IPV4_SET deep-merges the partial
+// body into IPV4_GET, as the fake Deco does.
+const merge = (cur: any, p: any): any =>
+  cur && p && typeof cur === "object" && typeof p === "object" && !Array.isArray(p)
+    ? { ...cur, ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, merge(cur[k], v)])) }
+    : p;
+
+type DecoOpts = {
+  // IPV4_SET replaces the `wan` object instead of merging into it.
+  replace?: boolean;
+  // Runs after IPV4_SET is applied (to simulate a Deco that loses the account).
+  afterSet?: (get: (name: string) => any) => void;
+};
+
+function memoryDeco(initial: Record<string, unknown> = {}, opts: DecoOpts = {}) {
+  const state = new Map<string, any>();
+  const sent: { name: string; body: WriteBody }[] = [];
+  const get = (name: string) => {
+    if (!state.has(name)) {
+      state.set(
+        name,
+        structuredClone(
+          initial[name] ??
+            (name === "INTERNET_GET"
+              ? internetWithPassword()
+              : fixtures.reads.get(getEntry(name)!.opcode)),
+        ),
+      );
+    }
+    return state.get(name);
+  };
+  const port: RouterPort = {
+    async read(name) {
+      await Promise.resolve();
+      return structuredClone(get(name));
+    },
+    async write(name, body) {
+      sent.push({ name, body: structuredClone(body) });
+      if (name === "IPV4_SET") {
+        const p = body.params as { wan: object };
+        state.set(
+          "IPV4_GET",
+          opts.replace
+            ? { ...get("IPV4_GET"), wan: structuredClone(p.wan) }
+            : merge(get("IPV4_GET"), p),
+        );
+        opts.afterSet?.(get);
+      }
+    },
+  };
+  return { port, sent, get };
+}
+
+let t: ReturnType<typeof makeTempDb>;
+let restoreLimits: () => void;
+beforeEach(() => {
+  t = makeTempDb();
+  restoreLimits = overrideLimits({
+    postWriteLockoutMs: 100,
+    lockNeverClosedCutoffMs: 10,
+    lockedPortProbeGapMs: 5,
+    minRequestGapMs: 0,
+    rollbackConfirmMs: 5_000,
+    rollbackCheckRetryMs: 10,
+    rollbackCheckSettleMs: 30,
+    wanReadbackSettleMs: 10,
+    wanPppoeSettleMs: 0,
+    wanPppoeCheckGapMs: 5,
+    wanPppoeCheckTries: 3,
+  });
+});
+afterEach(() => {
+  restoreLimits();
+  t.cleanup();
+});
+
+// `gate`: "prod" is what the app builds (IPV4_SET unverified, not enabled);
+// "open" lets the unverified, guarded write through, like a live script would.
+async function mk(
+  opts: {
+    gate?: "prod" | "open" | "guarded";
+    initial?: Record<string, unknown>;
+    deco?: DecoOpts;
+  } = {},
+) {
+  const deco = memoryDeco(opts.initial, opts.deco);
+  const session = stubSession();
+  const mode = opts.gate ?? "open";
+  const gate = createGate({
+    db: t.db,
+    mode: "fake",
+    port: deco.port,
+    session: { status: () => session.status() as never, probeReachable: async () => true },
+    lockout: createLockout(),
+    enabledAreas: ["wan"],
+    allowUnverified: mode !== "prod",
+    ...(mode === "open" && { enabledGuarded: new Set([0x4005]) }),
+    connectivityCheck: async () => ({ checkedAt: 1, ok: true, steps: [] }),
+  });
+  const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
+  const api = authed(app, await login(app));
+  return { api, deco, gate };
+}
+type Api = Awaited<ReturnType<typeof mk>>["api"];
+
+const view = async (api: Api): Promise<Ipv4View> =>
+  ipv4ViewSchema.parse(await (await api("/api/ipv4")).json());
+const save = (api: Api, body: unknown) => api("/api/ipv4/save", { method: "POST", body });
+const until = async (fn: () => boolean) => {
+  for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(fn()).toBe(true);
+};
+const form = (v: Ipv4View, over: Partial<Ipv4Settings> = {}): Ipv4Settings => ({
+  ...v.settings!,
+  password: "",
+  ...over,
+});
+
+describe("GET /api/ipv4", () => {
+  it("needs a panel login", async () => {
+    const { api } = await mk();
+    const app = createApp(await panelEnv(), { db: t.db });
+    expect(api).toBeDefined();
+    expect((await app.request("/api/ipv4")).status).toBe(401);
+  });
+
+  it("shows the M4's PPPoE read: ping, status, form values; says writes are not verified", async () => {
+    const { api } = await mk({ gate: "prod" });
+    const v = await view(api);
+    expect(v).toMatchObject({
+      ignorePing: true,
+      status: { connectionType: "pppoe", ip: "203.0.113.4", mask: "255.255.255.255" },
+      settings: { connectionType: "pppoe", autoDns: true, mtu: 1480, username: "user-1" },
+      writable: { ok: false, reason: "Not verified on this Deco yet" },
+    });
+    expect(v.settings).not.toHaveProperty("password");
+  });
+
+  it("a connection type without a body is shown read-only with a reason", async () => {
+    const l2tp = structuredClone(fixtures.reads.get(0x4004)) as any;
+    l2tp.wan.dial_type = "l2tp";
+    const { api } = await mk({ initial: { IPV4_GET: l2tp } });
+    const v = await view(api);
+    expect(v.settings).toBeNull();
+    expect(v.settingsNote).toMatch(/l2tp.*cannot be changed/);
+  });
+});
+
+describe("the PPPoE password never leaves the panel", () => {
+  it("is in no API response, snapshot, audit row or job row", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    const bodies = [
+      JSON.stringify(v),
+      await (await api("/api/overview")).text(),
+      await (await api("/api/ipv6")).text(),
+    ];
+    // a write: the gate snapshots INTERNET_GET (which holds the password) before sending
+    const res = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: v.version,
+      confirm: IPV4_CONFIRM,
+    });
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    bodies.push(JSON.stringify(deco.sent), await (await api(`/api/jobs/${jobId}`)).text());
+    await gate.settled();
+    bodies.push(
+      await (await api(`/api/jobs/${jobId}`)).text(),
+      await (await api("/api/status")).text(),
+    );
+    // a typed password is refused, and not echoed
+    const typed = await save(api, {
+      kind: "settings",
+      settings: form(v, { password: "typed-pw-77" }),
+      version: v.version,
+      confirm: IPV4_CONFIRM,
+    });
+    bodies.push(await typed.text());
+    for (const b of bodies) expect(b).not.toContain(SECRET);
+    expect(bodies.join("")).not.toContain("typed-pw-77");
+    // what the gate saved
+    const client = t.db.$client;
+    const stored = JSON.stringify(
+      ["snapshots", "audit_log", "write_jobs"].map((tbl) =>
+        client.prepare(`SELECT * FROM ${tbl}`).all(),
+      ),
+    );
+    expect(stored).not.toContain(SECRET);
+    // ...yet the snapshot of INTERNET_GET is there, minus the password
+    expect(stored).toContain("dial_status");
+  });
+});
+
+describe("POST /api/ipv4/save", () => {
+  it("is refused as unverified by the app's own gate, nothing sent", async () => {
+    const { api, deco } = await mk({ gate: "prod" });
+    const v = await view(api);
+    const res = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      reason: "unverified",
+      error: expect.stringMatching(/Not verified on this Deco yet/),
+    });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("is refused as guarded while 0x4005 is not enabled, even when unverified shapes are allowed", async () => {
+    const { api, deco } = await mk({ gate: "guarded" });
+    const v = await view(api);
+    const res = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "guarded" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("needs the typed word", async () => {
+    const { api, deco } = await mk();
+    const v = await view(api);
+    for (const confirm of ["", "ipv6", "WAN"]) {
+      const res = await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ reason: "unconfirmed" });
+    }
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses a stale form and a no-op", async () => {
+    const { api, deco } = await mk();
+    const v = await view(api);
+    const stale = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: "x",
+      confirm: "wan",
+    });
+    expect(await stale.json()).toMatchObject({ reason: "stale" });
+    const same = await save(api, {
+      kind: "ping",
+      ignorePing: true,
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(same.status).toBe(400);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("Ignore Ping from WAN: the partial body, verified; Revert sends the partial restore", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    const res = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => deco.sent.length === 1);
+    expect(deco.sent[0]).toEqual({
+      name: "IPV4_SET",
+      body: { operation: "set", params: { wan: { enable_ping: false } } },
+    });
+    await gate.settled();
+    const job = await (await api(`/api/jobs/${jobId}`)).json();
+    expect(job).toMatchObject({ state: "done", rollback: { state: "pending" } });
+    expect((await view(api)).ignorePing).toBe(false);
+    // Revert
+    const rev = await api(`/api/jobs/${jobId}/revert`, { method: "POST" });
+    expect(rev.status).toBeLessThan(300);
+    await until(() => deco.sent.length === 2);
+    expect(deco.sent[1]!.body.params).toEqual({ wan: { enable_ping: true } });
+    expect(deco.get("IPV4_GET").wan.enable_ping).toBe(true);
+    // the rest of the read is untouched (a merge, never a replace)
+    expect(deco.get("IPV4_GET").wan.dial_type).toBe("pppoe");
+  });
+
+  it("manual DNS on PPPoE: the type body without credentials; the restore is the same per-type body from the snapshot", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    const res = await save(api, {
+      kind: "settings",
+      settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => deco.sent.length === 1);
+    expect(deco.sent[0]!.body.params).toEqual({
+      wan: {
+        dial_type: "pppoe",
+        support_mtu_size: true,
+        enable_auto_dns: false,
+        mtu_size: 1480,
+        ip_info: { dns1: "1.1.1.1", dns2: "9.9.9.9" },
+      },
+    });
+    await gate.settled();
+    await api(`/api/jobs/${jobId}/revert`, { method: "POST" });
+    await until(() => deco.sent.length === 2);
+    // never a bare partial: the full body, and no ISP-assigned ip_info
+    expect(deco.sent[1]!.body.params).toEqual({
+      wan: { dial_type: "pppoe", support_mtu_size: true, enable_auto_dns: true, mtu_size: 1480 },
+    });
+  });
+
+  it("MTU on its own sends the whole body and restores the whole body", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400 }),
+      version: v.version,
+      confirm: "wan",
+    });
+    await until(() => deco.sent.length === 1);
+    expect(deco.sent[0]!.body.params).toEqual({
+      wan: { dial_type: "pppoe", support_mtu_size: true, enable_auto_dns: true, mtu_size: 1400 },
+    });
+    await gate.settled();
+    const jobId = 1;
+    await api(`/api/jobs/${jobId}/revert`, { method: "POST" });
+    await until(() => deco.sent.length === 2);
+    expect(deco.sent[1]!.body.params).toEqual({
+      wan: { dial_type: "pppoe", support_mtu_size: true, enable_auto_dns: true, mtu_size: 1480 },
+    });
+  });
+
+  it("refuses what cannot be undone or has no body: a typed password, PPPoE moves, MTU over 1492", async () => {
+    const { api, deco } = await mk();
+    const v = await view(api);
+    const send = (settings: unknown) =>
+      save(api, { kind: "settings", settings, version: v.version, confirm: "wan" });
+    const pw = await send(form(v, { password: "newpass1" }));
+    expect(pw.status).toBe(400);
+    expect(await pw.json()).toMatchObject({ reason: "unsupported" });
+    const away = await send(form(v, { connectionType: "dynamic_ip", mtu: 1500 }));
+    expect(await away.json()).toMatchObject({ reason: "unsupported" });
+    // the username is the account: changing it is refused like the password
+    const name = await send(form(v, { username: "other-user" }));
+    expect(await name.json()).toMatchObject({ reason: "unsupported" });
+    const mtu = await send(form(v, { mtu: 1500 }));
+    expect(mtu.status).toBe(400);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("Static IP needs a gateway in the subnet", async () => {
+    const { api, deco } = await mk();
+    const v = await view(api);
+    const res = await save(api, {
+      kind: "settings",
+      settings: form(v, {
+        connectionType: "static_ip",
+        ip: "192.0.2.10",
+        mask: "255.255.255.0",
+        gateway: "198.51.100.1",
+        dns1: "1.1.1.1",
+        mtu: 1500,
+      }),
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/same subnet/);
+    expect(deco.sent).toHaveLength(0);
+  });
+});
+
+const dynamicRead = (over: Record<string, unknown> = {}) => {
+  const r = structuredClone(fixtures.reads.get(0x4004)) as any;
+  r.wan.dial_type = "dynamic_ip";
+  delete r.wan.user_info;
+  Object.assign(r.wan, over);
+  return r;
+};
+const staticRead = () =>
+  dynamicRead({
+    dial_type: "static_ip",
+    ip_info: {
+      ip: "198.51.100.20",
+      mask: "255.255.255.0",
+      gateway: "198.51.100.1",
+      dns1: "9.9.9.9",
+      dns2: "",
+    },
+  });
+const manualRead = () =>
+  dynamicRead({
+    enable_auto_dns: false,
+    ip_info: {
+      ip: "198.51.100.20",
+      mask: "255.255.255.0",
+      gateway: "198.51.100.1",
+      dns1: "9.9.9.9",
+      dns2: "1.0.0.1",
+    },
+  });
+
+describe("the gate checks IPV4_SET against the Deco's own reads", () => {
+  const forward = (wan: object) => ({
+    area: "wan",
+    write: "IPV4_SET",
+    read: "IPV4_GET",
+    body: { operation: "set" as const, params: { wan } },
+    paths: Object.keys(wan).map((k) => `wan.${k}`),
+    disruptive: true,
+    confirm: "wan",
+    restore: () => ({ operation: "set" as const, params: { wan: {} } }),
+    allowNewKeys: true,
+  });
+  const done = async (
+    g: Awaited<ReturnType<typeof mk>>["gate"],
+    spec: ReturnType<typeof forward>,
+  ) => (await g.submit(spec).finished) as { state: string; error: string | null };
+
+  it("never sends a change of connection type, even with unverified shapes allowed", async () => {
+    const { gate, deco } = await mk();
+    const job = await done(
+      gate,
+      forward({
+        dial_type: "static_ip",
+        mtu_size: 1500,
+        ip_info: {
+          ip: "198.51.100.20",
+          mask: "255.255.255.0",
+          gateway: "198.51.100.1",
+          dns1: "9.9.9.9",
+        },
+      }),
+    );
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/type-change/);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses a static address inside the Deco's LAN subnet, nothing sent", async () => {
+    const { gate, deco } = await mk({ initial: { IPV4_GET: staticRead() } });
+    const job = await done(
+      gate,
+      forward({
+        dial_type: "static_ip",
+        mtu_size: 1500,
+        ip_info: {
+          ip: "192.168.68.50",
+          mask: "255.255.255.0",
+          gateway: "192.168.68.254",
+          dns1: "9.9.9.9",
+        },
+      }),
+    );
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/inside the LAN subnet/);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses a body that is not a whole template", async () => {
+    const { gate } = await mk();
+    for (const wan of [{ support_mtu_size: false }, { ip_info: {} }, { mtu_size: 1400 }]) {
+      expect(() => gate.check(forward(wan))).toThrow(/unknown body/);
+    }
+  });
+});
+
+describe("restores and credentials on the fake", () => {
+  it("static IP: the restore carries every address key, never enable_auto_dns", async () => {
+    const { api, deco, gate } = await mk({ initial: { IPV4_GET: staticRead() } });
+    const v = await view(api);
+    await save(api, {
+      kind: "settings",
+      settings: form(v, { dns1: "1.1.1.1" }),
+      version: v.version,
+      confirm: "wan",
+    });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    await api("/api/jobs/1/revert", { method: "POST" });
+    await until(() => deco.sent.length === 2);
+    expect(deco.sent[1]!.body.params).toEqual({
+      wan: {
+        dial_type: "static_ip",
+        support_mtu_size: true,
+        mtu_size: 1480,
+        ip_info: {
+          ip: "198.51.100.20",
+          mask: "255.255.255.0",
+          gateway: "198.51.100.1",
+          dns1: "9.9.9.9",
+          dns2: "",
+        },
+      },
+    });
+    expect(deco.get("IPV4_GET").wan.ip_info.dns1).toBe("9.9.9.9");
+  });
+
+  for (const replace of [false, true]) {
+    it(`Manual DNS comes back with its servers after Auto (${replace ? "replacing" : "merging"} Deco)`, async () => {
+      const { api, deco, gate } = await mk({
+        initial: { IPV4_GET: manualRead() },
+        deco: { replace },
+      });
+      const v = await view(api);
+      await save(api, {
+        kind: "settings",
+        settings: form(v, { autoDns: true }),
+        version: v.version,
+        confirm: "wan",
+      });
+      await until(() => deco.sent.length === 1);
+      await gate.settled();
+      expect((await (await api("/api/jobs/1")).json()) as object).toMatchObject({ state: "done" });
+      await api("/api/jobs/1/revert", { method: "POST" });
+      await until(() => deco.sent.length === 2);
+      expect(deco.sent[1]!.body.params).toEqual({
+        wan: {
+          dial_type: "dynamic_ip",
+          support_mtu_size: true,
+          enable_auto_dns: false,
+          mtu_size: 1480,
+          ip_info: { dns1: "9.9.9.9", dns2: "1.0.0.1" },
+        },
+      });
+      await gate.settled();
+      await until(() => deco.get("IPV4_GET").wan.enable_auto_dns === false);
+      expect(deco.get("IPV4_GET").wan.ip_info).toMatchObject({ dns1: "9.9.9.9", dns2: "1.0.0.1" });
+    });
+  }
+
+  it("a replacing Deco still restores Ignore Ping", async () => {
+    const { api, deco, gate } = await mk({
+      initial: { IPV4_GET: dynamicRead() },
+      deco: { replace: true },
+    });
+    const v = await view(api);
+    await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: "wan" });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    await api("/api/jobs/1/revert", { method: "POST" });
+    await until(() => deco.sent.length === 2);
+    expect(deco.get("IPV4_GET").wan.enable_ping).toBe(true);
+  });
+
+  it("a PPPoE write that loses the stored account stops writes and says to re-enter it in the Deco app", async () => {
+    const { api, deco, gate } = await mk({
+      deco: { afterSet: (get) => (get("INTERNET_GET").ipv4.user_info.password = "") },
+    });
+    const v = await view(api);
+    await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400 }),
+      version: v.version,
+      confirm: "wan",
+    });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    const job = (await (await api("/api/jobs/1")).json()) as { state: string; error: string };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/PPPoE check failed: the stored PPPoE account changed/);
+    expect(job.error).toMatch(/Deco app/);
+    expect(job.error).not.toContain(SECRET);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("a PPPoE line that never reconnects fails the job and stops writes", async () => {
+    const { api, deco, gate } = await mk({
+      deco: { afterSet: (get) => (get("INTERNET_GET").ipv4.dial_status = "disconnected") },
+    });
+    const v = await view(api);
+    await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400 }),
+      version: v.version,
+      confirm: "wan",
+    });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    const job = (await (await api("/api/jobs/1")).json()) as { state: string; error: string };
+    expect(job).toMatchObject({ state: "failed" });
+    expect(job.error).toMatch(/not connected/);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("an intact PPPoE account passes the check and the job is done", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400 }),
+      version: v.version,
+      confirm: "wan",
+    });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    expect(await (await api("/api/jobs/1")).json()).toMatchObject({ state: "done" });
+    expect(policyRepo.stopped(t.db)).toBeFalsy();
+  });
+});

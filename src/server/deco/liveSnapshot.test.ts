@@ -10,6 +10,7 @@ import { LOCK_MESSAGE, runSnapshot } from "../../../scripts/live/snapshot.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { loginLockRepo } from "../repos/loginLockRepo.ts";
+import { stripSnapshotSecrets } from "../gate/snapshotSecrets.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { loadFixtures } from "./fake/fixtures.ts";
 import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "./fake/index.ts";
@@ -104,7 +105,8 @@ describe("live:snapshot (against the fake Deco)", () => {
     for (const e of reads) {
       const row = snapshotsRepo.latest(t.db, e.opcode);
       expect(row?.name).toBe(e.name);
-      expect(row?.json).toEqual(fixtures.reads.get(e.opcode));
+      // the stored copy never holds a user_info password (snapshotsRepo)
+      expect(row?.json).toEqual(stripSnapshotSecrets(fixtures.reads.get(e.opcode)));
       expect(row?.firmware).toBe(EXPECTED_FIRMWARE);
     }
     // Exported, one file per read plus the summary.
@@ -162,7 +164,9 @@ describe("live:snapshot (against the fake Deco)", () => {
         makeSession: session,
       });
       expect(result.summary?.counts).toMatchObject({ answered: 2, absent: reads.length - 2 });
-      expect(snapshotsRepo.latest(t.db, OP_WAN)?.json).toEqual(wan);
+      // the database keeps the real values for the gate, except the password
+      expect(snapshotsRepo.latest(t.db, OP_WAN)?.json).toEqual(stripSnapshotSecrets(wan));
+      expect(JSON.stringify(snapshotsRepo.latest(t.db, OP_WAN)?.json)).not.toContain("s3cret");
       const exported = [OP_DEVICES, OP_WAN]
         .map((op) =>
           readFileSync(

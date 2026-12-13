@@ -7,6 +7,21 @@ let cleanup: (() => void) | undefined;
 afterEach(() => cleanup?.());
 
 describe("snapshotsRepo", () => {
+  it("never stores a PPPoE password, whoever inserts the read", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const id = snapshotsRepo.insert(t.db, {
+      opcode: 0x400c,
+      name: "INTERNET_GET",
+      json: { ipv4: { user_info: { username: "u", password: "pw-secret-1" } } },
+      readAt: 1,
+      firmware: null,
+    });
+    expect(snapshotsRepo.get(t.db, id)?.json).toEqual({ ipv4: { user_info: { username: "u" } } });
+    const raw = t.db.$client.prepare("SELECT json FROM snapshots").all();
+    expect(JSON.stringify(raw)).not.toContain("pw-secret-1");
+  });
+
   it("stores a read as JSON and returns the newest per opcode", () => {
     const t = makeTempDb();
     cleanup = () => t.cleanup();

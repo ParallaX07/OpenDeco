@@ -1,0 +1,75 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { NETWORK_POLL_MS } from "@shared/polling";
+import { queryKeys } from "@shared/query-keys";
+import {
+  ipv4ViewSchema,
+  jobStartedSchema,
+  type Ipv4SaveRequest,
+  type Ipv4View,
+} from "@shared/schemas/ipv4";
+import { iptvViewSchema } from "@shared/schemas/iptv";
+import { macCloneViewSchema } from "@shared/schemas/macClone";
+import { wanPortViewSchema } from "@shared/schemas/wanPort";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
+import { useJobsStore } from "@/stores/jobs";
+
+const common = {
+  refetchInterval: NETWORK_POLL_MS,
+  placeholderData: keepPreviousData,
+  retry: false,
+} as const;
+
+export const useIpv4 = () =>
+  useQuery({
+    queryKey: queryKeys.ipv4,
+    queryFn: () => api("/api/ipv4", ipv4ViewSchema),
+    ...common,
+  });
+export const useMacClone = () =>
+  useQuery({
+    queryKey: queryKeys.macClone,
+    queryFn: () => api("/api/mac-clone", macCloneViewSchema),
+    ...common,
+  });
+export const useWanPort = () =>
+  useQuery({
+    queryKey: queryKeys.wanPort,
+    queryFn: () => api("/api/wan-port", wanPortViewSchema),
+    ...common,
+  });
+export const useIptv = () =>
+  useQuery({
+    queryKey: queryKeys.iptv,
+    queryFn: () => api("/api/iptv", iptvViewSchema),
+    ...common,
+  });
+
+type Change =
+  | { kind: "ping"; ignorePing: boolean; confirm: string }
+  | {
+      kind: "settings";
+      settings: Extract<Ipv4SaveRequest, { kind: "settings" }>["settings"];
+      confirm: string;
+    };
+
+// POST a write; the job's progress shows in the write status toast.
+export function useSaveIpv4(view: Ipv4View) {
+  const track = useJobsStore((s) => s.track);
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: Change) =>
+      api("/api/ipv4/save", jobStartedSchema, {
+        method: "POST",
+        body: { ...v, version: view.version },
+      }),
+    onSuccess: ({ jobId, warning }) => {
+      track(jobId);
+      if (warning) toast.error(warning, { duration: Infinity });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Could not start the change");
+      void qc.invalidateQueries({ queryKey: queryKeys.ipv4 });
+    },
+  });
+}

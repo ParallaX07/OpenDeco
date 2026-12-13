@@ -36,6 +36,13 @@
       "when": 1797173707286,
       "tag": "0004_supreme_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797197859692,
+      "tag": "0005_scrub_snapshot_secrets",
+      "breakpoints": true
     }
   ]
 }

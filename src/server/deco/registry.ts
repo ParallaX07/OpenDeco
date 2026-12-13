@@ -178,6 +178,39 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "m4-verified",
   ),
+  // IPV4_SET (docs/protocol/wan.md): every IPv4 Internet Connection setting, Ignore Ping
+  // from WAN included. Guarded and NOT enabled (ENABLED_GUARDED), and `inferred`: no
+  // upstream has run an IPv4 write on hardware, and the grade is per shape
+  // (gate/ipv4Body.ts). Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
+  // with a partial restore limited to the changed paths. The snapshot reads are
+  // wan.md's "Safe test plan" set; INTERNET_GET carries the PPPoE password, which the
+  // gate drops before saving (gate/snapshotSecrets.ts).
+  write(
+    "IPV4_SET",
+    0x4005,
+    {
+      area: "wan",
+      disruptive: true,
+      reads: ["IPV4_GET", "INTERNET_GET", "IPV6_GET", "IPV6_FIREWALL_LIST_GET", "LAN_IP_GET"],
+      confirm: "wan",
+      rollback: true,
+    },
+    "inferred",
+  ),
+  // MAC Clone: only the "off" write-back `{enable:false}` has a source (deco-local read-merge-write,
+  // never run); no body for "on" exists. Registered so the area and word are known; refused (inferred,
+  // guarded, not enabled) and no feature sends it.
+  write(
+    "MAC_CLONE_SET",
+    0x4227,
+    {
+      area: "mac-clone",
+      disruptive: true,
+      reads: ["MAC_CLONE_GET", "IPV4_GET", "INTERNET_GET"],
+      confirm: "mac-clone",
+    },
+    "inferred",
+  ),
   // IPv6 firewall (docs/protocol/ipv6.md). Own area, not enabled yet; usable only
   // while IPv6 is on. Opens inbound ports, so each call needs the typed word.
   write("IPV6_FIREWALL_LIST_ADD", 0x4231, {

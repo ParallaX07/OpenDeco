@@ -80,25 +80,49 @@ describe("buildSetBody", () => {
     if (r.ok) expect(r.bodies).toHaveLength(1);
   });
 
-  it("refuses manual DNS: ip_info has never been sent on the M4", () => {
-    const r = buildSetBody(
-      settings({
-        autoDns: false,
-        dns1: "2001:db8::53",
-        dns2: "",
-      }),
+  const params = (r: ReturnType<typeof buildSetBody>) => (r.ok ? r.bodies.map((b) => b.params) : r);
+
+  it("manual DNS adds wan.ip_info (docs/protocol/wan.md 5.2)", () => {
+    const r = buildSetBody(settings({ autoDns: false, dns1: "2001:db8::53", dns2: "" }), ON);
+    expect((params(r) as object[])[1]).toMatchObject({
+      wan: { enable_auto_dns: false, ip_info: { dns1: "2001:db8::53", dns2: "" } },
+    });
+  });
+
+  it("dynamic_ipv6 has no enable_share_ipv4; 6to4 has no address type or prefix delegation", () => {
+    const dyn = params(
+      buildSetBody(settings({ connectionType: "dynamic_ipv6", getAddrType: "stateful" }), ON),
     );
-    expect(r).toMatchObject({ ok: false, why: expect.stringMatching(/manual IPv6 DNS/) });
+    expect((dyn as { wan: object }[])[1]!.wan).toEqual({
+      dial_type: "dynamic_ipv6",
+      enable_auto_dns: true,
+      get_addr_type: "stateful",
+      enable_prefix_delegation: true,
+    });
+    const t4 = params(buildSetBody(settings({ connectionType: "6to4" }), ON));
+    expect((t4 as { wan: object; lan: object }[])[1]).toEqual({
+      enable_ipv6: true,
+      wan: { dial_type: "6to4", enable_auto_dns: true },
+      lan: { assigned_type: "slaac" },
+    });
+  });
+
+  it("bridge is one request with only its type, whatever the read's version", () => {
+    expect(params(buildSetBody(settings({ connectionType: "bridge" }), ON))).toEqual([
+      { enable_ipv6: true, wan: { dial_type: "bridge" } },
+    ]);
+  });
+
+  it("prefix delegation off and Assigned Type nd_proxy / rdnss are sent as asked", () => {
+    const pd = params(buildSetBody(settings({ prefixDelegation: false }), ON));
+    expect((pd as { wan: object }[])[0]!.wan).toMatchObject({ enable_prefix_delegation: false });
+    for (const t of ["nd_proxy", "rdnss"] as const) {
+      const r = params(buildSetBody(settings({ assignedType: t }), ON));
+      expect((r as { lan: object }[])[1]!.lan).toEqual({ assigned_type: t });
+    }
   });
 
   it.each([
-    ["dynamic_ipv6", settings({ connectionType: "dynamic_ipv6", syncIpv4Account: false })],
-    ["Get IPv6 Address stateful", settings({ getAddrType: "stateful" })],
-    ["Assigned Type nd_proxy", settings({ assignedType: "nd_proxy" })],
-    ["Assigned Type rdnss", settings({ assignedType: "rdnss" })],
-    ["prefix delegation off", settings({ prefixDelegation: false })],
-    ["6to4", settings({ connectionType: "6to4" })],
-    ["bridge", settings({ connectionType: "bridge" })],
     ["pppoev6 without sync", settings({ syncIpv4Account: false })],
     ["manual DNS without dns1", settings({ autoDns: false })],
   ])("refuses %s", (_n, s) => {

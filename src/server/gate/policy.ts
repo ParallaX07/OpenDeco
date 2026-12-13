@@ -6,6 +6,8 @@ import type { Db } from "../db/client.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "../deco/denylist.ts";
 import { getEntry, type RegistryEntry } from "../deco/registry.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
+import { IPV4_SHAPE_GRADES, classifyIpv4Params } from "./ipv4Body.ts";
+import { weakIpv6Shapes } from "./ipv6Body.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
 
 export type GateRefusal =
@@ -98,6 +100,17 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       `"${entry.name}" is ${entry.grade}, below m4-verified`,
     );
   }
+  // MAC_CLONE_SET (checked before the guarded tier, so a body that could never be allowed is
+  // refused as such): only the body that switches it off (docs/protocol/wan.md section 2).
+  if (entry.name === "MAC_CLONE_SET") {
+    const p = input.params as Record<string, unknown> | null | undefined;
+    if (!p || typeof p !== "object" || Object.keys(p).length !== 1 || p.enable !== false) {
+      throw new GateRefusedError(
+        "bad_spec",
+        `"${entry.name}" body refused: only {enable: false} may be sent (no body source for cloning a MAC)`,
+      );
+    }
+  }
   if (
     (entry.guarded || isGuardedOpcode(entry.opcode)) &&
     !(input.enabledGuarded ?? ENABLED_GUARDED).has(entry.opcode)
@@ -122,6 +135,30 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       throw new GateRefusedError(
         "unverified",
         `WIRELESS_SET shape ${weak.join(", ")} is below m4-verified`,
+      );
+    }
+  }
+  // IPV4_SET: the body decides, and every shape has its own grade.
+  if (entry.name === "IPV4_SET") {
+    const cls = classifyIpv4Params(input.params);
+    if (cls.kind === "refused") {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${cls.why}`);
+    }
+    const weak = cls.shapes.filter((x) => IPV4_SHAPE_GRADES[x] !== "m4-verified");
+    if (weak.length > 0 && !input.allowUnverified) {
+      throw new GateRefusedError(
+        "unverified",
+        `IPV4_SET shape ${weak.join(", ")} is below m4-verified`,
+      );
+    }
+  }
+  // IPV6_SET is m4-verified for some shapes only (gate/ipv6Body.ts).
+  if (entry.name === "IPV6_SET") {
+    const weak = weakIpv6Shapes(input.params);
+    if (weak.length > 0 && !input.allowUnverified) {
+      throw new GateRefusedError(
+        "unverified",
+        `IPV6_SET shape ${weak.join(", ")} is below m4-verified`,
       );
     }
   }

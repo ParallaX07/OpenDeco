@@ -7,10 +7,11 @@ import {
   GET_ADDR_LABELS,
   GET_ADDR_TYPES,
   IPV6_CONFIRM,
+  NOT_VERIFIED_HINT,
   UNSUPPORTED_HINT,
-  WRITABLE_ASSIGNED_TYPES,
-  WRITABLE_DIAL_TYPES,
-  WRITABLE_GET_ADDR_TYPES,
+  VERIFIED_ASSIGNED_TYPES,
+  VERIFIED_DIAL_TYPES,
+  VERIFIED_GET_ADDR_TYPES,
   ipv6SettingsSchema,
   settingsSummary,
   type Ipv6Settings,
@@ -31,8 +32,8 @@ type PickerKey = "connectionType" | "getAddrType" | "assignedType" | "dns";
 
 const DNS_OPTIONS: Option<"auto" | "manual">[] = [
   { value: "auto", label: "Auto" },
-  // Manual DNS has never run on the M4; the server refuses it too.
-  { value: "manual", label: "Manual", hint: UNSUPPORTED_HINT, disabled: true },
+  // Manual DNS has a body but has never run on the M4; the gate refuses it too.
+  { value: "manual", label: "Manual", hint: NOT_VERIFIED_HINT, disabled: true },
 ];
 
 export function SettingsForm(p: {
@@ -129,7 +130,7 @@ export function SettingsForm(p: {
                 render={({ field }) => (
                   <SwitchRow
                     label="Prefix Delegation"
-                    helper="Turning it off is not supported yet."
+                    helper="Turning it off: not verified on this Deco yet."
                     checked={field.value}
                     onChange={field.onChange}
                     disabled={locked || field.value}
@@ -200,14 +201,24 @@ export function SettingsForm(p: {
         open={picker === "connectionType"}
         onOpenChange={(o) => !o && setPicker(null)}
         title="Internet Connection Type"
-        value={w.connectionType}
-        options={DIAL_TYPES.map((t) => ({
-          value: t,
-          label: DIAL_TYPE_LABELS[t],
-          disabled: !WRITABLE_DIAL_TYPES.includes(t),
-          hint: WRITABLE_DIAL_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
-        }))}
-        onSelect={(v) => f.setValue("connectionType", v, { shouldDirty: true })}
+        value={w.connectionType as string}
+        options={[
+          ...DIAL_TYPES.map((t) => ({
+            value: t as string,
+            label: DIAL_TYPE_LABELS[t],
+            disabled: !VERIFIED_DIAL_TYPES.includes(t),
+            hint: VERIFIED_DIAL_TYPES.includes(t) ? undefined : NOT_VERIFIED_HINT,
+          })),
+          // Static IPv6 has no body source at all.
+          { value: "static_ipv6", label: "Static IP", disabled: true, hint: UNSUPPORTED_HINT },
+        ]}
+        onSelect={(v) => {
+          if ((DIAL_TYPES as readonly string[]).includes(v)) {
+            f.setValue("connectionType", v as Ipv6Settings["connectionType"], {
+              shouldDirty: true,
+            });
+          }
+        }}
       />
       <OptionPicker
         open={picker === "getAddrType"}
@@ -217,8 +228,8 @@ export function SettingsForm(p: {
         options={GET_ADDR_TYPES.map((t) => ({
           value: t,
           label: GET_ADDR_LABELS[t],
-          disabled: !WRITABLE_GET_ADDR_TYPES.includes(t),
-          hint: WRITABLE_GET_ADDR_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
+          disabled: !VERIFIED_GET_ADDR_TYPES.includes(t),
+          hint: VERIFIED_GET_ADDR_TYPES.includes(t) ? undefined : NOT_VERIFIED_HINT,
         }))}
         onSelect={(v) => f.setValue("getAddrType", v, { shouldDirty: true })}
       />
@@ -230,8 +241,8 @@ export function SettingsForm(p: {
         options={ASSIGNED_TYPES.map((t) => ({
           value: t,
           label: ASSIGNED_LABELS[t],
-          disabled: !WRITABLE_ASSIGNED_TYPES.includes(t),
-          hint: WRITABLE_ASSIGNED_TYPES.includes(t) ? undefined : UNSUPPORTED_HINT,
+          disabled: !VERIFIED_ASSIGNED_TYPES.includes(t),
+          hint: VERIFIED_ASSIGNED_TYPES.includes(t) ? undefined : NOT_VERIFIED_HINT,
         }))}
         onSelect={(v) => f.setValue("assignedType", v, { shouldDirty: true })}
       />

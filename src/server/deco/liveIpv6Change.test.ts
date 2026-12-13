@@ -129,6 +129,59 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     });
   });
 
+  it("--step on seeded from a snapshot with an unverified shape is refused, nothing sent", async () => {
+    const seeds: Record<string, unknown> = {
+      "dynamic_ipv6 (not pppoev6)": {
+        ...(ON as object),
+        wan: { ...(ON as { wan: object }).wan, dial_type: "dynamic_ipv6" },
+      },
+      "manual DNS": {
+        ...(ON as object),
+        wan: {
+          ...(ON as { wan: object }).wan,
+          enable_auto_dns: false,
+          ip_info: { ...(ON as { wan: { ip_info: object } }).wan.ip_info, dns1: "2001:db8::53" },
+        },
+      },
+    };
+    for (const [name, seed] of Object.entries(seeds)) {
+      lines.length = 0;
+      await start({ enable_ipv6: false });
+      snapshotsRepo.insert(t.db, {
+        opcode: OP_IPV6_GET,
+        name: "IPV6_GET",
+        json: seed,
+        readAt: 1,
+        firmware: "1.8.2",
+      });
+      const r = await run({ step: "on" });
+      expect(r.exitCode, name).toBe(2);
+      expect(fake!.stats.writes, name).toBe(0);
+      expect(lines.join("\n"), name).toMatch(/below m4-verified/);
+      await fake!.stop();
+      fake = undefined;
+    }
+  });
+
+  it("--allow-shape names the unverified shape a run may send (dry run)", async () => {
+    await start({ enable_ipv6: false });
+    snapshotsRepo.insert(t.db, {
+      opcode: OP_IPV6_GET,
+      name: "IPV6_GET",
+      json: {
+        ...(ON as object),
+        wan: { ...(ON as { wan: object }).wan, dial_type: "dynamic_ipv6" },
+      },
+      readAt: 1,
+      firmware: "1.8.2",
+    });
+    const no = await run({ step: "on", dryRun: true });
+    expect(no.exitCode).toBe(2);
+    const ok = await run({ step: "on", dryRun: true, allowShapes: ["dynamic-ipv6", "unknown"] });
+    expect(ok.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
   it("--step on without a saved on-snapshot sends nothing", async () => {
     await start({ enable_ipv6: false });
     const r = await run({ step: "on" });

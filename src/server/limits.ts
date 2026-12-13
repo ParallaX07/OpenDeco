@@ -42,6 +42,17 @@ const values = {
   // read-back, 10 s (deco-local saw 10-30 s radio restarts; the M4's rename
   // read-back took 5-7 s). Revisit once the M4's Wi-Fi writes have been timed live.
   wifiReadbackSettleMs: 10 * SECOND,
+  // A WAN write re-applies the connection (a PPPoE re-dial): same one extra
+  // read-back as Wi-Fi. ceiling: 15 s, a typical re-dial; revisit once an IPv4
+  // write has been timed live.
+  wanReadbackSettleMs: 15 * SECOND,
+  // After a PPPoE write the gate waits this long, then checks the account is
+  // intact and dial_status is connected, retrying the status up to
+  // wanPppoeCheckTries times this far apart. ceiling: 20 s + 6 x 10 s, then the
+  // job fails and writes stop. The account check never retries.
+  wanPppoeSettleMs: 20 * SECOND,
+  wanPppoeCheckGapMs: 10 * SECOND,
+  wanPppoeCheckTries: 6,
 
   // One bare TCP connect to the control port (no SSH) while it may be shut.
   probeConnectTimeoutMs: 3 * SECOND,

@@ -62,7 +62,7 @@ export const moreMenu = {
     item("iot-network", "IoT Network", CircuitBoard, "coming"),
     item("wps", "WPS", Plug, "coming"),
     item("internet-connection", "Internet Connection", Globe, "built", [
-      sub("internet-ipv4", "IPv4"),
+      sub("internet-ipv4", "IPv4", "built"),
       sub("internet-ipv6", "IPv6", "built"),
     ]),
     item("block-list", "Block List", Ban, "built"),
@@ -71,10 +71,10 @@ export const moreMenu = {
     item("vpn", "VPN", KeyRound, "coming"),
     item("advanced", "Advanced", SlidersHorizontal, "built", [
       sub("operation-mode", "Operation Mode"),
-      sub("wan-port", "WAN Port"),
+      sub("wan-port", "WAN Port", "built"),
       sub("static-routing", "Static Routing"),
-      sub("iptv-vlan", "IPTV/VLAN"),
-      sub("mac-clone", "MAC Clone"),
+      sub("iptv-vlan", "IPTV/VLAN", "built"),
+      sub("mac-clone", "MAC Clone", "built"),
       sub("ddns", "DDNS"),
       sub("lan-ip", "LAN IP"),
       sub("dhcp-server", "DHCP Server"),

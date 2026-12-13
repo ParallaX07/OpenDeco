@@ -22,7 +22,12 @@ import { Route as AppMoreBeamformingRouteImport } from './routes/_app.more.beamf
 import { Route as AppMoreBlockListRouteImport } from './routes/_app.more.block-list'
 import { Route as AppMoreFastRoamingRouteImport } from './routes/_app.more.fast-roaming'
 import { Route as AppMoreGuestNetworkRouteImport } from './routes/_app.more.guest-network'
+import { Route as AppMoreInternetIpv4RouteImport } from './routes/_app.more.internet-ipv4'
+import { Route as AppMoreInternetIpv4SettingsRouteImport } from './routes/_app.more.internet-ipv4-settings'
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
+import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vlan'
+import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
+import { Route as AppMoreWanPortRouteImport } from './routes/_app.more.wan-port'
 import { Route as AppMoreWifiSettingsRouteImport } from './routes/_app.more.wifi-settings'
 
 const AppRoute = AppRouteImport.update({
@@ -90,9 +95,35 @@ const AppMoreGuestNetworkRoute = AppMoreGuestNetworkRouteImport.update({
   path: '/more/guest-network',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreInternetIpv4Route = AppMoreInternetIpv4RouteImport.update({
+  id: '/more/internet-ipv4',
+  path: '/more/internet-ipv4',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreInternetIpv4SettingsRoute =
+  AppMoreInternetIpv4SettingsRouteImport.update({
+    id: '/more/internet-ipv4-settings',
+    path: '/more/internet-ipv4-settings',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppMoreInternetIpv6Route = AppMoreInternetIpv6RouteImport.update({
   id: '/more/internet-ipv6',
   path: '/more/internet-ipv6',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreIptvVlanRoute = AppMoreIptvVlanRouteImport.update({
+  id: '/more/iptv-vlan',
+  path: '/more/iptv-vlan',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreMacCloneRoute = AppMoreMacCloneRouteImport.update({
+  id: '/more/mac-clone',
+  path: '/more/mac-clone',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreWanPortRoute = AppMoreWanPortRouteImport.update({
+  id: '/more/wan-port',
+  path: '/more/wan-port',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreWifiSettingsRoute = AppMoreWifiSettingsRouteImport.update({
@@ -113,7 +144,12 @@ export interface FileRoutesByFullPath {
   '/more/block-list': typeof AppMoreBlockListRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
+  '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
+  '/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
+  '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more/': typeof AppMoreIndexRoute
 }
@@ -129,7 +165,12 @@ export interface FileRoutesByTo {
   '/more/block-list': typeof AppMoreBlockListRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
+  '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
+  '/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
+  '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more': typeof AppMoreIndexRoute
 }
@@ -147,7 +188,12 @@ export interface FileRoutesById {
   '/_app/more/block-list': typeof AppMoreBlockListRoute
   '/_app/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/_app/more/guest-network': typeof AppMoreGuestNetworkRoute
+  '/_app/more/internet-ipv4': typeof AppMoreInternetIpv4Route
+  '/_app/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/_app/more/iptv-vlan': typeof AppMoreIptvVlanRoute
+  '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/_app/more/wan-port': typeof AppMoreWanPortRoute
   '/_app/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/_app/more/': typeof AppMoreIndexRoute
 }
@@ -165,7 +211,12 @@ export interface FileRouteTypes {
     | '/more/block-list'
     | '/more/fast-roaming'
     | '/more/guest-network'
+    | '/more/internet-ipv4'
+    | '/more/internet-ipv4-settings'
     | '/more/internet-ipv6'
+    | '/more/iptv-vlan'
+    | '/more/mac-clone'
+    | '/more/wan-port'
     | '/more/wifi-settings'
     | '/more/'
   fileRoutesByTo: FileRoutesByTo
@@ -181,7 +232,12 @@ export interface FileRouteTypes {
     | '/more/block-list'
     | '/more/fast-roaming'
     | '/more/guest-network'
+    | '/more/internet-ipv4'
+    | '/more/internet-ipv4-settings'
     | '/more/internet-ipv6'
+    | '/more/iptv-vlan'
+    | '/more/mac-clone'
+    | '/more/wan-port'
     | '/more/wifi-settings'
     | '/more'
   id:
@@ -198,7 +254,12 @@ export interface FileRouteTypes {
     | '/_app/more/block-list'
     | '/_app/more/fast-roaming'
     | '/_app/more/guest-network'
+    | '/_app/more/internet-ipv4'
+    | '/_app/more/internet-ipv4-settings'
     | '/_app/more/internet-ipv6'
+    | '/_app/more/iptv-vlan'
+    | '/_app/more/mac-clone'
+    | '/_app/more/wan-port'
     | '/_app/more/wifi-settings'
     | '/_app/more/'
   fileRoutesById: FileRoutesById
@@ -301,11 +362,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreGuestNetworkRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/internet-ipv4': {
+      id: '/_app/more/internet-ipv4'
+      path: '/more/internet-ipv4'
+      fullPath: '/more/internet-ipv4'
+      preLoaderRoute: typeof AppMoreInternetIpv4RouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/internet-ipv4-settings': {
+      id: '/_app/more/internet-ipv4-settings'
+      path: '/more/internet-ipv4-settings'
+      fullPath: '/more/internet-ipv4-settings'
+      preLoaderRoute: typeof AppMoreInternetIpv4SettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/internet-ipv6': {
       id: '/_app/more/internet-ipv6'
       path: '/more/internet-ipv6'
       fullPath: '/more/internet-ipv6'
       preLoaderRoute: typeof AppMoreInternetIpv6RouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/iptv-vlan': {
+      id: '/_app/more/iptv-vlan'
+      path: '/more/iptv-vlan'
+      fullPath: '/more/iptv-vlan'
+      preLoaderRoute: typeof AppMoreIptvVlanRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/mac-clone': {
+      id: '/_app/more/mac-clone'
+      path: '/more/mac-clone'
+      fullPath: '/more/mac-clone'
+      preLoaderRoute: typeof AppMoreMacCloneRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/wan-port': {
+      id: '/_app/more/wan-port'
+      path: '/more/wan-port'
+      fullPath: '/more/wan-port'
+      preLoaderRoute: typeof AppMoreWanPortRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/wifi-settings': {
@@ -329,7 +425,12 @@ interface AppRouteChildren {
   AppMoreBlockListRoute: typeof AppMoreBlockListRoute
   AppMoreFastRoamingRoute: typeof AppMoreFastRoamingRoute
   AppMoreGuestNetworkRoute: typeof AppMoreGuestNetworkRoute
+  AppMoreInternetIpv4Route: typeof AppMoreInternetIpv4Route
+  AppMoreInternetIpv4SettingsRoute: typeof AppMoreInternetIpv4SettingsRoute
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
+  AppMoreIptvVlanRoute: typeof AppMoreIptvVlanRoute
+  AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
+  AppMoreWanPortRoute: typeof AppMoreWanPortRoute
   AppMoreWifiSettingsRoute: typeof AppMoreWifiSettingsRoute
   AppMoreIndexRoute: typeof AppMoreIndexRoute
 }
@@ -345,7 +446,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreBlockListRoute: AppMoreBlockListRoute,
   AppMoreFastRoamingRoute: AppMoreFastRoamingRoute,
   AppMoreGuestNetworkRoute: AppMoreGuestNetworkRoute,
+  AppMoreInternetIpv4Route: AppMoreInternetIpv4Route,
+  AppMoreInternetIpv4SettingsRoute: AppMoreInternetIpv4SettingsRoute,
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
+  AppMoreIptvVlanRoute: AppMoreIptvVlanRoute,
+  AppMoreMacCloneRoute: AppMoreMacCloneRoute,
+  AppMoreWanPortRoute: AppMoreWanPortRoute,
   AppMoreWifiSettingsRoute: AppMoreWifiSettingsRoute,
   AppMoreIndexRoute: AppMoreIndexRoute,
 }

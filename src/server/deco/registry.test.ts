@@ -65,7 +65,10 @@ describe("registry", () => {
           "BEAMFORMING_SET",
         ].includes(w.name)
           ? "m4-verified"
-          : "upstream-verified",
+          : // IPV4_SET and MAC_CLONE_SET: no source has run them on any Deco (wan.md).
+            ["IPV4_SET", "MAC_CLONE_SET"].includes(w.name)
+            ? "inferred"
+            : "upstream-verified",
       );
     }
   });

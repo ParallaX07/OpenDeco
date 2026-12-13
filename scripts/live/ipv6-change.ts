@@ -6,6 +6,7 @@
 //   vp run live:ipv6-change --step off --link ethernet --confirm ipv6 [--yes] [--dry-run]
 //   vp run live:ipv6-change --step on  ...        (off -> on with the last on-snapshot's settings)
 //   vp run live:ipv6-change --step assigned --to <slaac|dhcpv6> ...
+//   (a body with a shape that never ran on the M4 is refused unless --allow-shape <name> names it)
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
 //   app first; the panel host on Ethernet; the user at home; no panel server running.
@@ -33,7 +34,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import {
-  WRITABLE_ASSIGNED_TYPES,
+  VERIFIED_ASSIGNED_TYPES,
   ipv6ReadSchema,
   type Ipv6Settings,
 } from "../../src/shared/schemas/ipv6.ts";
@@ -47,6 +48,7 @@ import {
 } from "../../src/server/deco/session.ts";
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
 import { buildSetBody } from "../../src/server/features/ipv6/body.ts";
+import { weakIpv6Shapes } from "../../src/server/gate/ipv6Body.ts";
 import {
   OFF_DEFAULTS,
   saveSettings,
@@ -84,6 +86,10 @@ export type ChangeDeps = {
   dryRun?: boolean;
   // Required for a real write: --link ethernet.
   link?: string;
+  // Names of IPv6 shapes below m4-verified (--allow-shape <name>, repeatable)
+  // that this run may send. Without one, such a body is refused before anything
+  // is sent: the gate here runs with allowUnverified, so this is the check.
+  allowShapes?: string[];
   ask?: (question: string) => Promise<string>;
   outDir?: string;
   now?: () => number;
@@ -106,9 +112,9 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
   if (!step || !STEPS.includes(step)) return refuse(`pass --step ${STEPS.join("|")}.`);
   if (
     step === "assigned" &&
-    !(WRITABLE_ASSIGNED_TYPES as readonly string[]).includes(deps.to ?? "")
+    !(VERIFIED_ASSIGNED_TYPES as readonly string[]).includes(deps.to ?? "")
   ) {
-    return refuse(`--step assigned needs --to ${WRITABLE_ASSIGNED_TYPES.join("|")}.`);
+    return refuse(`--step assigned needs --to ${VERIFIED_ASSIGNED_TYPES.join("|")}.`);
   }
   if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
   if (!deps.dryRun && !deps.confirm) {
@@ -213,6 +219,20 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     const built = buildSetBody(settings, read);
     if (!built.ok) return stopWith(`the settings cannot be turned into a body (${built.why})`);
     bodies = built.bodies;
+    // The gate below allows unverified shapes, so this script refuses them itself.
+    const weak = [
+      ...new Set(built.bodies.flatMap((b) => weakIpv6Shapes((b as { params: unknown }).params))),
+    ];
+    const notAllowed = weak.filter((x) => !(deps.allowShapes ?? []).includes(x));
+    if (notAllowed.length > 0) {
+      print(`step ${step}: the body has shapes below m4-verified: ${weak.join(", ")}`);
+      return {
+        ...refuse(
+          `shape(s) ${notAllowed.join(", ")} never ran on the M4; name each with --allow-shape <name> to send them (unverified).`,
+        ),
+        bodies,
+      };
+    }
     print(`step ${step}: ${built.bodies.length} request(s), in order (addresses redacted):`);
     for (const b of built.bodies) printJson(b);
     if (deps.dryRun) {
@@ -336,6 +356,9 @@ async function main(): Promise<void> {
       confirm: arg("--confirm"),
       dryRun: args.includes("--dry-run"),
       link: arg("--link"),
+      allowShapes: args.flatMap((a, i) =>
+        a === "--allow-shape" && args[i + 1] ? [args[i + 1]!] : [],
+      ),
       outDir: join(env.DATA_DIR, "ipv6-change"),
     });
     process.exitCode = exitCode;

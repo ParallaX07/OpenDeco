@@ -83,6 +83,7 @@ afterEach(() => {
 async function mk(
   initial: Record<string, unknown> = {},
   enabledAreas: string[] = ["ipv6", "ipv6-firewall"],
+  allowUnverified = true, // tests only
 ) {
   const deco = memoryDeco(initial);
   const session = stubSession();
@@ -93,7 +94,7 @@ async function mk(
     session: { status: () => session.status() as never, probeReachable: async () => true },
     lockout: createLockout(),
     enabledAreas,
-    allowUnverified: true, // tests only
+    allowUnverified,
   });
   const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
   const api = authed(app, await login(app));
@@ -146,7 +147,7 @@ describe("GET /api/ipv6", () => {
     const on = structuredClone(fixtures.reads.get(0x4006)) as any;
     on.wan.user_info = { username: "pppoe-user-zz", password: "pppoe-pass-zz" };
     on.wan.password = "pppoe-pass-zz";
-    const { api } = await mk({ IPV6_GET: on });
+    const { api } = await mk({ IPV6_GET: on }, undefined, false);
     const bodies = [
       await (await api("/api/ipv6")).text(),
       await (await api("/api/ipv6/firewall")).text(),
@@ -253,33 +254,69 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
+  // Every option has a body, but only the shapes that ran on the M4 are m4-verified:
+  // the gate refuses the rest unless it allows unverified (live scripts only).
   it.each([
     ["dynamic_ipv6", { connectionType: "dynamic_ipv6", syncIpv4Account: false }],
     ["a non-Auto address type", { getAddrType: "stateful" }],
     ["prefix delegation off", { prefixDelegation: false }],
-  ] as const)("refuses %s with a reason, nothing sent", async (_n, over) => {
-    const { api, deco } = await mk({ IPV6_GET: OFF });
+    ["Assigned Type nd_proxy", { assignedType: "nd_proxy" }],
+    ["Assigned Type rdnss", { assignedType: "rdnss" }],
+    ["6to4", { connectionType: "6to4" }],
+    ["bridge", { connectionType: "bridge" }],
+    ["manual DNS", { autoDns: false, dns1: "2001:db8::53" }],
+  ] as const)("refuses %s as unverified, nothing sent", async (_n, over) => {
+    const { api, deco } = await mk({ IPV6_GET: OFF }, undefined, false);
     const v = await view(api);
     const res = await save(api, {
       settings: form(over),
       version: v.version,
       confirm: IPV6_CONFIRM,
     });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ reason: "unsupported" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      reason: "unverified",
+      error: expect.stringMatching(/IPV6_SET shape .* below m4-verified/),
+    });
     expect(deco.sent).toHaveLength(0);
   });
 
-  it("refuses an unsupported type with a reason", async () => {
+  it("the verified shape still goes through a gate that refuses unverified ones", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OFF }, undefined, false);
+    const v = await view(api);
+    const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent).toHaveLength(2);
+  });
+
+  it("bridge is one request without lan; 6to4 and manual DNS carry their keys (unverified gate allowed)", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OFF });
+    const v = await view(api);
+    expect(
+      (
+        await save(api, {
+          settings: form({ connectionType: "bridge" }),
+          version: v.version,
+          confirm: IPV6_CONFIRM,
+        })
+      ).status,
+    ).toBe(202);
+    await gate.settled();
+    expect(deco.sent.map((s) => s.body.params)).toEqual([
+      { enable_ipv6: true, wan: { dial_type: "bridge" } },
+    ]);
+  });
+
+  it("refuses PPPoE with its own account (Sync IPv4 Account off): no body source", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
     const res = await save(api, {
-      settings: form({ connectionType: "6to4" }),
+      settings: form({ syncIpv4Account: false }),
       version: v.version,
       confirm: IPV6_CONFIRM,
     });
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ reason: "unsupported" });
     expect(deco.sent).toHaveLength(0);
   });
 

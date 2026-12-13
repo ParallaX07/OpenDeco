@@ -40,6 +40,8 @@ import { createRollback, type RollbackReason } from "./rollback.ts";
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody } from "./restore.ts";
+import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
+import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameValue } from "./verify.ts";
 
@@ -133,6 +135,10 @@ export type Gate = {
   // Policy-checks, queues and runs the job. Throws GateRefusedError (nothing
   // queued) when a policy check fails or another gate has a job in flight.
   submit(spec: WriteSpec): Submitted;
+  // Throws GateRefusedError when the policy would refuse `spec` (grade, shape,
+  // word, area), without queueing anything. For a change that needs several
+  // jobs: check them all before the first is sent.
+  check(spec: WriteSpec): void;
   // Throws GateRefusedError when a write in `area` would be refused now (area
   // off, writes stopped), so a feature can refuse before it reads the router.
   // submit() checks again.
@@ -200,6 +206,9 @@ export function createGate(deps: GateDeps): Gate {
     return run;
   };
 
+  // In memory only: a hash of the PPPoE account before a write (never stored).
+  const pppoeGuards = new Map<number, PppoeBefore>();
+
   const update = (id: number, patch: WriteJobPatch) => writeJobsRepo.update(db, id, patch, now());
 
   // Sends the snapshot back as its own gated job (same write, or its
@@ -214,16 +223,24 @@ export function createGate(deps: GateDeps): Gate {
       throw new Error("the snapshot is from another Deco, or there is none");
     }
     const { body, write } = parseRestore(job.restoreJson);
-    const before = pickPaths(snap.json, JSON.parse(job.pathsJson) as string[]);
+    if (!body) throw new Error("nothing to restore");
+    // Verified after the undo: every leaf of the restore body, at its snapshot
+    // value (so Manual DNS comes back with its servers).
+    const before = pickPaths(snap.json, leafPaths(body.params));
     const paths = Object.keys(before).filter((p) => before[p] !== undefined);
-    if (!body || paths.length === 0) throw new Error("nothing to restore");
+    if (paths.length === 0) throw new Error("nothing to restore");
     // The undo may only run while nothing else changed: every field the restore
     // body names must still hold its snapshot value, and the changed fields
-    // what the write set.
+    // what the write set. ISP-assigned values are not a setting: a restore that
+    // names them (Manual DNS) while the write left auto DNS on is not held to them.
+    const skip =
+      job.name === "IPV4_SET"
+        ? ipv4SkipsPrecondition((JSON.parse(job.requestJson) as WriteBody).params)
+        : () => false;
     const held: Record<string, unknown> = {};
     for (const p of leafPaths(body.params)) {
       const v = getPath(snap.json, p);
-      if (v !== undefined) held[p] = v;
+      if (v !== undefined && !skip(p)) held[p] = v;
     }
     const values = { ...held, ...(JSON.parse(job.expectedJson) as Record<string, unknown>) };
     const writeName = write ?? job.name;
@@ -319,6 +336,29 @@ export function createGate(deps: GateDeps): Gate {
     }
   }
 
+  // After a PPPoE write: wait for the re-dial, then the username reads back as
+  // it was, the hash of INTERNET_GET's account is unchanged and dial_status is
+  // connected. Returns why not, or null. The account never retries; the status does.
+  async function checkPppoe(guard: PppoeBefore, readBack: unknown): Promise<string | null> {
+    await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeSettleMs));
+    let last = "the PPPoE account could not be re-read";
+    for (let i = 0; i < limits.wanPppoeCheckTries; i++) {
+      try {
+        const [ipv4, internet] = [await port.read("IPV4_GET"), await port.read("INTERNET_GET")];
+        const problem = pppoeProblem(guard, ipv4 ?? readBack, internet);
+        if (!problem) return null;
+        last = problem.why;
+        if (problem.kind === "lost") return `PPPoE check failed: ${last}.`;
+      } catch (err) {
+        last = `the PPPoE account could not be re-read (${errorText(err)})`;
+      }
+      if (i < limits.wanPppoeCheckTries - 1) {
+        await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeCheckGapMs));
+      }
+    }
+    return `PPPoE check failed: ${last}.`;
+  }
+
   // The first read-back after a write (or restore): on the existing link at
   // once when there is one, else wait for the port with connect-only probes and
   // log in once it accepts. `verifyOnly` is a resume: no link, no restore.
@@ -377,10 +417,15 @@ export function createGate(deps: GateDeps): Gate {
       !verifyOnly &&
       !job.restoreAttempted &&
       job.disruptive &&
-      job.area === "wifi" &&
+      (job.area === "wifi" || job.area === "wan") &&
       paths.every((p) => sameValue(after[p], before[p]))
     ) {
-      await new Promise((resolve) => setTimeout(resolve, limits.wifiReadbackSettleMs));
+      await new Promise((resolve) =>
+        setTimeout(
+          resolve,
+          job.area === "wan" ? limits.wanReadbackSettleMs : limits.wifiReadbackSettleMs,
+        ),
+      );
       try {
         current = await port.read(job.readName, { existingLinkOnly: true });
         after = pickPaths(current, paths);
@@ -392,6 +437,12 @@ export function createGate(deps: GateDeps): Gate {
     const customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     if (bad.length === 0 && !customBad) {
+      const guard = pppoeGuards.get(job.id);
+      pppoeGuards.delete(job.id);
+      if (guard && !verifyOnly && !job.restoreAttempted) {
+        const lost = await checkPppoe(guard, current);
+        if (lost) return fail(job, `${lost} ${RE_ENTER_PASSWORD}`, { stop: true, current: after });
+      }
       // A watched write is `pending` in the same update that marks it done, so
       // no other write can slip in before the watch starts.
       const watched =
@@ -564,6 +615,27 @@ export function createGate(deps: GateDeps): Gate {
         return fail(job, `WIRELESS_SET shape ${weak.join(", ")} is below m4-verified`);
       }
     }
+    if (job.name === "IPV4_SET") {
+      // Against the Deco's own fresh reads: no change of connection type, a
+      // static address outside its LAN subnet, and the grade of every shape.
+      const state = checkIpv4State(
+        (JSON.parse(job.requestJson) as WriteBody).params,
+        snapshot,
+        values.get("LAN_IP_GET"),
+      );
+      if (!state.ok) return fail(job, `IPV4_SET refused against the Deco's state: ${state.why}`);
+      const weak = state.shapes.filter((x) => IPV4_SHAPE_GRADES[x] !== "m4-verified");
+      if (weak.length > 0 && !deps.allowUnverified) {
+        return fail(job, `IPV4_SET shape ${weak.join(", ")} is below m4-verified`);
+      }
+      // A re-dial must leave the PPPoE account as it was: remember a hash of it
+      // (memory only) for the check after the write.
+      const wan = (snapshot as { wan?: { dial_type?: string } } | undefined)?.wan;
+      const body = (JSON.parse(job.requestJson) as WriteBody).params as { wan: object };
+      if (wan?.dial_type === "pppoe" && !("enable_ping" in body.wan)) {
+        pppoeGuards.set(job.id, pppoeBefore(snapshot, values.get("INTERNET_GET")));
+      }
+    }
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
@@ -625,8 +697,8 @@ export function createGate(deps: GateDeps): Gate {
     return submitNow(spec);
   }
 
-  function submitNow(spec: WriteSpec): Submitted {
-    const entry = checkPolicy({
+  const policyFor = (spec: WriteSpec) =>
+    checkPolicy({
       area: spec.area,
       write: spec.write,
       read: spec.read,
@@ -637,6 +709,9 @@ export function createGate(deps: GateDeps): Gate {
       enabledGuarded: deps.enabledGuarded,
       stopped: policyRepo.stopped(db),
     });
+
+  function submitNow(spec: WriteSpec): Submitted {
+    const entry = policyFor(spec);
     const params: unknown = spec.body?.params;
     if (
       typeof spec.body?.operation !== "string" ||
@@ -708,6 +783,7 @@ export function createGate(deps: GateDeps): Gate {
 
   return {
     submit: (spec) => submitSpec(spec, false),
+    check: (spec) => void policyFor(spec),
     keepChanges: (id) => rollback.keep(id),
     revertChanges: (id) => rollback.revert(id, "user"),
     preflight(area) {

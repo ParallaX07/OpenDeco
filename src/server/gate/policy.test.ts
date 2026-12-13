@@ -87,6 +87,32 @@ describe("gate policy", () => {
     expect(touched).toEqual([]);
   });
 
+  it("MAC_CLONE_SET accepts only {enable: false}", () => {
+    const g = gateWith({ enabledAreas: ["mac-clone"], allowUnverified: true });
+    const mac = (params: Record<string, unknown>) =>
+      spec({
+        area: "mac-clone",
+        write: "MAC_CLONE_SET",
+        read: "MAC_CLONE_GET",
+        body: { operation: "set", params },
+        paths: ["enable"],
+        confirm: "mac-clone",
+      });
+    for (const params of [
+      { enable: true },
+      { enable: false, mac: "AA-BB" },
+      { mac: "AA-BB-CC-DD-EE-FF" },
+      {},
+    ]) {
+      expect(
+        refusal(() => g.check(mac(params))),
+        JSON.stringify(params),
+      ).toBe("bad_spec");
+    }
+    // {enable:false} passes the body check (it is then refused only as guarded)
+    expect(refusal(() => g.check(mac({ enable: false })))).toBe("guarded");
+  });
+
   it("an enabled guarded write needs the typed word, every call", () => {
     const ipv6 = (confirm?: string) =>
       spec({

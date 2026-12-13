@@ -23,7 +23,9 @@ const passwordString = z
 // `wifi`: m4-verified 2026-12-09: WIRELESS_SET (guest, main name/password, hide, 2.4 GHz band),
 // Fast Roaming and Beamforming. Main security and the 5 GHz band stay refused per shape; the
 // Wi-Fi schedule is still upstream-verified only (the gate refuses it).
-export const WRITE_AREAS = ["led", "ipv6", "clients", "reservations", "wifi"] as const;
+// `wan`: IPV4_SET (Internet Connection -> IPv4). Switchable, but every IPv4 shape is below
+// m4-verified and the opcode is not in ENABLED_GUARDED, so the gate still refuses all of it.
+export const WRITE_AREAS = ["led", "ipv6", "clients", "reservations", "wifi", "wan"] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 
 // DECO_WRITES: "off" (the default, or empty) or a comma-separated list of

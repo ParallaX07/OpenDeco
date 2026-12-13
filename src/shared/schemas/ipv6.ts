@@ -11,19 +11,22 @@ export const IPV6_FIREWALL_CONFIRM = "ipv6-firewall";
 export const DIAL_TYPES = ["dynamic_ipv6", "pppoev6", "6to4", "bridge"] as const;
 export const GET_ADDR_TYPES = ["auto", "stateful", "stateless", "non_address"] as const;
 export const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"] as const;
-// What the panel can write: only the shapes IPV6_SET ran with on our M4
-// (jobs 5-13: PPPoE + Sync IPv4 Account, Auto address, prefix delegation on,
-// auto DNS). ceiling: widen a list here and in body.ts only after that shape
-// has run on the M4 and been recorded in docs/capabilities.md.
-export const WRITABLE_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = ["pppoev6"];
-export const WRITABLE_GET_ADDR_TYPES: readonly (typeof GET_ADDR_TYPES)[number][] = ["auto"];
-// Assigned Type: only slaac and dhcpv6 have run on the M4 (jobs 10-13);
-// nd_proxy and rdnss are labelled but never sent.
-export const WRITABLE_ASSIGNED_TYPES: readonly (typeof ASSIGNED_TYPES)[number][] = [
+// What is m4-verified (IPV6_SET jobs 5-13: PPPoE + Sync IPv4 Account, Auto
+// address, prefix delegation on, auto DNS, Assigned Type slaac / dhcpv6). The
+// other options have a body (docs/protocol/wan.md section 5, app-derived) that
+// the gate refuses below m4-verified (gate/ipv6Body.ts), so the form disables
+// them with NOT_VERIFIED_HINT. ceiling: widen a list here and in
+// IPV6_SHAPE_GRADES only after that shape has run on the M4 and been recorded
+// in docs/capabilities.md.
+export const VERIFIED_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = ["pppoev6"];
+export const VERIFIED_GET_ADDR_TYPES: readonly (typeof GET_ADDR_TYPES)[number][] = ["auto"];
+export const VERIFIED_ASSIGNED_TYPES: readonly (typeof ASSIGNED_TYPES)[number][] = [
   "slaac",
   "dhcpv6",
 ];
+// No body source at all (Static IP, Sync IPv4 Account off with its own account).
 export const UNSUPPORTED_HINT = "Not supported yet";
+export const NOT_VERIFIED_HINT = "Not verified on this Deco yet";
 
 export const DIAL_TYPE_LABELS: Record<(typeof DIAL_TYPES)[number], string> = {
   dynamic_ipv6: "Dynamic IP",

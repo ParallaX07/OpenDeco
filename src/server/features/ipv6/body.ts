@@ -4,7 +4,7 @@
 // (ip_info.ip, lan.ip, lan.prefix, wan_version).
 
 import type { WriteBody } from "../../deco/port.ts";
-import { WRITABLE_ASSIGNED_TYPES, type Ipv6Settings } from "../../../shared/schemas/ipv6.ts";
+import { VERIFIED_ASSIGNED_TYPES, type Ipv6Settings } from "../../../shared/schemas/ipv6.ts";
 
 export type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj =>
@@ -103,7 +103,7 @@ export function buildWritebackBody(read: unknown): BodyResult {
       return no("lan.assigned_type is missing or not a known value");
     }
     // ceiling: same as buildSetBody, slaac/dhcpv6 only.
-    if (!(WRITABLE_ASSIGNED_TYPES as readonly string[]).includes(lan.assigned_type)) {
+    if (!(VERIFIED_ASSIGNED_TYPES as readonly string[]).includes(lan.assigned_type)) {
       return no(`lan.assigned_type "${lan.assigned_type}" is not supported (slaac, dhcpv6)`);
     }
     params.lan = { assigned_type: lan.assigned_type };
@@ -115,60 +115,48 @@ export type SetResult =
   | { ok: true; kind: "off" | "on"; bodies: WriteBody[] }
   | { ok: false; why: string };
 
-// The bodies for a change made in the form, in the app's shape. Same
-// strictness as buildWritebackBody: only the keys the app sends for the type,
-// never read-only keys, never credentials. Send the bodies IN ORDER, each as
-// its own gate job.
+// The bodies for a change made in the form, in the app's shape
+// (docs/protocol/wan.md section 5.2). Same strictness as buildWritebackBody:
+// only the keys the app sends for the type, never read-only keys, never
+// credentials. Every option has a body here; whether the gate sends it is the
+// shape's grade (gate/ipv6Body.ts). Send the bodies IN ORDER, each as its own gate job.
 //   off:  one {enable_ipv6:false}
 //   on:   fw 1.8.2 on our M4 (on-read 2026-12-08, docs/capabilities.md) reports `lan` and no wan_version, which the app treats as
 //         "older + lan" (PedroGrilo network.ts:251-252): first
 //         {enable_ipv6:true, wan}, then the full {enable_ipv6:true, wan, lan}.
 //         A read with wan_version >= 1 takes the single full body.
+//   bridge: no `lan`, so one request.
 // `base` is the read the form was based on (for wan_version); without it the
 // M4 shape is assumed.
 export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   const no = (why: string): SetResult => ({ ok: false, why });
   const body = (params: Obj): WriteBody => ({ operation: "set", params });
   if (!d.enabled) return { ok: true, kind: "off", bodies: [body({ enable_ipv6: false })] };
-  // ceiling: only the shape IPV6_SET ran with on the M4 (jobs 5-13) is sent:
-  // PPPoE + Sync IPv4 Account, Auto address, prefix delegation on, auto DNS.
-  // Other types, address modes and PD off have an app-derived body that has
-  // never run on hardware. Widen after a live run and a capabilities entry.
-  if (d.connectionType !== "pppoev6") {
-    return no(
-      `the "${d.connectionType}" connection type is not supported: its body has never run on hardware`,
-    );
+  // ceiling: PPPoE with its own account (Sync IPv4 Account off) needs credentials whose
+  // encoding on the M4 is unresolved (docs/protocol/wan.md 5.2): read-only until an
+  // app-made read shows it. Static IPv6 has no body source and is not a type here.
+  if (d.connectionType === "pppoev6" && !d.syncIpv4Account) {
+    return no("PPPoE without Sync IPv4 Account needs credentials; not supported yet");
   }
-  if (!d.syncIpv4Account) {
-    return no("PPPoE without Sync IPv4 Account needs credentials; not supported");
-  }
-  if (d.getAddrType !== "auto") {
-    return no(`Get IPv6 Address "${d.getAddrType}" is not supported: only Auto has run on the M4`);
-  }
-  // ceiling: Assigned Type slaac/dhcpv6 only (M4 jobs 10-13); nd_proxy and rdnss
-  // have never run. Widen after a live run.
-  if (!WRITABLE_ASSIGNED_TYPES.includes(d.assignedType)) {
-    return no(`Assigned Type "${d.assignedType}" is not supported: it has never run on the M4`);
-  }
-  if (!d.prefixDelegation) {
-    return no("Prefix Delegation off is not supported: it has never run on the M4");
-  }
-  const wan: Obj = {
-    dial_type: d.connectionType,
-    enable_auto_dns: d.autoDns,
-    get_addr_type: d.getAddrType,
-    enable_prefix_delegation: d.prefixDelegation,
-  };
-  // ceiling: manual DNS adds `wan.ip_info`, a key no verified IPV6_SET has sent
-  // (M4 jobs 5-13 all ran with auto DNS). Refused until a live run verifies it.
-  if (!d.autoDns) {
-    return no("manual IPv6 DNS is not supported yet: its body has never run on the M4");
-  }
-  wan.enable_share_ipv4 = true;
-  const full = body({ enable_ipv6: true, wan, lan: { assigned_type: d.assignedType } });
   const v = isObj(base) ? base.wan_version : undefined;
-  const older = v === undefined || (typeof v === "number" && v < 1);
   if (typeof v !== "undefined" && typeof v !== "number") return no("wan_version is not a number");
+  const older = v === undefined || v < 1;
+  if (d.connectionType === "bridge") {
+    return {
+      ok: true,
+      kind: "on",
+      bodies: [body({ enable_ipv6: true, wan: { dial_type: "bridge" } })],
+    };
+  }
+  if (!d.autoDns && !d.dns1) return no("manual DNS needs a primary DNS address");
+  const wan: Obj = { dial_type: d.connectionType, enable_auto_dns: d.autoDns };
+  if (d.connectionType !== "6to4") {
+    wan.get_addr_type = d.getAddrType;
+    wan.enable_prefix_delegation = d.prefixDelegation;
+  }
+  if (!d.autoDns) wan.ip_info = { dns1: d.dns1, dns2: d.dns2 };
+  if (d.connectionType === "pppoev6") wan.enable_share_ipv4 = true;
+  const full = body({ enable_ipv6: true, wan, lan: { assigned_type: d.assignedType } });
   return {
     ok: true,
     kind: "on",

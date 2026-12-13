@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { snapshots } from "../db/schema.ts";
+import { stripSnapshotSecrets } from "../gate/snapshotSecrets.ts";
 import { limits } from "../limits.ts";
 
 export type SnapshotRow = {
@@ -16,12 +17,13 @@ export type SnapshotRow = {
 export type NewSnapshot = Omit<SnapshotRow, "id">;
 
 export const snapshotsRepo = {
-  // Stores one read. `json` is the full, unredacted result: it is the write
-  // gate's undo data. Returns the row id.
+  // Stores one read. `json` is the result as the router sent it, minus the
+  // secrets stripSnapshotSecrets drops (every caller, live:snapshot included):
+  // it is the write gate's undo data. Returns the row id.
   insert(db: Db, snapshot: NewSnapshot): number {
     const row = db
       .insert(snapshots)
-      .values({ ...snapshot, json: JSON.stringify(snapshot.json) })
+      .values({ ...snapshot, json: JSON.stringify(stripSnapshotSecrets(snapshot.json)) })
       .returning({ id: snapshots.id })
       .get();
     return row.id;

@@ -17,7 +17,11 @@ import { addRule, loadFirewall, loadIpv6, removeRule, saveSettings, type Started
 
 export function mountIpv6Routes(
   app: Hono,
-  deps: { reads: Reads; gate: Pick<Gate, "submit">; lastOn?: () => unknown },
+  deps: {
+    reads: Reads;
+    gate: Pick<Gate, "submit" | "check">;
+    lastOn?: () => unknown;
+  },
 ) {
   async function respond(c: Context, run: () => Promise<Response>) {
     try {

@@ -61,6 +61,8 @@ type Rows = Record<string, unknown>[];
 type Applier = { read: number; apply: (cur: any, params: any) => unknown };
 const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur[key] : []);
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
+  // IPV4_SET: the partial {wan: {...}} bodies merge into the wan object (docs/protocol/wan.md 1.5).
+  0x4005: { read: 0x4004, apply: mergeDeep },
   // WIRELESS_SET: partial bodies merge into the band objects (docs/protocol/wifi.md).
   0x4008: { read: 0x4009, apply: mergeDeep },
   // CLIENT_LIST_SET: the sparse entries replace the same keys of the client with that MAC.
