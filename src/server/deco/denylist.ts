@@ -70,6 +70,7 @@ export const NEVER: ReadonlyMap<number, NeverEntry> = new Map<number, NeverEntry
   [0x434e, { name: "HY_ISP_PROFILE_UPDATE_SET", why: "downloads/updates" }],
   [0x40a9, { name: "TSS_LOCAL_DISCOVER_DEVICES_SET", why: "smart-setup state" }],
   [0x4091, { name: "DEVICE_TOPOLOGY_SET", why: "mesh topology" }],
+  [0x420f, { name: "DEVICE_GATEWAY_SET", why: "moves the main (gateway) role to another Deco" }],
   [0x4204, { name: "ENV_VAR_SYNC", why: "mesh-internal env sync" }],
   [0x4238, { name: "IOT_CLIENT_LIST_MESH_SET", why: "mesh-internal" }],
   [0x4282, { name: "LWA_AUTH_INFO_SET", why: "Amazon account link" }],
