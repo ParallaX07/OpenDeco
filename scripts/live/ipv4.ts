@@ -7,17 +7,23 @@
 //     --step ping-writeback    {wan:{enable_ping:<current>}}               (nothing should change)
 //     --step ping-flip         {wan:{enable_ping:<not current>}}
 //     --step ping-restore      the value before the last ping-flip (from data/ipv4-verify/)
-//     --step dns-manual --dns1 <ip> [--dns2 <ip>]   Manual DNS (needs auto DNS on)
-//     --step dns-auto          back to Auto DNS (needs manual DNS on)
 //     --step pppoe-writeback   the app's PPPoE body with the current values, no credentials
+//     --step dns-manual --dns1 <ip> [--dns2 <ip>]   Manual DNS (needs auto DNS on)
+//     --step dns-auto          back to Auto DNS (only when Manual DNS is still live)
 //   Run the steps in this order, one run each, each with explicit approval.
+//   pppoe-writeback comes before both DNS steps: on a PPPoE line they send the same
+//   PPPoE body (without user_info), so the first send of that account-risk body must be
+//   the pure write-back. On a PPPoE line the DNS steps refuse until a done
+//   pppoe-writeback record exists. Answer "revert" to dns-manual to put Auto DNS back;
+//   dns-auto is only for when you kept Manual DNS, and its answer is revert as well.
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco app
 //   first; the panel host on Ethernet; the user at home; no panel server running.
 //
 // Safety: IPV4_SET is disruptive, guarded and `inferred`. This script sends nothing
-// (it does not even log in) unless IPV4_SET is in ENABLED_GUARDED, which needs the
-// user's written approval (docs/safety.md). It goes through the write gate: snapshot,
+// unless IPV4_SET is in ENABLED_GUARDED, which needs the user's written approval
+// (docs/safety.md); without it a real run does not even log in (only --dry-run
+// logs in, and only to read). It goes through the write gate: snapshot,
 // typed word, rollback watch with the connectivity check and the PPPoE account check,
 // send, wait out the lock (no probe faster than limits.lockedPortProbeGapMs), verify,
 // audit. After the step it prints what changed and asks Keep or Revert; no answer
@@ -36,6 +42,7 @@ import {
 } from "../../src/shared/schemas/ipv4.ts";
 import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
 import { ENABLED_GUARDED } from "../../src/server/deco/denylist.ts";
+import { getPath } from "../../src/server/gate/verify.ts";
 import { createLivePort } from "../../src/server/deco/port.ts";
 import { EXPECTED_FIRMWARE, getEntry } from "../../src/server/deco/registry.ts";
 import {
@@ -56,7 +63,7 @@ import { pingBody, planSettings } from "../../src/server/features/wan/body.ts";
 import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { policyRepo } from "../../src/server/gate/policy.ts";
-import { pppoeDigest } from "../../src/server/gate/pppoeCheck.ts";
+import { changedKeys, pppoeDigest, unnamedSettings } from "../../src/server/gate/pppoeCheck.ts";
 import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
@@ -68,9 +75,9 @@ export const STEPS = [
   "ping-writeback",
   "ping-flip",
   "ping-restore",
+  "pppoe-writeback",
   "dns-manual",
   "dns-auto",
-  "pppoe-writeback",
 ] as const;
 export type Step = (typeof STEPS)[number];
 
@@ -103,6 +110,8 @@ export type Ipv4Deps = {
   print?: (line: string) => void;
   // The connectivity check's probes (ping and DNS from this host). Tests inject one.
   probe?: Probe;
+  // Tests only: the guarded opcodes treated as enabled, instead of ENABLED_GUARDED.
+  enabledGuarded?: ReadonlySet<number>;
 };
 
 export type Ipv4Result = { exitCode: number; file: string | null; bodies: unknown[] };
@@ -136,6 +145,17 @@ function withoutSecrets(v: unknown): unknown {
       .map(([k, x]) => [k, withoutSecrets(x)]),
   );
 }
+
+// The IPv6 settings an IPv4 write must leave alone.
+const IPV6_KEYS = [
+  "enable_ipv6",
+  "wan.dial_type",
+  "wan.enable_share_ipv4",
+  "wan.get_addr_type",
+  "wan.enable_prefix_delegation",
+  "wan.enable_auto_dns",
+  "lan.assigned_type",
+];
 
 type Snap = { ipv4: unknown; ipv6: unknown; internet: unknown };
 
@@ -172,7 +192,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
       return refuse("pass --link ethernet: this disruptive write is never run over Wi-Fi.");
     }
     // The gate, the port and the session each check this again; nothing here lifts it.
-    if (!ENABLED_GUARDED.has(entry.opcode)) {
+    if (!(deps.enabledGuarded ?? ENABLED_GUARDED).has(entry.opcode)) {
       return refuse(
         "IPV4_SET is not in ENABLED_GUARDED (src/server/deco/denylist.ts); that needs the user's written approval. Nothing was sent.",
       );
@@ -196,8 +216,12 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
 
   const session =
     deps.makeSession?.() ??
-    new DecoSession({ db: deps.db, config: sessionConfigFromEnv(deps.env) } satisfies SessionDeps);
-  const inner = createLivePort(session);
+    new DecoSession({
+      db: deps.db,
+      config: sessionConfigFromEnv(deps.env),
+      enabledGuarded: deps.enabledGuarded,
+    } satisfies SessionDeps);
+  const inner = createLivePort(session, deps.enabledGuarded);
   const reads = createReads({ port: inner, session: { status: () => session.status() }, now });
   const lockout = createLockout();
   const probe = deps.probe ?? createSystemProbe();
@@ -209,6 +233,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     lockout,
     enabledAreas: ["wan"],
     allowUnverified: true,
+    enabledGuarded: deps.enabledGuarded,
     holdFullWhenNeverClosed: true,
     connectivityCheck: () =>
       runConnectivityCheck({
@@ -300,6 +325,11 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     } else {
       if (!here) return nothingSent(`the settings cannot be shown (${view.settingsNote})`);
       if (step === "dns-manual") {
+        if (here.connectionType === "pppoe" && !hasDone(outDir, "pppoe-writeback")) {
+          return nothingSent(
+            "on a PPPoE line run --step pppoe-writeback first: the DNS steps send the same body",
+          );
+        }
         if (here.connectionType === "static_ip" || !here.autoDns) {
           return nothingSent("Manual DNS needs a dynamic or PPPoE line with Auto DNS on");
         }
@@ -313,6 +343,11 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
           ...base,
         };
       } else if (step === "dns-auto") {
+        if (here.connectionType === "pppoe" && !hasDone(outDir, "pppoe-writeback")) {
+          return nothingSent(
+            "on a PPPoE line run --step pppoe-writeback first: the DNS steps send the same body",
+          );
+        }
         if (here.connectionType === "static_ip" || here.autoDns) {
           return nothingSent("Auto DNS needs a dynamic or PPPoE line with Manual DNS on");
         }
@@ -397,6 +432,23 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
         `PPPoE account ${accountSame ? "unchanged" : "CHANGED"}`,
     );
     if (!accountSame) stop("the stored PPPoE account changed");
+    // Only the keys the body named may change (IPV4_GET minus the ISP-assigned
+    // wan.ip_info; the IPv6 settings an IPv4 write must never touch).
+    const body = (bodies[0] as { params?: unknown }).params;
+    const unexpected = [
+      ...changedKeys(unnamedSettings(before.ipv4, body), unnamedSettings(after.ipv4, body)).map(
+        (k) => `IPV4_GET ${k}`,
+      ),
+      ...IPV6_KEYS.filter(
+        (k) => JSON.stringify(getPath(before!.ipv6, k)) !== JSON.stringify(getPath(after!.ipv6, k)),
+      ).map((k) => `IPV6_GET ${k}`),
+    ];
+    for (const k of unexpected) {
+      print(`UNEXPECTED CHANGE: ${k} (the body did not name it)`);
+    }
+    if (unexpected.length > 0) {
+      stop(`${unexpected.length} setting(s) the body did not name changed; answer revert`);
+    }
     if (a.dial_status !== "connected" || a.inet_status !== "online") {
       stop(`the line is not connected and online after the step (${JSON.stringify(a)})`);
     }
@@ -485,6 +537,20 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     print(`results: ${file}`);
     print("session released");
     return { exitCode, file, bodies };
+  }
+}
+
+// Whether a finished (job done) record of `step` is in `dir`.
+function hasDone(dir: string, step: string): boolean {
+  try {
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .some((f) => {
+        const rec = JSON.parse(readFileSync(join(dir, f), "utf8")) as Obj;
+        return rec.step === step && isObj(rec.job) && rec.job.state === "done";
+      });
+  } catch {
+    return false;
   }
 }
 

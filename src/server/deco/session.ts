@@ -58,6 +58,8 @@ export type SessionDeps = {
   singleLogin?: boolean;
   // TCP reachability check for probeReachable (a stub in tests).
   probe?: (host: string, port: number, timeoutMs: number) => Promise<boolean>;
+  // Tests only: the guarded opcodes treated as enabled, instead of ENABLED_GUARDED.
+  enabledGuarded?: ReadonlySet<number>;
 };
 
 export type SessionState =
@@ -142,6 +144,7 @@ export class DecoSession {
   readonly #db: Db;
   readonly #config: SessionConfig;
   readonly #discover: (host: string) => Promise<TdpInfo | null>;
+  readonly #enabledGuarded: ReadonlySet<number>;
   readonly #connect: (opts: ConnectOptions) => Promise<DecoLink>;
   readonly #hostKeySetting: string;
   readonly #singleLogin: boolean;
@@ -165,6 +168,7 @@ export class DecoSession {
   constructor(deps: SessionDeps) {
     this.#db = deps.db;
     this.#config = deps.config;
+    this.#enabledGuarded = deps.enabledGuarded ?? ENABLED_GUARDED;
     this.#discover = deps.discover ?? ((host) => discoverTdp(host));
     this.#connect = deps.connect ?? ((opts) => Transport.connect(opts));
     this.#hostKeySetting = deps.hostKeySetting ?? HOST_KEY_SETTING;
@@ -227,7 +231,7 @@ export class DecoSession {
     if (ticket.area !== entry.area) {
       throw new SessionRefusedError("wrong_area", "the ticket is for another write area");
     }
-    if ((entry.guarded || isGuardedOpcode(opcode)) && !ENABLED_GUARDED.has(opcode)) {
+    if ((entry.guarded || isGuardedOpcode(opcode)) && !this.#enabledGuarded.has(opcode)) {
       throw new SessionRefusedError(
         "guarded",
         `${entry.name} is in the guarded tier and not enabled`,

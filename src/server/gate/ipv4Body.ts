@@ -19,7 +19,7 @@
 // A change of connection type is detected against the Deco's own read in
 // checkIpv4State (the body alone cannot show it). Pure.
 
-import { staticWanProblem } from "../../shared/schemas/ipv4.ts";
+import { dnsProblem, staticWanProblem } from "../../shared/schemas/ipv4.ts";
 import type { Grade } from "../deco/registry.ts";
 
 // No IPV4_SET shape has run on any Deco yet (wan.md "Headline"). Promote a shape
@@ -100,8 +100,8 @@ export function classifyIpv4Params(params: unknown): Ipv4Class {
   ]);
   const ip = wan.ip_info;
   const dnsOk = (o: Obj) => {
-    if (!isIpv4(o.dns1)) return false;
-    return !("dns2" in o) || o.dns2 === "" || isIpv4(o.dns2);
+    if (!isIpv4(o.dns1) || dnsProblem(o.dns1 as string)) return false;
+    return !("dns2" in o) || o.dns2 === "" || (isIpv4(o.dns2) && !dnsProblem(o.dns2 as string));
   };
   if (isStatic) {
     if (!isObj(ip) || !within(ip, ["ip", "mask", "gateway", "dns1", "dns2"])) {
@@ -148,17 +148,22 @@ export function checkIpv4State(
       };
     }
   }
+  const lan = isObj(lanRead) && isObj(lanRead.lan_ip) ? lanRead.lan_ip : undefined;
+  const lanNet =
+    lan && typeof lan.ip === "string" && typeof lan.mask === "string"
+      ? { ip: lan.ip, mask: lan.mask }
+      : undefined;
+  // A DNS server inside the LAN subnet (Manual DNS or Static IP's own).
+  if (isObj(wan.ip_info)) {
+    for (const k of ["dns1", "dns2"]) {
+      const v = wan.ip_info[k];
+      const why = typeof v === "string" && v !== "" ? dnsProblem(v, lanNet) : null;
+      if (why) return { ok: false, why: `${k}: ${why}` };
+    }
+  }
   if (wan.dial_type === "static_ip") {
     const ip = wan.ip_info as Obj;
-    const lan = isObj(lanRead) && isObj(lanRead.lan_ip) ? lanRead.lan_ip : undefined;
-    const why = staticWanProblem(
-      ip.ip as string,
-      ip.mask as string,
-      ip.gateway as string,
-      lan && typeof lan.ip === "string" && typeof lan.mask === "string"
-        ? { ip: lan.ip, mask: lan.mask }
-        : undefined,
-    );
+    const why = staticWanProblem(ip.ip as string, ip.mask as string, ip.gateway as string, lanNet);
     if (why) return { ok: false, why: `static address refused: ${why}` };
   }
   return { ok: true, shapes: cls.shapes };

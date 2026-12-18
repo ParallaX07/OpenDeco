@@ -241,9 +241,14 @@ describe("allowUnverified stays out of app code", () => {
   };
   walk(src);
 
-  it("enabledGuarded (the tests' hook) is mentioned only by the gate", () => {
+  it("enabledGuarded (the tests' hook) is mentioned only by the gate, the port and the session", () => {
     const mentions = files.filter((f) => f.text.includes("enabledGuarded")).map((f) => f.path);
-    expect(mentions.toSorted()).toEqual(["server/gate/jobs.ts", "server/gate/policy.ts"]);
+    expect(mentions.toSorted()).toEqual([
+      "server/deco/port.ts",
+      "server/deco/session.ts",
+      "server/gate/jobs.ts",
+      "server/gate/policy.ts",
+    ]);
   });
 
   it("is mentioned only by the port, the gate and the env-free policy code", () => {

@@ -138,3 +138,25 @@ describe("tickets", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("per-shape grades at the port", () => {
+  it("refuses a weak IPV4_SET shape even when the entry grade is verified", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s, new Set([0x4005]));
+    const entry = REGISTRY.find((e) => e.name === "IPV4_SET")!;
+    const was = entry.grade;
+    (entry as { grade: string }).grade = "m4-verified";
+    try {
+      const body: WriteBody = { operation: "set", params: { wan: { enable_ping: true } } };
+      const t = mintGateTicket({ area: "wan", jobId: 1 });
+      expect((await refusal(port.write("IPV4_SET", body, { ticket: t }))).reason).toBe(
+        "unverified",
+      );
+      expect(s.write).not.toHaveBeenCalled();
+      await port.write("IPV4_SET", body, { ticket: t, allowUnverified: true });
+      expect(s.write).toHaveBeenCalledTimes(1);
+    } finally {
+      (entry as { grade: string }).grade = was;
+    }
+  });
+});

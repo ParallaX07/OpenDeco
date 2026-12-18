@@ -172,3 +172,22 @@ describe("IPV6_SET bodies that match no verified template are unknown", () => {
     );
   });
 });
+
+describe("DNS server rules", () => {
+  const manual = (dns1: string) =>
+    wan({ ...dyn, enable_auto_dns: false, ip_info: { dns1, dns2: "" } });
+  it("refuses unspecified, broadcast, loopback and multicast", () => {
+    for (const bad of ["0.0.0.0", "255.255.255.255", "127.0.0.1", "224.0.0.251"]) {
+      expect(classifyIpv4Params(manual(bad)).kind, bad).toBe("refused");
+    }
+    expect(classifyIpv4Params(manual("1.1.1.1")).kind).toBe("ok");
+  });
+  it("refuses the LAN subnet (the Deco's own IP too) but not another private subnet", () => {
+    const lan = { lan_ip: { ip: "192.168.68.1", mask: "255.255.255.0" } };
+    const state = (dns1: string) =>
+      checkIpv4State(manual(dns1), { wan: { dial_type: "dynamic_ip" } }, lan);
+    expect(state("192.168.68.1").ok).toBe(false);
+    expect(state("192.168.68.53").ok).toBe(false);
+    expect(state("10.0.0.53").ok).toBe(true);
+  });
+});

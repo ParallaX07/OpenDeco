@@ -56,6 +56,15 @@ describe("denylist", () => {
     expect([...ENABLED_GUARDED]).toEqual([0x4007, 0x4008]);
   });
 
+  it("ENABLED_GUARDED cannot be changed at runtime", () => {
+    const set = ENABLED_GUARDED as Set<number>;
+    expect(() => set.add(0x4005)).toThrow(/read-only/);
+    expect(() => set.delete(0x4007)).toThrow(/read-only/);
+    expect(() => set.clear()).toThrow(/read-only/);
+    expect(ENABLED_GUARDED.has(0x4005)).toBe(false);
+    expect(ENABLED_GUARDED.has(0x4007)).toBe(true);
+  });
+
   it("keeps the Never opcodes and the Guarded opcodes apart", () => {
     for (const op of GUARDED.keys()) expect(NEVER.has(op)).toBe(false);
   });

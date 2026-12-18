@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { runIpv4 } from "../../../scripts/live/ipv4.ts";
-import { ENABLED_GUARDED } from "./denylist.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { overrideLimits } from "../testing/limits.ts";
@@ -29,14 +28,11 @@ let restoreLimits: () => void;
 let lines: string[];
 const sessions: DecoSession[] = [];
 
-// The amendment the user has not approved yet: tests turn IPV4_SET on for themselves only.
-const enable = (on: boolean) =>
-  on
-    ? (ENABLED_GUARDED as Set<number>).add(OP_SET)
-    : (ENABLED_GUARDED as Set<number>).delete(OP_SET);
+// The amendment the user has not approved yet: the tests inject their own enabled set.
+const ENABLED: ReadonlySet<number> = new Set([OP_SET]);
+const NOTHING: ReadonlySet<number> = new Set();
 
 beforeEach(() => {
-  enable(true);
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-ipv4-"));
   lines = [];
@@ -57,7 +53,6 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  enable(false);
   for (const s of sessions.splice(0)) await s.close();
   await fake?.stop();
   fake = undefined;
@@ -94,12 +89,14 @@ const run = (over: Partial<Parameters<typeof runIpv4>[0]> = {}) =>
     outDir: out,
     probe,
     ask: keep,
+    enabledGuarded: ENABLED,
     print: (line) => lines.push(line),
     makeSession: () => {
       const f = fake!;
       const session = new DecoSession({
         db: t.db,
         config: { host: f.host, email: f.email, password: f.password },
+        enabledGuarded: ENABLED,
         discover: (host) => discover(host, { port: f.tdpPort, timeoutMs: 1_000 }),
       });
       sessions.push(session);
@@ -152,6 +149,7 @@ describe("live:ipv4 (against the fake Deco)", () => {
 
   it("dns-manual then dns-auto: the round trip, bodies per wan.md", async () => {
     await start();
+    expect((await run({ step: "pppoe-writeback" })).exitCode).toBe(0);
     const manual = await run({ step: "dns-manual", dns1: "1.1.1.1", dns2: "9.9.9.9" });
     expect(manual.exitCode).toBe(0);
     expect(manual.bodies).toEqual([
@@ -168,6 +166,7 @@ describe("live:ipv4 (against the fake Deco)", () => {
         },
       },
     ]);
+    // Kept (the default answer): Manual DNS is live, so dns-auto applies.
     const auto = await run({ step: "dns-auto" });
     expect(auto.exitCode).toBe(0);
     expect(auto.bodies).toEqual([
@@ -184,6 +183,14 @@ describe("live:ipv4 (against the fake Deco)", () => {
       },
     ]);
     expect(record(auto)).toMatchObject({ job: { state: "done" }, pppoeAccountUnchanged: true });
+  });
+
+  it("on a PPPoE line both DNS steps refuse until a pppoe-writeback has finished", async () => {
+    await start();
+    const r = await run({ step: "dns-manual", dns1: "1.1.1.1" });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/pppoe-writeback first/);
+    expect(fake!.stats.writes).toBe(0);
   });
 
   it("pppoe-writeback: the same type, no credentials in the body", async () => {
@@ -251,8 +258,7 @@ describe("live:ipv4 (against the fake Deco)", () => {
 
   it("cannot send while IPV4_SET is not in ENABLED_GUARDED (no login either)", async () => {
     await start();
-    enable(false);
-    const r = await run();
+    const r = await run({ enabledGuarded: NOTHING });
     expect(r.exitCode).toBe(2);
     expect(lines.join("\n")).toMatch(/ENABLED_GUARDED/);
     expect(fake!.stats.writes).toBe(0);
@@ -269,6 +275,34 @@ describe("live:ipv4 (against the fake Deco)", () => {
     expect(r.exitCode).toBe(0);
     expect(r.bodies).toHaveLength(1);
     expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("a setting the body did not name changing stops the sequence, line by line", async () => {
+    await start({ ipv4: (v) => ({ ...v, wan: { ...v.wan, dial_type: "dynamic_ip" } }) });
+    const tweaked = (f: FakeDeco) => {
+      const session = new (class extends DecoSession {
+        override async read(op: number, opts?: Parameters<DecoSession["read"]>[1]) {
+          const r = await super.read(op, opts);
+          const res = r.result as any;
+          if (f.stats.writes === 0 || !res) return r;
+          if (op === 0x4004) res.wan = { ...res.wan, mtu_size: 1234 };
+          if (op === 0x4006) res.enable_ipv6 = !res.enable_ipv6;
+          return r;
+        }
+      })({
+        db: t.db,
+        config: { host: f.host, email: f.email, password: f.password },
+        enabledGuarded: ENABLED,
+        discover: (host) => discover(host, { port: f.tdpPort, timeoutMs: 1_000 }),
+      });
+      sessions.push(session);
+      return session;
+    };
+    const r = await run({ step: "ping-flip", makeSession: () => tweaked(fake!) });
+    expect(r.exitCode).toBe(1);
+    const out = lines.join("\n");
+    expect(out).toMatch(/UNEXPECTED CHANGE: IPV4_GET wan\.mtu_size/);
+    expect(out).toMatch(/UNEXPECTED CHANGE: IPV6_GET enable_ipv6/);
   });
 
   it("the PPPoE password is in no output line and no record", async () => {

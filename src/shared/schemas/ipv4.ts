@@ -99,6 +99,26 @@ export function staticWanProblem(
   return null;
 }
 
+// Why a DNS server address is refused, or null. Never a DNS server: 0.0.0.0,
+// 255.255.255.255, multicast (224/4) and loopback (127/8); and, when the Deco's
+// LAN is known (the gate passes it), anything inside the LAN subnet, the Deco's
+// own LAN IP included. Other private ranges are allowed: a Pi-hole or resolver
+// on another private subnet is legitimate.
+export function dnsProblem(dns: string, lan?: { ip: string; mask: string }): string | null {
+  if (!isIpv4(dns)) return "the DNS server must be an IPv4 address";
+  const n = toInt(dns);
+  if (n === 0 || n === 0xffffffff) return `${dns} cannot be a DNS server`;
+  if (n >>> 24 === 127) return "a loopback address cannot be a DNS server";
+  if (n >>> 28 === 0xe) return "a multicast address cannot be a DNS server";
+  if (lan && isIpv4(lan.ip) && isIpv4(lan.mask)) {
+    const lm = toInt(lan.mask);
+    if ((n & lm) >>> 0 === (toInt(lan.ip) & lm) >>> 0) {
+      return "a DNS server inside the LAN subnet (the Deco itself included) is refused";
+    }
+  }
+  return null;
+}
+
 // The Internet Settings form. `password` is write-only: never filled in from a read.
 export const ipv4SettingsShape = z.object({
   connectionType: z.enum(IPV4_TYPES, "Pick a connection type"),
@@ -134,7 +154,9 @@ export const ipv4SettingsSchema = ipv4SettingsShape.superRefine((v, ctx) => {
   if (v.connectionType === "pppoe" && v.username === "") bad("username", "Enter the Username");
   if (v.connectionType === "static_ip" || !v.autoDns) {
     if (!isIpv4(v.dns1)) bad("dns1", "Enter the Primary DNS as an IPv4 address");
+    else if (dnsProblem(v.dns1)) bad("dns1", dnsProblem(v.dns1)!);
     if (v.dns2 !== "" && !isIpv4(v.dns2)) bad("dns2", "The Secondary DNS is not an IPv4 address");
+    else if (v.dns2 !== "" && dnsProblem(v.dns2)) bad("dns2", dnsProblem(v.dns2)!);
   }
 });
 

@@ -9,6 +9,7 @@
 // and when its opcode is guarded and not enabled. The session then re-checks
 // all of that and refuses while the firmware is unverified or changed.
 
+import { weakShapeProblem } from "../gate/shapeGrades.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
 import type { DecoSession, LinkOptions } from "./session.ts";
@@ -58,7 +59,11 @@ function lookup(name: string, kind: RegistryEntry["kind"]): RegistryEntry {
   return entry;
 }
 
-export function createLivePort(session: Pick<DecoSession, "read" | "write">): RouterPort {
+export function createLivePort(
+  session: Pick<DecoSession, "read" | "write">,
+  // Tests only: the guarded opcodes treated as enabled, instead of ENABLED_GUARDED.
+  enabledGuarded: ReadonlySet<number> = ENABLED_GUARDED,
+): RouterPort {
   return {
     async read(name, opts) {
       const entry = lookup(name, "read");
@@ -81,10 +86,14 @@ export function createLivePort(session: Pick<DecoSession, "read" | "write">): Ro
       if (unverifiable || (entry.grade !== "m4-verified" && !opts.allowUnverified)) {
         throw new PortRefusedError("unverified", `"${name}" is ${entry.grade}, below m4-verified`);
       }
-      if ((entry.guarded || isGuardedOpcode(entry.opcode)) && !ENABLED_GUARDED.has(entry.opcode)) {
+      if ((entry.guarded || isGuardedOpcode(entry.opcode)) && !enabledGuarded.has(entry.opcode)) {
         throw new PortRefusedError("guarded", `"${name}" is in the guarded tier and not enabled`);
       }
       const params: unknown = body?.params;
+      // Opcodes whose grade is per body shape: a weak shape is refused whatever
+      // the entry's grade, unless the caller passes allowUnverified.
+      const weak = opts.allowUnverified ? null : weakShapeProblem(name, params);
+      if (weak) throw new PortRefusedError("unverified", weak);
       if (
         typeof body?.operation !== "string" ||
         typeof params !== "object" ||

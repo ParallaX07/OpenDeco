@@ -661,8 +661,10 @@ export function createGate(deps: GateDeps): Gate {
       // (memory only) for the check after the write.
       const wan = (snapshot as { wan?: { dial_type?: string } } | undefined)?.wan;
       const body = (JSON.parse(job.requestJson) as WriteBody).params as { wan: object };
-      if (wan?.dial_type === "pppoe" && !("enable_ping" in body.wan)) {
-        pppoeGuards.set(job.id, pppoeBefore(snapshot, values.get("INTERNET_GET")));
+      // Every IPV4_SET on a PPPoE line (ping included): the account and every
+      // setting the body did not name must come back unchanged.
+      if (wan?.dial_type === "pppoe") {
+        pppoeGuards.set(job.id, pppoeBefore(snapshot, values.get("INTERNET_GET"), body));
       }
     }
     if (job.name === "FIXED_WAN_PORT_SET") {

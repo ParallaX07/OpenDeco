@@ -107,13 +107,25 @@ export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
   [0x43ba, "CAPTIVE_PORTAL_SET"],
 ]);
 
+// A Set that throws on add/delete/clear, so nothing can enable an opcode at runtime.
+function readOnlySet(items: number[]): ReadonlySet<number> {
+  const set = new Set<number>(items);
+  const refuse = () => {
+    throw new Error("ENABLED_GUARDED is read-only: it changes by amendment in this file only");
+  };
+  for (const m of ["add", "delete", "clear"] as const) {
+    Object.defineProperty(set, m, { value: refuse });
+  }
+  return Object.freeze(set);
+}
+
 // Guarded opcodes a phase has enabled by amendment. An enabled opcode stays in
 // the guarded tier: the gate still demands a typed confirmation word for every
 // call (registry `confirmWord`). One body-level exception: a WIRELESS_SET body
 // that classifyWirelessParams (gate/wirelessBody.ts) proves guest-only is a
 // normal write with no word, once 0x4008 is enabled here; every other
 // WIRELESS_SET body keeps the word or is refused.
-export const ENABLED_GUARDED: ReadonlySet<number> = new Set<number>([
+export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
   // IPV6_SET: enabled for the IPv6 feature by amendment, 2026-12-08.
   0x4007,
   // WIRELESS_SET: enabled for the Wi-Fi feature by amendment, 2026-12-09 (user).

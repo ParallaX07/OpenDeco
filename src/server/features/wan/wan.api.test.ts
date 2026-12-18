@@ -564,7 +564,28 @@ describe("restores and credentials on the fake", () => {
     });
   }
 
-  it("a replacing Deco still restores Ignore Ping", async () => {
+  it("a PPPoE ping write that wipes keys it did not name fails the job and stops writes", async () => {
+    const { api, deco, gate } = await mk({ deco: { replace: true } });
+    const v = await view(api);
+    await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: "wan" });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    const job = (await (await api("/api/jobs/1")).json()) as { state: string; error: string };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/PPPoE check failed/);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("a PPPoE ping write on a merging Deco passes the guard", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: "wan" });
+    await until(() => deco.sent.length === 1);
+    await gate.settled();
+    expect(await (await api("/api/jobs/1")).json()).toMatchObject({ state: "done" });
+  });
+
+  it("a replacing Deco on a Dynamic IP line still restores Ignore Ping", async () => {
     const { api, deco, gate } = await mk({
       initial: { IPV4_GET: dynamicRead() },
       deco: { replace: true },
