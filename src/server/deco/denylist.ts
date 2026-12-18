@@ -79,9 +79,10 @@ export const NEVER: ReadonlyMap<number, NeverEntry> = new Map<number, NeverEntry
 
 // Guarded tier (docs/safety.md): refused unless a plan amendment enables that
 // exact opcode. Guarded is not denied: the opcodes are legitimate, they can
-// just cut the Deco off the internet or the LAN. For now none is enabled.
+// just cut the Deco off the internet or the LAN. ENABLED_GUARDED below lists the
+// ones an amendment has enabled.
 export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
-  [0x4005, "IPV4_SET"],
+  [0x4005, "IPV4_SET"], // enabled by Internet Connection
   [0x4007, "IPV6_SET"], // enabled by the IPv6 feature
   [0x4008, "WIRELESS_SET"], // the main network; guest/IoT partials are normal writes
   [0x4016, "DEVICE_LIST_REBOOT"],
@@ -133,6 +134,10 @@ export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
   // Guest-only partials are normal writes; main-network bodies need the word
   // `wifi`; each shape has its own grade (WIRELESS_SHAPE_GRADES).
   0x4008,
+  // IPV4_SET: enabled for Internet Connection by amendment, 2026-12-19 (decided written approval).
+  // Every call needs the word `wan`; each shape keeps its own grade (gate/ipv4Body.ts
+  // IPV4_SHAPE_GRADES), so until one is m4-verified only scripts/live/ can send it.
+  0x4005,
 ]);
 
 export class DeniedOpcodeError extends Error {

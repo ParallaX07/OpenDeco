@@ -375,6 +375,8 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     for (const b of bodies) printJson(b);
     if (deps.dryRun) {
       print("dry run: nothing was written");
+      // The finally below closes the session before this returns.
+      print("session released");
       return { exitCode: 0, file: null, bodies };
     }
 

@@ -101,7 +101,7 @@ afterEach(() => {
   t.cleanup();
 });
 
-// `gate`: "prod" is what the app builds (IPV4_SET unverified, not enabled);
+// `gate`: "prod" is what the app builds (IPV4_SET enabled, every shape unverified);
 // "open" lets the unverified, guarded write through, like a live script would.
 async function mk(
   opts: {
@@ -122,6 +122,8 @@ async function mk(
     enabledAreas: ["wan"],
     allowUnverified: mode !== "prod",
     ...(mode === "open" && { enabledGuarded: new Set([0x4005]) }),
+    // "guarded": a gate where IPV4_SET is not enabled (the guarded tier still holds).
+    ...(mode === "guarded" && { enabledGuarded: new Set<number>() }),
     connectivityCheck: async () => ({ checkedAt: 1, ok: true, steps: [] }),
   });
   const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });

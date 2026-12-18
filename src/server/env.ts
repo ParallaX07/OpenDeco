@@ -23,8 +23,8 @@ const passwordString = z
 // `wifi`: m4-verified 2026-12-09: WIRELESS_SET (guest, main name/password, hide, 2.4 GHz band),
 // Fast Roaming and Beamforming. Main security and the 5 GHz band stay refused per shape; the
 // Wi-Fi schedule is still upstream-verified only (the gate refuses it).
-// `wan`: IPV4_SET (Internet Connection -> IPv4). Switchable, but every IPv4 shape is below
-// m4-verified and the opcode is not in ENABLED_GUARDED, so the gate still refuses all of it.
+// `wan`: IPV4_SET (Internet Connection -> IPv4), in ENABLED_GUARDED since 2026-12-19. Every
+// IPv4 shape is below m4-verified until a live run proves it, so the gate refuses those shapes.
 // `mac-clone`, `wan-port`, `iptv`: the Advanced writes under Internet Connection (app-derived
 // bodies, never run on any Deco): switchable, but their opcodes are not in ENABLED_GUARDED and
 // every shape is below m4-verified, so the gate refuses all of it.

@@ -275,6 +275,12 @@ describe("live:ipv4 (against the fake Deco)", () => {
     expect(r.exitCode).toBe(0);
     expect(r.bodies).toHaveLength(1);
     expect(fake!.stats.writes).toBe(0);
+    // One login, the one admin session let go, and no PPPoE secret in the output.
+    expect(fake!.stats.logins).toBe(1);
+    expect(sessions.at(-1)!.status().state).toBe("disconnected");
+    const out = lines.join("\n");
+    expect(out).toContain("session released");
+    expect(out).not.toContain(SECRET);
   });
 
   it("a setting the body did not name changing stops the sequence, line by line", async () => {

@@ -178,7 +178,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "m4-verified",
   ),
   // IPV4_SET (docs/protocol/wan.md; app-derived (3.10.795)): every IPv4 Internet Connection setting, Ignore Ping
-  // from WAN included. Guarded and NOT enabled (ENABLED_GUARDED), and `inferred`: no
+  // from WAN included. Guarded and enabled (ENABLED_GUARDED, amendment 2026-12-19), `inferred`: no
   // upstream has run an IPv4 write on hardware, and the grade is per shape
   // (gate/ipv4Body.ts). Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
   // with a partial restore limited to the changed paths. The snapshot reads are
