@@ -1,5 +1,5 @@
 // The IPv4 write bodies and what the form shows, in one place. Pure. Body source:
-// docs/protocol/wan.md section 1.5-1.6. Never echo the whole IPV4_GET, never
+// docs/protocol/wan.md section 1.5-1.6 (app-derived (3.10.795): the app's per-type bodies). Never echo the whole IPV4_GET, never
 // `lan`, `service_info` or `ip_info.mac`, never a credential the user did not type.
 
 import { IPV4_TYPES, type Ipv4Read, type Ipv4Settings } from "../../../shared/schemas/ipv4.ts";
@@ -118,7 +118,12 @@ export function restoreSettings(snapshot: unknown): WriteBody {
 // The body for a change made in the form: the app's per-type body (support_mtu_size
 // echoed only when the read has it). The connection type and the PPPoE account are
 // never changed here: both are refused with the reason.
-export function planSettings(next: Ipv4Settings, read: Ipv4Read): Plan {
+// `writeBack` (live scripts only) sends the current values again: no change is not a refusal.
+export function planSettings(
+  next: Ipv4Settings,
+  read: Ipv4Read,
+  opts: { writeBack?: boolean } = {},
+): Plan {
   const no = (why: string): Plan => ({ ok: false, why });
   const was = settingsFromRead(read).settings;
   const wan0 = read.wan;
@@ -161,7 +166,10 @@ export function planSettings(next: Ipv4Settings, read: Ipv4Read): Plan {
     const v = getPath(current, p);
     if (v !== undefined && (own || !p.startsWith("wan.ip_info."))) before[p] = v;
   }
-  if (paths.every((p) => sameValue(getPath(current, p), getPath(body.params, p)))) {
+  if (
+    !opts.writeBack &&
+    paths.every((p) => sameValue(getPath(current, p), getPath(body.params, p)))
+  ) {
     return no("Nothing changed");
   }
   return {

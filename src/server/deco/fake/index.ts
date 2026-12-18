@@ -63,6 +63,22 @@ const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
   // IPV4_SET: the partial {wan: {...}} bodies merge into the wan object (docs/protocol/wan.md 1.5).
   0x4005: { read: 0x4004, apply: mergeDeep },
+  // MAC_CLONE_SET (wan.md section 2): the body is the whole setting, so it replaces the read:
+  // {enable:false} drops an earlier mode and MAC.
+  0x4227: { read: 0x4226, apply: (_cur, p) => p },
+  // FIXED_WAN_PORT_SET (section 3): {type} / {type, fixed_wan_port} merge into the read (the
+  // read keeps linked_port and port_list). "auto" resets fixed_wan_port to -1, as a real Deco
+  // probably does (so the panel's undo must hold only `type`).
+  0x4243: {
+    read: 0x4242,
+    apply: (cur, p) => ({
+      ...mergeDeep(cur, p),
+      ...(p?.type === "auto" ? { fixed_wan_port: -1 } : {}),
+    }),
+  },
+  // VLAN_SET (section 4.2): the vlan object merges, so the off body keeps `iptv_port`. A test
+  // of a Deco that drops it passes its own port.
+  0x420e: { read: 0x420d, apply: mergeDeep },
   // WIRELESS_SET: partial bodies merge into the band objects (docs/protocol/wifi.md).
   0x4008: { read: 0x4009, apply: mergeDeep },
   // CLIENT_LIST_SET: the sparse entries replace the same keys of the client with that MAC.

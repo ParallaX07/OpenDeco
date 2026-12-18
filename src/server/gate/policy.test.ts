@@ -18,7 +18,13 @@ const port: RouterPort = {
   write: async (n) => void touched.push(`write ${n}`),
 };
 
-function gateWith(over: { enabledAreas?: string[]; allowUnverified?: boolean } = {}) {
+function gateWith(
+  over: {
+    enabledAreas?: string[];
+    allowUnverified?: boolean;
+    enabledGuarded?: ReadonlySet<number>;
+  } = {},
+) {
   const t = makeTempDb();
   cleanup = () => t.cleanup();
   touched.length = 0;
@@ -33,6 +39,7 @@ function gateWith(over: { enabledAreas?: string[]; allowUnverified?: boolean } =
     lockout: createLockout(),
     enabledAreas: over.enabledAreas ?? ["led"],
     allowUnverified: over.allowUnverified,
+    enabledGuarded: over.enabledGuarded,
   });
   return gate;
 }
@@ -87,7 +94,7 @@ describe("gate policy", () => {
     expect(touched).toEqual([]);
   });
 
-  it("MAC_CLONE_SET accepts only {enable: false}", () => {
+  it("MAC_CLONE_SET accepts only its two whole templates, with a valid unicast MAC", () => {
     const g = gateWith({ enabledAreas: ["mac-clone"], allowUnverified: true });
     const mac = (params: Record<string, unknown>) =>
       spec({
@@ -102,6 +109,12 @@ describe("gate policy", () => {
       { enable: true },
       { enable: false, mac: "AA-BB" },
       { mac: "AA-BB-CC-DD-EE-FF" },
+      { enable: true, clone_mode: "custom" },
+      { enable: true, clone_mode: "default", mac: "AA-BB-CC-DD-EE-FF" },
+      { enable: true, clone_mode: "custom", mac: "aa:bb:cc:dd:ee:ff" },
+      { enable: true, clone_mode: "custom", mac: "FF-FF-FF-FF-FF-FF" },
+      { enable: true, clone_mode: "custom", mac: "00-00-00-00-00-00" },
+      { enable: true, clone_mode: "custom", mac: "01-00-5E-00-00-01" },
       {},
     ]) {
       expect(
@@ -109,8 +122,67 @@ describe("gate policy", () => {
         JSON.stringify(params),
       ).toBe("bad_spec");
     }
-    // {enable:false} passes the body check (it is then refused only as guarded)
+    // the two templates pass the body check (then refused only as guarded)
     expect(refusal(() => g.check(mac({ enable: false })))).toBe("guarded");
+    expect(
+      refusal(() => g.check(mac({ enable: true, clone_mode: "custom", mac: "AA-BB-CC-DD-EE-FF" }))),
+    ).toBe("guarded");
+    // and below m4-verified without the live capability
+    const app = gateWith({ enabledAreas: ["mac-clone"] });
+    expect(refusal(() => app.check(mac({ enable: false })))).toBe("unverified");
+  });
+
+  it("FIXED_WAN_PORT_SET and VLAN_SET take only their templates; IPTV_SET is no write at all", () => {
+    const g = gateWith({
+      enabledAreas: ["wan-port", "iptv"],
+      allowUnverified: true,
+      enabledGuarded: new Set([0x4243, 0x420e]),
+    });
+    const w = (write: string, area: string, read: string, params: Record<string, unknown>) =>
+      spec({
+        area,
+        write,
+        read,
+        body: { operation: "set", params },
+        paths: ["x"],
+        expected: { x: 1 },
+        confirm: area,
+      });
+    const port = (p: Record<string, unknown>) =>
+      w("FIXED_WAN_PORT_SET", "wan-port", "FIXED_WAN_PORT_GET", p);
+    const vlan = (p: Record<string, unknown>) => w("VLAN_SET", "iptv", "VLAN_GET", p);
+    expect(() => g.check(port({ type: "auto" }))).not.toThrow();
+    expect(() => g.check(port({ type: "fixed", fixed_wan_port: 1 }))).not.toThrow();
+    for (const p of [
+      { fixed_wan_port: 1 },
+      { type: "fixed" },
+      { type: "fixed", fixed_wan_port: "1" },
+      { type: "fixed", fixed_wan_port: -1 },
+      { type: "auto", fixed_wan_port: 1 },
+    ]) {
+      expect(
+        refusal(() => g.check(port(p))),
+        JSON.stringify(p),
+      ).toBe("bad_spec");
+    }
+    const off = { vlan: { enable: false, iptv_enable: false, support_tag_802_1q: false } };
+    expect(() => g.check(vlan(off))).not.toThrow();
+    for (const p of [
+      {},
+      { vlan: {} },
+      { vlan: { enable: "no" } },
+      { vlan: { enable: true, id: "10" } },
+      { vlan: { enable: true, surprise: 1 } },
+      { ...off, lan: {} },
+    ]) {
+      expect(
+        refusal(() => g.check(vlan(p))),
+        JSON.stringify(p),
+      ).toBe("bad_spec");
+    }
+    expect(refusal(() => g.check(w("IPTV_SET", "iptv", "IPTV_GET", { enable: false })))).toBe(
+      "unknown_write",
+    );
   });
 
   it("an enabled guarded write needs the typed word, every call", () => {

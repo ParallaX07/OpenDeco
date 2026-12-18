@@ -65,8 +65,14 @@ describe("registry", () => {
           "BEAMFORMING_SET",
         ].includes(w.name)
           ? "m4-verified"
-          : // IPV4_SET and MAC_CLONE_SET: no source has run them on any Deco (wan.md).
-            ["IPV4_SET", "MAC_CLONE_SET"].includes(w.name)
+          : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).
+            [
+                "IPV4_SET",
+                "MAC_CLONE_SET",
+                "FIXED_WAN_PORT_SET",
+                "VLAN_SET",
+                "IPV6_FIREWALL_LIST_MODIFY",
+              ].includes(w.name)
             ? "inferred"
             : "upstream-verified",
       );

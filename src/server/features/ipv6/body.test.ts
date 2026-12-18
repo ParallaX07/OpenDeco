@@ -107,10 +107,32 @@ describe("buildSetBody", () => {
     });
   });
 
-  it("bridge is one request with only its type, whatever the read's version", () => {
+  it("bridge is the app's two requests, the second with an empty lan (wan.md 5.3)", () => {
     expect(params(buildSetBody(settings({ connectionType: "bridge" }), ON))).toEqual([
       { enable_ipv6: true, wan: { dial_type: "bridge" } },
+      { enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} },
     ]);
+    // wan_version >= 1: the single full body, still with lan: {}
+    expect(
+      params(
+        buildSetBody(settings({ connectionType: "bridge" }), { ...(ON as object), wan_version: 1 }),
+      ),
+    ).toEqual([{ enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} }]);
+  });
+
+  it("sends the exact enum wire strings of wan.md 5.1", () => {
+    const wire = (o: Partial<Ipv6Settings>) =>
+      (
+        params(buildSetBody(settings(o), ON)) as { wan: Record<string, unknown>; lan: object }[]
+      )[1]!;
+    expect(wire({ connectionType: "dynamic_ipv6", getAddrType: "stateful" }).wan).toMatchObject({
+      dial_type: "dynamic_ipv6",
+      get_addr_type: "stateful",
+    });
+    expect(wire({ getAddrType: "stateless" }).wan.get_addr_type).toBe("stateless");
+    expect(wire({ getAddrType: "non_address" }).wan.get_addr_type).toBe("non_address");
+    expect(wire({ assignedType: "nd_proxy" }).lan).toEqual({ assigned_type: "nd_proxy" });
+    expect(wire({ assignedType: "rdnss" }).lan).toEqual({ assigned_type: "rdnss" });
   });
 
   it("prefix delegation off and Assigned Type nd_proxy / rdnss are sent as asked", () => {

@@ -9,6 +9,9 @@ export const AREA_LABEL: Record<string, string> = {
   wan: "IPv4",
   ipv6: "IPv6",
   "ipv6-firewall": "IPv6 Firewall",
+  "mac-clone": "MAC Clone",
+  "wan-port": "WAN Port",
+  iptv: "IPTV/VLAN",
 };
 
 export const writesOffText = (area: string): string =>

@@ -290,7 +290,7 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(2);
   });
 
-  it("bridge is one request without lan; 6to4 and manual DNS carry their keys (unverified gate allowed)", async () => {
+  it("bridge is two requests, the second with lan {}; 6to4 and manual DNS carry their keys (unverified gate allowed)", async () => {
     const { api, deco, gate } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
     expect(
@@ -305,6 +305,7 @@ describe("POST /api/ipv6/settings", () => {
     await gate.settled();
     expect(deco.sent.map((s) => s.body.params)).toEqual([
       { enable_ipv6: true, wan: { dial_type: "bridge" } },
+      { enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} },
     ]);
   });
 

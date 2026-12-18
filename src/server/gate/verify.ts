@@ -1,3 +1,4 @@
+import { normalizeMac } from "../../shared/schemas/macClone.ts";
 // Verify = read-back equality on the changed fields. Paths are dotted
 // ("a.b.0"), the same in the write params, the read result and the snapshot.
 // A segment "[key=value]" picks the first array element whose `key` is the
@@ -51,8 +52,14 @@ export function sameValue(a: unknown, b: unknown): boolean {
 // The Deco reads a guest duration back as a string ("-1") although the app
 // sends an int (docs/protocol/wifi.md): the one path compared as a number.
 const NUMERIC_TEXT = /(^|\.)access_duration$/;
-const sameAt = (path: string, a: unknown, b: unknown) =>
+// A MAC the Deco reads back as aa:bb.. or lower case is the same MAC.
+const MAC_PATH = /(^|\.)mac$/;
+export const sameAt = (path: string, a: unknown, b: unknown) =>
   sameValue(a, b) ||
+  (MAC_PATH.test(path) &&
+    typeof a === "string" &&
+    typeof b === "string" &&
+    normalizeMac(a) === normalizeMac(b)) ||
   (NUMERIC_TEXT.test(path) &&
     (typeof a === "string" || typeof a === "number") &&
     (typeof b === "string" || typeof b === "number") &&

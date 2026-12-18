@@ -37,6 +37,25 @@ describe("classifyIpv4Params: whole templates only", () => {
     expect(classifyIpv4Params(wan(stat))).toMatchObject({ kind: "ok" });
   });
 
+  it("matches wan.md 1.5 exactly: no user_info, no service_info, no enable_auto_dns for static", () => {
+    const pppoe = {
+      dial_type: "pppoe",
+      support_mtu_size: true,
+      enable_auto_dns: true,
+      mtu_size: 1480,
+    };
+    expect(classifyIpv4Params(wan(pppoe))).toMatchObject({ kind: "ok" });
+    for (const extra of [
+      { user_info: { username: "x", auto_config: false } },
+      { service_info: { enable: false } },
+    ]) {
+      expect(classifyIpv4Params(wan({ ...pppoe, ...extra })).kind).toBe("refused");
+    }
+    expect(classifyIpv4Params(wan({ ...stat, enable_auto_dns: true })).kind).toBe("refused");
+    // mtu is an integer, never text
+    expect(classifyIpv4Params(wan({ ...dyn, mtu_size: "1500" })).kind).toBe("refused");
+  });
+
   it("refuses bodies that yield no recognised template as unknown", () => {
     for (const w of [
       { support_mtu_size: false },

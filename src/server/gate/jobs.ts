@@ -41,9 +41,10 @@ import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody } from "./restore.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
+import { checkWanPortState } from "./wanAdvancedBody.ts";
 import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
-import { getPath, leafPaths, mismatches, pickPaths, sameValue } from "./verify.ts";
+import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
 
 // restore_json: {"body", "write"?} (`write` names the write that sends the body
 // when it is not the job's own). Rows from before the wrapper hold the bare body.
@@ -88,7 +89,13 @@ export type WriteSpec = {
   // anything is sent). For a job that builds on an earlier one: its verified
   // keys must still hold. `read` is snapshotted even when it is not one of the
   // write's own reads.
-  expectedPaths?: { read: string; values: Record<string, unknown> };
+  // `ifReported` paths are held only when the fresh read reports them (an off write
+  // may make some Decos drop them).
+  expectedPaths?: {
+    read: string;
+    values: Record<string, unknown>;
+    ifReported?: Record<string, unknown>;
+  };
   // The write may add keys the snapshot lacks (IPv6 off -> on). Without it a
   // changed path missing from the snapshot refuses the job, so a typo cannot
   // pass as "verified".
@@ -233,14 +240,31 @@ export function createGate(deps: GateDeps): Gate {
     // body names must still hold its snapshot value, and the changed fields
     // what the write set. ISP-assigned values are not a setting: a restore that
     // names them (Manual DNS) while the write left auto DNS on is not held to them.
+    // MAC Clone and VLAN are replaced as a whole by some firmware: what the write did not name
+    // (the mode and MAC an off write drops, the port map) is not held, only what it set.
+    const written = new Set(JSON.parse(job.pathsJson) as string[]);
     const skip =
       job.name === "IPV4_SET"
         ? ipv4SkipsPrecondition((JSON.parse(job.requestJson) as WriteBody).params)
-        : () => false;
+        : job.name === "MAC_CLONE_SET" || job.name === "VLAN_SET"
+          ? (p: string) => !written.has(p)
+          : // an "auto" write likely resets fixed_wan_port to -1: only the type is held
+            job.name === "FIXED_WAN_PORT_SET"
+            ? (p: string) => p !== "type"
+            : () => false;
     const held: Record<string, unknown> = {};
     for (const p of leafPaths(body.params)) {
       const v = getPath(snap.json, p);
       if (v !== undefined && !skip(p)) held[p] = v;
+    }
+    // MAC Clone turned on from off: the undo must not wipe a MAC the app set during
+    // the watch, so the forward write's mode and MAC are held when the read reports them.
+    const ifReported: Record<string, unknown> = {};
+    if (job.name === "MAC_CLONE_SET") {
+      const fwd = (JSON.parse(job.requestJson) as WriteBody).params as Record<string, unknown>;
+      if (fwd.enable === true) {
+        for (const k of ["clone_mode", "mac"]) if (fwd[k] !== undefined) ifReported[k] = fwd[k];
+      }
     }
     const values = { ...held, ...(JSON.parse(job.expectedJson) as Record<string, unknown>) };
     const writeName = write ?? job.name;
@@ -255,7 +279,7 @@ export function createGate(deps: GateDeps): Gate {
         disruptive: true,
         allowNewKeys: true,
         confirm: getEntry(writeName)?.confirmWord,
-        expectedPaths: { read: job.readName, values },
+        expectedPaths: { read: job.readName, values, ifReported },
         stopOnFailure: true,
         rollbackOf: job.id,
         failureNote: `The automatic revert (${reason}) failed; the Deco may still hold the changed settings`,
@@ -418,7 +442,7 @@ export function createGate(deps: GateDeps): Gate {
       !job.restoreAttempted &&
       job.disruptive &&
       (job.area === "wifi" || job.area === "wan") &&
-      paths.every((p) => sameValue(after[p], before[p]))
+      paths.every((p) => sameAt(p, after[p], before[p]))
     ) {
       await new Promise((resolve) =>
         setTimeout(
@@ -476,7 +500,7 @@ export function createGate(deps: GateDeps): Gate {
     }
     // Still the snapshot value on every path: the write did not take, so there
     // is nothing to put back and no reason to send another write.
-    if (paths.every((p) => sameValue(after[p], before[p]))) {
+    if (paths.every((p) => sameAt(p, after[p], before[p]))) {
       // ceiling: every "not applied" stops writes. One sample only (LED): the
       // read-after-ACK delay measured 1.1 s on the M4. Relax to disruptive-only
       // after one more write type shows the same.
@@ -591,9 +615,14 @@ export function createGate(deps: GateDeps): Gate {
     }
     if (spec.expectedPaths) {
       const fresh = values.get(spec.expectedPaths.read);
-      const off = Object.entries(spec.expectedPaths.values)
-        .filter(([path, want]) => !sameValue(getPath(fresh, path), want))
-        .map(([path]) => path);
+      const { values: must, ifReported = {} } = spec.expectedPaths;
+      const off = [
+        ...Object.entries(must).filter(([path, want]) => !sameAt(path, getPath(fresh, path), want)),
+        ...Object.entries(ifReported).filter(([path, want]) => {
+          const got = getPath(fresh, path);
+          return got !== undefined && !sameAt(path, got, want);
+        }),
+      ].map(([path]) => path);
       if (off.length > 0) {
         return fail(
           job,
@@ -634,6 +663,13 @@ export function createGate(deps: GateDeps): Gate {
       const body = (JSON.parse(job.requestJson) as WriteBody).params as { wan: object };
       if (wan?.dial_type === "pppoe" && !("enable_ping" in body.wan)) {
         pppoeGuards.set(job.id, pppoeBefore(snapshot, values.get("INTERNET_GET")));
+      }
+    }
+    if (job.name === "FIXED_WAN_PORT_SET") {
+      // Against the Deco's own fresh read: only the port it says is linked is ever fixed.
+      const state = checkWanPortState((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      if (!state.ok) {
+        return fail(job, `FIXED_WAN_PORT_SET refused against the Deco's state: ${state.why}`);
       }
     }
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {

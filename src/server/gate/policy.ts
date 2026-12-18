@@ -8,6 +8,12 @@ import { getEntry, type RegistryEntry } from "../deco/registry.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
 import { IPV4_SHAPE_GRADES, classifyIpv4Params } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
+import {
+  ADVANCED_SHAPE_GRADES,
+  classifyMacCloneParams,
+  classifyVlanParams,
+  classifyWanPortParams,
+} from "./wanAdvancedBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
 
 export type GateRefusal =
@@ -100,14 +106,26 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       `"${entry.name}" is ${entry.grade}, below m4-verified`,
     );
   }
-  // MAC_CLONE_SET (checked before the guarded tier, so a body that could never be allowed is
-  // refused as such): only the body that switches it off (docs/protocol/wan.md section 2).
-  if (entry.name === "MAC_CLONE_SET") {
-    const p = input.params as Record<string, unknown> | null | undefined;
-    if (!p || typeof p !== "object" || Object.keys(p).length !== 1 || p.enable !== false) {
+  // The three Advanced WAN writes (checked before the guarded tier, so a body that could never
+  // be allowed is refused as such): each body must be one of its whole templates, and every
+  // shape has its own grade (gate/wanAdvancedBody.ts, docs/protocol/wan.md sections 2-4).
+  const advanced =
+    entry.name === "MAC_CLONE_SET"
+      ? classifyMacCloneParams(input.params)
+      : entry.name === "FIXED_WAN_PORT_SET"
+        ? classifyWanPortParams(input.params)
+        : entry.name === "VLAN_SET"
+          ? classifyVlanParams(input.params)
+          : undefined;
+  if (advanced) {
+    if (advanced.kind === "refused") {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${advanced.why}`);
+    }
+    const weak = advanced.shapes.filter((x) => ADVANCED_SHAPE_GRADES[x] !== "m4-verified");
+    if (weak.length > 0 && !input.allowUnverified) {
       throw new GateRefusedError(
-        "bad_spec",
-        `"${entry.name}" body refused: only {enable: false} may be sent (no body source for cloning a MAC)`,
+        "unverified",
+        `${entry.name} shape ${weak.join(", ")} is below m4-verified`,
       );
     }
   }

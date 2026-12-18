@@ -25,7 +25,20 @@ const passwordString = z
 // Wi-Fi schedule is still upstream-verified only (the gate refuses it).
 // `wan`: IPV4_SET (Internet Connection -> IPv4). Switchable, but every IPv4 shape is below
 // m4-verified and the opcode is not in ENABLED_GUARDED, so the gate still refuses all of it.
-export const WRITE_AREAS = ["led", "ipv6", "clients", "reservations", "wifi", "wan"] as const;
+// `mac-clone`, `wan-port`, `iptv`: the Advanced writes under Internet Connection (app-derived
+// bodies, never run on any Deco): switchable, but their opcodes are not in ENABLED_GUARDED and
+// every shape is below m4-verified, so the gate refuses all of it.
+export const WRITE_AREAS = [
+  "led",
+  "ipv6",
+  "clients",
+  "reservations",
+  "wifi",
+  "wan",
+  "mac-clone",
+  "wan-port",
+  "iptv",
+] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 
 // DECO_WRITES: "off" (the default, or empty) or a comma-separated list of

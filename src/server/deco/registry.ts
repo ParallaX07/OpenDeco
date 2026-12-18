@@ -160,7 +160,6 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // it. Below m4-verified a write needs `allowUnverified` (live scripts only).
   // IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
   // status) and the firewall list are diagnostic snapshots only, never compared.
-  // No MODIFY 0x4233: no source has a body for it.
   write(
     "IPV6_SET",
     0x4007,
@@ -178,7 +177,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "m4-verified",
   ),
-  // IPV4_SET (docs/protocol/wan.md): every IPv4 Internet Connection setting, Ignore Ping
+  // IPV4_SET (docs/protocol/wan.md; app-derived (3.10.795)): every IPv4 Internet Connection setting, Ignore Ping
   // from WAN included. Guarded and NOT enabled (ENABLED_GUARDED), and `inferred`: no
   // upstream has run an IPv4 write on hardware, and the grade is per shape
   // (gate/ipv4Body.ts). Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
@@ -197,9 +196,12 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "inferred",
   ),
-  // MAC Clone: only the "off" write-back `{enable:false}` has a source (deco-local read-merge-write,
-  // never run); no body for "on" exists. Registered so the area and word are known; refused (inferred,
-  // guarded, not enabled) and no feature sends it.
+  // The three Advanced writes under Internet Connection (docs/protocol/wan.md sections 2-4).
+  // All guarded, NOT enabled (ENABLED_GUARDED) and `inferred`: app-derived (3.10.795), never run
+  // on any Deco, so the gate refuses them ("Not verified on this Deco yet"). Each re-applies
+  // the WAN or the LAN ports, so each is disruptive and watched (Keep Changes / Revert) with a
+  // restore built from the snapshot. The shape is graded per body (gate/wanAdvancedBody.ts).
+  // MAC Clone 0x4227: off {enable:false}; on {enable:true, clone_mode, mac}.
   write(
     "MAC_CLONE_SET",
     0x4227,
@@ -208,6 +210,35 @@ export const REGISTRY: readonly RegistryEntry[] = [
       disruptive: true,
       reads: ["MAC_CLONE_GET", "IPV4_GET", "INTERNET_GET"],
       confirm: "mac-clone",
+      rollback: true,
+    },
+    "inferred",
+  ),
+  // WAN Port 0x4243: {type:"auto"} or {type:"fixed", fixed_wan_port} with the LINKED port only.
+  write(
+    "FIXED_WAN_PORT_SET",
+    0x4243,
+    {
+      area: "wan-port",
+      disruptive: true,
+      reads: ["FIXED_WAN_PORT_GET", "IPV4_GET", "INTERNET_GET"],
+      confirm: "wan-port",
+      rollback: true,
+    },
+    "inferred",
+  ),
+  // IPTV/VLAN 0x420E (the M4's app sends this, never IPTV_SET 0x4225, which stays unregistered
+  // and so refused): a read-modify-write of VLAN_GET. Only the app's off body and the
+  // snapshot clone (the restore) are built.
+  write(
+    "VLAN_SET",
+    0x420e,
+    {
+      area: "iptv",
+      disruptive: true,
+      reads: ["VLAN_GET", "IPTV_GET", "IPV4_GET", "INTERNET_GET"],
+      confirm: "iptv",
+      rollback: true,
     },
     "inferred",
   ),
@@ -223,6 +254,19 @@ export const REGISTRY: readonly RegistryEntry[] = [
     reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
     confirm: "ipv6-firewall",
   }),
+  // Modify 0x4233 (docs/protocol/wan.md section 6): the app sends the whole rule with its id,
+  // {firewall_list:[{id, ip, name:b64, port:int, protocol}]}. The operation string is inferred
+  // and nothing sends it (the screen edits as remove + add): inferred, so refused until verified.
+  write(
+    "IPV6_FIREWALL_LIST_MODIFY",
+    0x4233,
+    {
+      area: "ipv6-firewall",
+      reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
+      confirm: "ipv6-firewall",
+    },
+    "inferred",
+  ),
   // WIRELESS_SET is guarded and enabled by amendment (2026-12-09). Area `wifi` covers it and the
   // extras below; the gate sorts a WIRELESS_SET body by content
   // (gate/wirelessBody.ts): a guest-only partial is a normal write, a body with

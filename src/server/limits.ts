@@ -86,6 +86,9 @@ const values = {
   // it expired no longer ago than this; older ones are dropped (the user has
   // long since moved on and the snapshot may be stale). ceiling: 10 min.
   rollbackBootGraceMs: 10 * MINUTE,
+  // live:ipv4 looks at the job's rollback state this often while it waits for the
+  // Keep/Revert answer (the gate's own timer decides). ceiling: local SQLite read.
+  liveKeepPollMs: 500,
 
   // --- Connectivity check probes (from the panel host) ---
   // ceiling: one ICMP echo / one DNS lookup, 3 s each; the check retries.

@@ -125,7 +125,9 @@ export type SetResult =
 //         "older + lan" (PedroGrilo network.ts:251-252): first
 //         {enable_ipv6:true, wan}, then the full {enable_ipv6:true, wan, lan}.
 //         A read with wan_version >= 1 takes the single full body.
-//   bridge: no `lan`, so one request.
+//   bridge: the same order, with an EMPTY `lan` object in the full body
+//         ({enable_ipv6:true, wan:{dial_type:"bridge"}, lan:{}}): the app attaches `lan`
+//         whenever the wan component is v2+, which our M4's app shows (wan.md 5.3).
 // `base` is the read the form was based on (for wan_version); without it the
 // M4 shape is assumed.
 export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
@@ -142,10 +144,12 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   if (typeof v !== "undefined" && typeof v !== "number") return no("wan_version is not a number");
   const older = v === undefined || v < 1;
   if (d.connectionType === "bridge") {
+    const wan = { dial_type: "bridge" };
+    const full = body({ enable_ipv6: true, wan, lan: {} });
     return {
       ok: true,
       kind: "on",
-      bodies: [body({ enable_ipv6: true, wan: { dial_type: "bridge" } })],
+      bodies: older ? [body({ enable_ipv6: true, wan }), full] : [full],
     };
   }
   if (!d.autoDns && !d.dns1) return no("manual DNS needs a primary DNS address");

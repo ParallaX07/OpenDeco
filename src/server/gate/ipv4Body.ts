@@ -1,12 +1,15 @@
 // IPV4_SET (0x4005) carries every IPv4 Internet Connection setting, so the
 // gate checks the body itself (docs/protocol/wan.md section 1.5) and grades each
-// shape on its own, as it does for WIRELESS_SET. A body is accepted only when it
-// is one of these whole templates (nothing is matched key by key):
+// shape on its own, as it does for WIRELESS_SET. Every template is the Deco app's
+// own per-type body, app-derived (3.10.795), never run on any Deco. A body is
+// accepted only when it is one of these whole templates (nothing is matched key by key):
 //   ping     {wan: {enable_ping}}                    Ignore Ping from WAN
 //   dynamic  {wan: {dial_type: dynamic_ip, [support_mtu_size], enable_auto_dns,
 //             mtu_size, [ip_info: {dns1, [dns2]}  only while enable_auto_dns is false]}}
 //   pppoe    the same keys with dial_type pppoe (never user_info: the account is
-//            not written by the panel)
+//            not written by the panel; never service_info either: the app adds it only
+//            when its PPPOE_SERVICE component is present, which our fixture cannot tell,
+//            so the panel sends the app's body minus it, as wan.md 1.5 recommends)
 //   static   {wan: {dial_type: static_ip, [support_mtu_size], mtu_size,
 //             ip_info: {ip, mask, gateway, dns1, [dns2]}}}
 // The rollback restore is the same template built from the snapshot. Anything

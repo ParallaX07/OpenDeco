@@ -79,7 +79,12 @@ function refusal(err: unknown): Started {
   );
 }
 
-export async function saveIpv4({ reads, gate }: Deps, req: Ipv4SaveRequest): Promise<Started> {
+// `writeBack` is for live scripts: it sends the current values again (no route passes it).
+export async function saveIpv4(
+  { reads, gate }: Deps,
+  req: Ipv4SaveRequest,
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
   // The server's own raw read is the base, never anything the client sent.
   const raw = (await reads.get("IPV4_GET")).value;
   const read = ipv4ReadSchema.parse(raw);
@@ -101,14 +106,16 @@ export async function saveIpv4({ reads, gate }: Deps, req: Ipv4SaveRequest): Pro
   if (req.kind === "ping") {
     if (ignorePing === null)
       return refuse("invalid", "The Deco did not report Ignore Ping from WAN", "unsupported");
-    if (req.ignorePing === ignorePing) return refuse("invalid", "Nothing changed", "unchanged");
+    if (req.ignorePing === ignorePing && !opts.writeBack) {
+      return refuse("invalid", "Nothing changed", "unchanged");
+    }
     body = pingBody(req.ignorePing);
     paths = ["wan.enable_ping"];
     restore = restorePing;
     newKeys = false;
     before = { "wan.enable_ping": ignorePing };
   } else {
-    const plan = planSettings(req.settings, read);
+    const plan = planSettings(req.settings, read, opts);
     if (!plan.ok) return refuse("invalid", plan.why, "unsupported");
     ({ body, paths, restore, newKeys, before } = plan);
   }
