@@ -1,4 +1,4 @@
-import { CLEAR_WRITES_CONFIRM } from "@shared/schemas/status";
+import { ACCEPT_HOST_KEY_CONFIRM, CLEAR_WRITES_CONFIRM } from "@shared/schemas/status";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { useSessionActions } from "@/hooks/useSessionActions";
 import { useStatus } from "@/hooks/useStatus";
@@ -34,7 +34,7 @@ export function SessionDialogs() {
           <>
             <p>
               The Deco presented a different SSH key than the one the panel pinned. A firmware
-              update does this. Accept only if you expected it.
+              update does this, and a reboot may too. Accept only if you expected it.
             </p>
             <p className="mt-2 break-all text-[13px] text-ink-muted">
               Pinned: {status?.deco.pinnedFingerprint ?? "none"}
@@ -42,7 +42,7 @@ export function SessionDialogs() {
             <p className="mt-1 break-all text-[13px]">Seen: {seen}</p>
           </>
         }
-        expected={seen}
+        expected={ACCEPT_HOST_KEY_CONFIRM}
         confirmLabel="Accept key"
         pending={actions.acceptHostKey.isPending}
         onConfirm={() => actions.acceptHostKey.mutate(seen)}

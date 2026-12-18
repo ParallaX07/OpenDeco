@@ -53,6 +53,9 @@ export const unlockLoginRequestSchema = z.object({
 });
 
 // POST /api/session/accept-host-key
+// The word the UI asks for before accepting a new host key. The request still carries the
+// exact fingerprint shown, and the server accepts only the key it is holding as pending.
+export const ACCEPT_HOST_KEY_CONFIRM = "accept";
 export const acceptHostKeyRequestSchema = z.object({ fingerprint: z.string().min(1).max(256) });
 
 // POST /api/gate/clear-writes-stopped
