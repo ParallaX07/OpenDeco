@@ -41,11 +41,11 @@ function Body({ view, writesOn }: { view: Ipv4View; writesOn: boolean }) {
   return (
     <>
       <WritesOffNote area="wan" show={!writesOn} />
-      {writesOn && !view.writable.ok && (
+      {writesOn && !view.writable.ping.ok && (
         <Alert className="rounded-xl border-0 bg-surface-2" data-testid="ipv4-unwritable">
           <Info aria-hidden />
           <AlertDescription>
-            {view.writable.reason}. The panel will refuse these changes.
+            {view.writable.ping.reason}. The panel will refuse these changes.
           </AlertDescription>
         </Alert>
       )}

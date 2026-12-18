@@ -90,10 +90,10 @@ function Form({
       noValidate
     >
       <WritesOffNote area="wan" show={locked} />
-      {!locked && !view.writable.ok && (
+      {!locked && !view.writable.settings.ok && (
         <Alert className="rounded-xl border-0 bg-surface-2">
           <AlertDescription>
-            {view.writable.reason}. The panel will refuse these changes.
+            {view.writable.settings.reason}. The panel will refuse these changes.
           </AlertDescription>
         </Alert>
       )}

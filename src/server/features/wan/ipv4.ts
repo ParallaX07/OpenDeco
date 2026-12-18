@@ -15,6 +15,7 @@ import { ENABLED_GUARDED } from "../../deco/denylist.ts";
 import type { WriteBody } from "../../deco/port.ts";
 import { getEntry } from "../../deco/registry.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
+import { IPV4_SHAPE_GRADES, type Ipv4Shape } from "../../gate/ipv4Body.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 import { refuse, versionOf, type Started } from "../ipv6/ipv6.ts";
@@ -24,13 +25,25 @@ const nonEmpty = (v: string | undefined) => (v ? v : null);
 
 // Why a write would be refused right now, for the screen. The gate decides; this
 // only tells the user before they type the confirmation word.
+// Per screen: the grade is per body shape, so Ignore Ping and the Internet Settings form differ.
 function writeState(): Ipv4View["writable"] {
   const entry = getEntry("IPV4_SET");
-  if (entry?.grade !== "m4-verified") return { ok: false, reason: NOT_VERIFIED_HINT };
-  if (!ENABLED_GUARDED.has(entry.opcode)) {
-    return { ok: false, reason: "IPv4 writes are not enabled yet (guarded, needs an amendment)" };
-  }
-  return { ok: true, reason: null };
+  const off =
+    entry?.grade !== "m4-verified"
+      ? NOT_VERIFIED_HINT
+      : !ENABLED_GUARDED.has(entry.opcode)
+        ? "IPv4 writes are not enabled yet (guarded, needs an amendment)"
+        : null;
+  const screen = (shapes: Ipv4Shape[]) => {
+    const reason =
+      off ??
+      (shapes.every((s) => IPV4_SHAPE_GRADES[s] === "m4-verified") ? null : NOT_VERIFIED_HINT);
+    return { ok: reason === null, reason };
+  };
+  return {
+    ping: screen(["ping"]),
+    settings: screen(["mtu", "dns", "type-dynamic", "type-static", "type-pppoe", "static-address"]),
+  };
 }
 
 export async function loadIpv4(reads: Reads): Promise<Ipv4View> {

@@ -166,7 +166,11 @@ export const ipv4ViewSchema = z.object({
   stale: z.boolean(),
   // Whether the server would send an IPv4 write now, and why not: unverified and
   // not-enabled shapes are refused, whatever the form says.
-  writable: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
+  // Per screen, because the grade is per body shape (Ignore Ping is verified, the form is not).
+  writable: z.object({
+    ping: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
+    settings: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
+  }),
   // `enable_ping`: true is "Ignore Ping from WAN" on.
   ignorePing: z.boolean().nullable(),
   status: z.object({

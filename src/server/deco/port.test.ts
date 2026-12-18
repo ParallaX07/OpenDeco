@@ -140,23 +140,41 @@ describe("tickets", () => {
 });
 
 describe("per-shape grades at the port", () => {
-  it("refuses a weak IPV4_SET shape even when the entry grade is verified", async () => {
+  it("sends the verified IPV4_SET ping shape and refuses every other shape (entry is m4-verified)", async () => {
     const s = fakeSession();
     const port = createLivePort(s, new Set([0x4005]));
-    const entry = REGISTRY.find((e) => e.name === "IPV4_SET")!;
-    const was = entry.grade;
-    (entry as { grade: string }).grade = "m4-verified";
-    try {
-      const body: WriteBody = { operation: "set", params: { wan: { enable_ping: true } } };
-      const t = mintGateTicket({ area: "wan", jobId: 1 });
+    expect(REGISTRY.find((e) => e.name === "IPV4_SET")!.grade).toBe("m4-verified");
+    const t = mintGateTicket({ area: "wan", jobId: 1 });
+    await port.write(
+      "IPV4_SET",
+      { operation: "set", params: { wan: { enable_ping: true } } },
+      { ticket: t },
+    );
+    expect(s.write).toHaveBeenCalledTimes(1);
+    const weak: WriteBody[] = [
+      {
+        operation: "set",
+        params: { wan: { dial_type: "dynamic_ip", enable_auto_dns: true, mtu_size: 1400 } },
+      },
+      {
+        operation: "set",
+        params: {
+          wan: {
+            dial_type: "pppoe",
+            enable_auto_dns: false,
+            mtu_size: 1480,
+            ip_info: { dns1: "1.1.1.1" },
+          },
+        },
+      },
+    ];
+    for (const body of weak) {
       expect((await refusal(port.write("IPV4_SET", body, { ticket: t }))).reason).toBe(
         "unverified",
       );
-      expect(s.write).not.toHaveBeenCalled();
-      await port.write("IPV4_SET", body, { ticket: t, allowUnverified: true });
-      expect(s.write).toHaveBeenCalledTimes(1);
-    } finally {
-      (entry as { grade: string }).grade = was;
     }
+    expect(s.write).toHaveBeenCalledTimes(1);
+    await port.write("IPV4_SET", weak[0]!, { ticket: t, allowUnverified: true });
+    expect(s.write).toHaveBeenCalledTimes(2);
   });
 });

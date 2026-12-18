@@ -10,7 +10,7 @@ import { makeTempDb } from "../../db/testDb.ts";
 import { loadFixtures } from "../../deco/fake/fixtures.ts";
 import type { RouterPort, WriteBody } from "../../deco/port.ts";
 import { getEntry } from "../../deco/registry.ts";
-import { createGate } from "../../gate/jobs.ts";
+import { createGate, type GateDeps } from "../../gate/jobs.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { policyRepo } from "../../gate/policy.ts";
 import { overrideLimits } from "../../testing/limits.ts";
@@ -42,6 +42,8 @@ type DecoOpts = {
 function memoryDeco(initial: Record<string, unknown> = {}, opts: DecoOpts = {}) {
   const state = new Map<string, any>();
   const sent: { name: string; body: WriteBody }[] = [];
+  // Every read and write in order, to see what ran after the write.
+  const log: string[] = [];
   const get = (name: string) => {
     if (!state.has(name)) {
       state.set(
@@ -58,10 +60,12 @@ function memoryDeco(initial: Record<string, unknown> = {}, opts: DecoOpts = {}) 
   };
   const port: RouterPort = {
     async read(name) {
+      log.push(`read:${name}`);
       await Promise.resolve();
       return structuredClone(get(name));
     },
     async write(name, body) {
+      log.push(`write:${name}`);
       sent.push({ name, body: structuredClone(body) });
       if (name === "IPV4_SET") {
         const p = body.params as { wan: object };
@@ -75,7 +79,7 @@ function memoryDeco(initial: Record<string, unknown> = {}, opts: DecoOpts = {}) 
       }
     },
   };
-  return { port, sent, get };
+  return { port, sent, get, log };
 }
 
 let t: ReturnType<typeof makeTempDb>;
@@ -101,7 +105,7 @@ afterEach(() => {
   t.cleanup();
 });
 
-// `gate`: "prod" is what the app builds (IPV4_SET enabled, every shape unverified);
+// `gate`: "prod" is what the app builds (IPV4_SET enabled, only the ping shape verified);
 // "open" lets the unverified, guarded write through, like a live script would.
 async function mk(
   opts: {
@@ -113,7 +117,7 @@ async function mk(
   const deco = memoryDeco(opts.initial, opts.deco);
   const session = stubSession();
   const mode = opts.gate ?? "open";
-  const gate = createGate({
+  const gateDeps: GateDeps = {
     db: t.db,
     mode: "fake",
     port: deco.port,
@@ -125,10 +129,11 @@ async function mk(
     // "guarded": a gate where IPV4_SET is not enabled (the guarded tier still holds).
     ...(mode === "guarded" && { enabledGuarded: new Set<number>() }),
     connectivityCheck: async () => ({ checkedAt: 1, ok: true, steps: [] }),
-  });
+  };
+  const gate = createGate(gateDeps);
   const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
   const api = authed(app, await login(app));
-  return { api, deco, gate };
+  return { api, deco, gate, gateDeps };
 }
 type Api = Awaited<ReturnType<typeof mk>>["api"];
 
@@ -153,14 +158,17 @@ describe("GET /api/ipv4", () => {
     expect((await app.request("/api/ipv4")).status).toBe(401);
   });
 
-  it("shows the M4's PPPoE read: ping, status, form values; says writes are not verified", async () => {
+  it("shows the M4's PPPoE read: ping, status, form values; ping is writable, the form is not", async () => {
     const { api } = await mk({ gate: "prod" });
     const v = await view(api);
     expect(v).toMatchObject({
       ignorePing: true,
       status: { connectionType: "pppoe", ip: "203.0.113.4", mask: "255.255.255.255" },
       settings: { connectionType: "pppoe", autoDns: true, mtu: 1480, username: "user-1" },
-      writable: { ok: false, reason: "Not verified on this Deco yet" },
+      writable: {
+        ping: { ok: true, reason: null },
+        settings: { ok: false, reason: "Not verified on this Deco yet" },
+      },
     });
     expect(v.settings).not.toHaveProperty("password");
   });
@@ -223,20 +231,52 @@ describe("the PPPoE password never leaves the panel", () => {
 });
 
 describe("POST /api/ipv4/save", () => {
-  it("is refused as unverified by the app's own gate, nothing sent", async () => {
-    const { api, deco } = await mk({ gate: "prod" });
+  it("the app's own gate sends a verified ping save (word, PPPoE guard, rollback watched)", async () => {
+    const { api, deco, gate } = await mk({ gate: "prod" });
     const v = await view(api);
+    const bad = await save(api, {
+      kind: "ping",
+      ignorePing: false,
+      version: v.version,
+      confirm: "x",
+    });
+    expect(bad.status).toBe(400);
+    expect(deco.sent).toHaveLength(0);
     const res = await save(api, {
       kind: "ping",
       ignorePing: false,
       version: v.version,
       confirm: "wan",
     });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      reason: "unverified",
-      error: expect.stringMatching(/Not verified on this Deco yet/),
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await gate.settled();
+    expect(deco.sent).toHaveLength(1);
+    expect(await (await api(`/api/jobs/${jobId}`)).json()).toMatchObject({
+      state: "done",
+      rollback: { state: "pending" },
     });
+    // The PPPoE account guard ran: INTERNET_GET was read again after the write.
+    const afterWrite = deco.log.slice(deco.log.indexOf("write:IPV4_SET") + 1);
+    expect(afterWrite).toContain("read:INTERNET_GET");
+  });
+
+  it("the app's own gate refuses an Internet Settings save as unverified, nothing sent", async () => {
+    const { api, deco } = await mk({ gate: "prod" });
+    const v = await view(api);
+    for (const over of [{ mtu: 1400 }, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }]) {
+      const res = await save(api, {
+        kind: "settings",
+        settings: form(v, over),
+        version: v.version,
+        confirm: "wan",
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        reason: "unverified",
+        error: expect.stringMatching(/Not verified on this Deco yet/),
+      });
+    }
     expect(deco.sent).toHaveLength(0);
   });
 
@@ -471,6 +511,24 @@ describe("the gate checks IPV4_SET against the Deco's own reads", () => {
     );
     expect(job.state).toBe("failed");
     expect(job.error).toMatch(/type-change/);
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("the state check refuses a weak shape by itself, even if the policy let it through", async () => {
+    const { gate, deco, gateDeps } = await mk();
+    // Pass the policy (allowUnverified at submit), then drop it before the job reaches its state check.
+    const s = gate.submit(
+      forward({
+        dial_type: "pppoe",
+        support_mtu_size: true,
+        enable_auto_dns: true,
+        mtu_size: 1400,
+      }),
+    );
+    gateDeps.allowUnverified = false;
+    const job = (await s.finished) as { state: string; error: string | null };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/IPV4_SET shape type-pppoe, mtu is below m4-verified/);
     expect(deco.sent).toHaveLength(0);
   });
 

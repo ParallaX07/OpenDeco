@@ -63,11 +63,11 @@ describe("registry", () => {
           "WIRELESS_SET",
           "FAST_ROAMING_SET",
           "BEAMFORMING_SET",
+          "IPV4_SET", // per shape: only ping (gate/ipv4Body.ts)
         ].includes(w.name)
           ? "m4-verified"
           : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).
             [
-                "IPV4_SET",
                 "MAC_CLONE_SET",
                 "FIXED_WAN_PORT_SET",
                 "VLAN_SET",

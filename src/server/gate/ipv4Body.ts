@@ -22,9 +22,11 @@
 import { dnsProblem, staticWanProblem } from "../../shared/schemas/ipv4.ts";
 import type { Grade } from "../deco/registry.ts";
 
-// No IPV4_SET shape has run on any Deco yet (wan.md "Headline"). Promote a shape
-// here only with the evidence in docs/capabilities.md; promote the IPV4_SET
-// registry entry with the first one (the port checks that grade, not the shape).
+// Promote a shape here only with the evidence in docs/capabilities.md. The registry
+// entry is m4-verified since the first one; the policy, the job's state check and the
+// port each check the shape grade too, so the entry grade alone lets nothing through.
+// ping: m4-verified 2026-12-19 (jobs 52-54: written back, flipped true->false, restored;
+// PPPoE online and the account unchanged throughout). Nothing else has run on any Deco.
 export type Ipv4Shape =
   | "ping"
   | "type-dynamic"
@@ -37,7 +39,7 @@ export type Ipv4Shape =
   // state check can see it).
   | "type-change";
 export const IPV4_SHAPE_GRADES: Readonly<Record<Ipv4Shape, Grade>> = {
-  ping: "inferred",
+  ping: "m4-verified",
   "type-dynamic": "inferred",
   "type-static": "inferred",
   "type-pppoe": "inferred",

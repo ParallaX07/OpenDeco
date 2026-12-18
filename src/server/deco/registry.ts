@@ -178,9 +178,10 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "m4-verified",
   ),
   // IPV4_SET (docs/protocol/wan.md; app-derived (3.10.795)): every IPv4 Internet Connection setting, Ignore Ping
-  // from WAN included. Guarded and enabled (ENABLED_GUARDED, amendment 2026-12-19), `inferred`: no
-  // upstream has run an IPv4 write on hardware, and the grade is per shape
-  // (gate/ipv4Body.ts). Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
+  // from WAN included. Guarded and enabled (ENABLED_GUARDED, amendment 2026-12-19). The entry is
+  // m4-verified (Ignore Ping, jobs 52-54, 2026-12-19) but the grade is per shape
+  // (gate/ipv4Body.ts): every other shape is still `inferred` and refused.
+  // Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
   // with a partial restore limited to the changed paths. The snapshot reads are
   // wan.md's "Safe test plan" set; INTERNET_GET carries the PPPoE password, which the
   // gate drops before saving (gate/snapshotSecrets.ts).
@@ -194,7 +195,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
       confirm: "wan",
       rollback: true,
     },
-    "inferred",
+    "m4-verified",
   ),
   // The three Advanced writes under Internet Connection (docs/protocol/wan.md sections 2-4).
   // All guarded, NOT enabled (ENABLED_GUARDED) and `inferred`: app-derived (3.10.795), never run
