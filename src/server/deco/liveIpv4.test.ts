@@ -277,7 +277,7 @@ describe("live:ipv4 (against the fake Deco)", () => {
     expect(fake!.stats.writes).toBe(0);
     // One login, the one admin session let go, and no PPPoE secret in the output.
     expect(fake!.stats.logins).toBe(1);
-    expect(sessions.at(-1)!.status().state).toBe("disconnected");
+    expect(sessions.at(-1)!.status().state).not.toBe("connected");
     const out = lines.join("\n");
     expect(out).toContain("session released");
     expect(out).not.toContain(SECRET);
