@@ -354,6 +354,18 @@ async function firewallWrite(
   }
 }
 
+// One rule as the router has it: the name goes out as base64 (docs/protocol/ipv6.md).
+const ruleEntry = (rule: FirewallRule) => ({
+  ip: rule.ip,
+  port: rule.port,
+  protocol: rule.protocol,
+  name: Buffer.from(rule.name, "utf8").toString("base64"),
+});
+export const addRuleBody = (rule: FirewallRule): WriteBody => ({
+  operation: "add",
+  params: { firewall_list: [ruleEntry(rule)] },
+});
+
 export function addRule(
   deps: Deps,
   req: { rule: FirewallRule; basedOn: unknown; confirm: string },
@@ -363,16 +375,11 @@ export function addRule(
   if (based.firewall_list_limit !== undefined && list.length >= based.firewall_list_limit) {
     return Promise.resolve(refuse("conflict", "The rule list is full.", "full"));
   }
-  const entry = {
-    ip: req.rule.ip,
-    port: req.rule.port,
-    protocol: req.rule.protocol,
-    name: Buffer.from(req.rule.name, "utf8").toString("base64"),
-  };
+  const entry = ruleEntry(req.rule);
   return firewallWrite(
     deps,
     "IPV6_FIREWALL_LIST_ADD",
-    { operation: "add", params: { firewall_list: [entry] } },
+    addRuleBody(req.rule),
     req,
     list.length,
     (now) =>

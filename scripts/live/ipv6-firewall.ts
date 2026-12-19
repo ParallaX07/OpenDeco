@@ -1,0 +1,413 @@
+// live:ipv6-firewall -- add ONE throwaway IPv6 firewall rule, read the list back
+// to see it, remove it, read the list back to see it gone. The add and remove
+// are the panel's own (features/ipv6: addRule, removeRule), so a run proves the
+// UI's bodies. Body source: docs/protocol/ipv6.md ("IPv6 firewall writes"):
+//   add    0x4231 {"operation":"add","params":{"firewall_list":[{ip, port:int, protocol, name:b64}]}}
+//   remove 0x4232 {"operation":"remove","params":{"firewall_list":[{"id":"<id>"}]}}
+//
+//   vp run live:ipv6-firewall --link ethernet --confirm ipv6-firewall [--yes] [--dry-run]
+//        [--ip <ipv6>] [--port <1-65535>]
+//
+//   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
+//   app first; the panel host on Ethernet; the user at home; no panel server running.
+//
+// Why this rule is harmless: a rule lets the internet reach ONE IPv6 address on
+// ONE port. The default is the documentation address 2001:db8::dec0, which no
+// network routes (RFC 3849), on TCP port 58210 (a high port nothing here uses),
+// named "deco-panel-test". Even if the rule stuck, it would open nothing. The
+// doc's own test plan names this address; if the Deco refuses it, pass --ip with
+// the panel host's own IPv6 address instead (still an unused port: nothing listens).
+//
+// Safety: the firewall list needs IPv6 ON (remove fails with a Lua error while it
+// is off, and an add made then could never be removed), so the run refuses
+// otherwise, and refuses when the list already has a rule with this name or is
+// full. Both writes go through the gate (snapshot, typed word `ipv6-firewall`,
+// IPv6 still on, expected list length, verify the entry, audit). A failed verify
+// stops all writes: nothing is retried, and a failed remove ends the run as
+// STOPPED with the manual cleanup. IPv4 must be connected and online before the
+// add and after each write. One login, never retried (a rejection sets the
+// persisted login lock). Run by the orchestrating session only, with the user present.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { pathToFileURL } from "node:url";
+import {
+  IPV6_FIREWALL_CONFIRM,
+  firewallReadSchema,
+  firewallRuleSchema,
+  ipv6ReadSchema,
+  type FirewallRule,
+} from "../../src/shared/schemas/ipv6.ts";
+import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
+import { createLivePort } from "../../src/server/deco/port.ts";
+import {
+  DecoSession,
+  sessionConfigFromEnv,
+  type SessionDeps,
+} from "../../src/server/deco/session.ts";
+import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
+import { addRule, addRuleBody, removeRule } from "../../src/server/features/ipv6/ipv6.ts";
+import { createReads, ReadsUnavailableError } from "../../src/server/features/reads.ts";
+import { createGate } from "../../src/server/gate/jobs.ts";
+import { createLockout } from "../../src/server/gate/lockout.ts";
+import { policyRepo } from "../../src/server/gate/policy.ts";
+import { redact, registerSecrets } from "../../src/server/log.ts";
+import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
+import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
+import { Redactor } from "../fixtures/redact.ts";
+import { LOCK_MESSAGE } from "./snapshot.ts";
+
+export const DEFAULT_RULE: FirewallRule = {
+  ip: "2001:db8::dec0",
+  port: 58210,
+  protocol: "tcp",
+  name: "deco-panel-test",
+};
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+
+export type FirewallDeps = {
+  env: Env;
+  // The LIVE database (dbFileFor("live")); tests pass a temp one.
+  db: Db;
+  makeSession?: () => DecoSession;
+  // Skips the prompt only. The word itself (--confirm) is always required.
+  yes?: boolean;
+  confirm?: string;
+  dryRun?: boolean;
+  // Required for a real write: --link ethernet.
+  link?: string;
+  ip?: string;
+  port?: number;
+  ask?: (question: string) => Promise<string>;
+  outDir?: string;
+  now?: () => number;
+  print?: (line: string) => void;
+};
+
+export type FirewallResult = { exitCode: number; file: string | null; bodies: unknown[] };
+
+const cleanup = (rule: FirewallRule) =>
+  `Manual cleanup: open the Deco app -> Internet Connection -> IPv6 -> Firewall Rules, find the rule ` +
+  `named "${rule.name}" (port ${rule.port}, TCP) and delete it. If it is not there, nothing is left. ` +
+  "Check IPv4 internet is still up. Don't retry the script until the list is clean.";
+
+export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResult> {
+  const redactor = new Redactor();
+  const print = (line: string) => (deps.print ?? console.log)(redact(line));
+  const printJson = (v: unknown) => print(JSON.stringify(redactor.redact(v)));
+  const now = deps.now ?? Date.now;
+  const refuse = (why: string): FirewallResult => {
+    print(`Refusing to run: ${why}`);
+    return { exitCode: 2, file: null, bodies: [] };
+  };
+
+  if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
+  const parsed = firewallRuleSchema.safeParse({
+    ...DEFAULT_RULE,
+    ...(deps.ip !== undefined && { ip: deps.ip }),
+    ...(deps.port !== undefined && { port: deps.port }),
+  });
+  if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "invalid rule");
+  const rule = parsed.data;
+  if (!deps.dryRun && !deps.confirm) {
+    return refuse(`pass --confirm <word> (${IPV6_FIREWALL_CONFIRM}); there is no default.`);
+  }
+  if (!deps.dryRun && deps.link !== "ethernet") {
+    return refuse("pass --link ethernet: this write is never run over Wi-Fi.");
+  }
+  const stopped = policyRepo.stopped(deps.db);
+  if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
+  if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
+  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
+    return refuse("a write job is still in flight in the live database.");
+  }
+
+  const session =
+    deps.makeSession?.() ??
+    new DecoSession({ db: deps.db, config: sessionConfigFromEnv(deps.env) } satisfies SessionDeps);
+  const inner = createLivePort(session);
+  const reads = createReads({ port: inner, session: { status: () => session.status() }, now });
+  const gate = createGate({
+    db: deps.db,
+    mode: "live",
+    port: inner,
+    session,
+    lockout: createLockout(),
+    enabledAreas: ["ipv6-firewall"],
+    allowUnverified: true,
+    holdFullWhenNeverClosed: true,
+  });
+
+  const startedAt = now();
+  let exitCode = 0;
+  let firmware: string | null = null;
+  const jobs: { id: number; write: string; state: string; error: string | null }[] = [];
+  const bodies: unknown[] = [];
+  const points: { label: string; dial_status?: unknown; inet_status?: unknown }[] = [];
+  const lists: { label: string; count: number | null; ours: boolean | null }[] = [];
+  let ruleId: string | null = null;
+  let addTried = false;
+  const stop = (why: string) => {
+    exitCode = 1;
+    print(`STOPPED: ${why}`);
+  };
+  const ipv4Of = (v: unknown) => {
+    const r = isObj(v) && isObj(v.ipv4) ? v.ipv4 : {};
+    return { dial_status: r.dial_status, inet_status: r.inet_status };
+  };
+  // IPv4 must be connected and online at every point.
+  const checkIpv4 = async (label: string): Promise<boolean> => {
+    try {
+      const v = ipv4Of(await inner.read("INTERNET_GET"));
+      points.push({ label, ...v });
+      print(`IPv4 ${label}: ${JSON.stringify(v)}`);
+      if (v.dial_status !== "connected" || v.inet_status !== "online") {
+        stop(`IPv4 is not connected and online ${label} (${JSON.stringify(v)})`);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      stop(`INTERNET_GET failed ${label} (${redact(err)}); check the Deco by hand`);
+      return false;
+    }
+  };
+  // Our rule in a list read: the add's own name, port and protocol (the id is the router's).
+  const ours = (list: unknown) =>
+    firewallReadSchema
+      .parse(list)
+      .firewall_list.filter(
+        (e) =>
+          e.name === Buffer.from(rule.name, "utf8").toString("base64") &&
+          Number(e.port) === rule.port &&
+          e.protocol === rule.protocol,
+      );
+  const record = (label: string, list: unknown) => {
+    const n = firewallReadSchema.parse(list).firewall_list.length;
+    lists.push({ label, count: n, ours: ours(list).length > 0 });
+    print(
+      `firewall list ${label}: ${n} rule(s), ours ${ours(list).length > 0 ? "present" : "absent"}`,
+    );
+  };
+  // A write's jobs, then the post-write wait before anything is read.
+  const finish = async (
+    label: string,
+    write: string,
+    started: Awaited<ReturnType<typeof addRule>>,
+  ) => {
+    if (!started.ok) {
+      stop(`${label} refused (${started.reason ?? started.kind}): ${started.error}`);
+      return false;
+    }
+    const done = (await started.finished).map((j) => ({
+      id: j.id,
+      write,
+      state: j.state,
+      error: j.error,
+    }));
+    jobs.push(...done);
+    for (const j of done)
+      print(`${label} job ${j.id}: ${j.state}${j.error ? ` - ${j.error}` : ""}`);
+    await gate.settled();
+    if (done.some((j) => j.state !== "done")) {
+      stop(`the ${label} did not finish as done; writes are stopped`);
+      return false;
+    }
+    return true;
+  };
+
+  try {
+    let v6: unknown;
+    let list: unknown;
+    try {
+      v6 = (await reads.get("IPV6_GET")).value;
+      list = (await reads.get("IPV6_FIREWALL_LIST_GET")).value;
+    } catch (err) {
+      if (session.status().state === "login_locked") {
+        print(LOCK_MESSAGE);
+        stop("the Deco rejected the login");
+      } else {
+        stop(
+          `could not read the IPv6 state: ${err instanceof ReadsUnavailableError ? err.message : redact(err)}`,
+        );
+      }
+      return { exitCode, file: null, bodies };
+    }
+    firmware = session.status().firmware;
+    print("IPV6_FIREWALL_LIST_GET (addresses redacted):");
+    printJson(list);
+    if (!ipv6ReadSchema.parse(v6).enable_ipv6) {
+      stop(
+        "IPv6 is off: the firewall list cannot be edited (a rule added now could not be removed); nothing sent",
+      );
+      return { exitCode, file: null, bodies };
+    }
+    const before = firewallReadSchema.parse(list);
+    if (ours(list).length > 0) {
+      stop(
+        `a rule named "${rule.name}" is already in the list; clean it up first. ${cleanup(rule)}`,
+      );
+      return { exitCode, file: null, bodies };
+    }
+    if (
+      before.firewall_list_limit !== undefined &&
+      before.firewall_list.length >= before.firewall_list_limit
+    ) {
+      stop("the rule list is full; nothing sent");
+      return { exitCode, file: null, bodies };
+    }
+
+    const addBody = addRuleBody(rule);
+    bodies.push(addBody);
+    print("add (address redacted):");
+    printJson(addBody);
+    print(
+      'remove: {"operation":"remove","params":{"firewall_list":[{"id":"<the new rule\'s id>"}]}}',
+    );
+    if (deps.dryRun) {
+      print("dry run: nothing was written");
+      return { exitCode: 0, file: null, bodies };
+    }
+    print("This opens, then closes, one inbound IPv6 rule. Before you type the word:");
+    print("  - the panel host is on Ethernet; you are at home; no panel server is running");
+    print("  - the Deco app is closed during the run, but ready on a phone as the fallback");
+    if (!deps.yes) {
+      const ask =
+        deps.ask ??
+        (async (q) => {
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          try {
+            return await rl.question(q);
+          } finally {
+            rl.close();
+          }
+        });
+      if ((await ask("Type the --confirm word to send this: ")).trim() !== deps.confirm) {
+        stop("not confirmed; nothing sent");
+        return { exitCode: 2, file: null, bodies };
+      }
+    }
+
+    if (!(await checkIpv4("before the add"))) return { exitCode, file: null, bodies };
+
+    // 1. add
+    const confirm = deps.confirm!;
+    // From here on a stop may have left the rule behind, even if no read showed it.
+    addTried = true;
+    if (
+      !(await finish(
+        "add",
+        "IPV6_FIREWALL_LIST_ADD",
+        await addRule({ reads, gate }, { rule, basedOn: list, confirm }),
+      ))
+    ) {
+      // fall through to the record
+    } else {
+      try {
+        const afterAdd = await inner.read("IPV6_FIREWALL_LIST_GET");
+        record("after the add", afterAdd);
+        const mine = ours(afterAdd);
+        if (mine.length !== 1 || mine[0]!.id === undefined) {
+          stop(
+            `the list does not show exactly one new rule (${mine.length}); the run stops here and sends nothing more`,
+          );
+        } else if (await checkIpv4("after the add")) {
+          ruleId = String(mine[0]!.id);
+          // 2. remove
+          reads.invalidate("IPV6_FIREWALL_LIST_GET");
+          const basedOn = (await reads.get("IPV6_FIREWALL_LIST_GET")).value;
+          if (
+            await finish(
+              "remove",
+              "IPV6_FIREWALL_LIST_REMOVE",
+              await removeRule({ reads, gate }, { id: ruleId, basedOn, confirm }),
+            )
+          ) {
+            const afterRemove = await inner.read("IPV6_FIREWALL_LIST_GET");
+            record("after the remove", afterRemove);
+            if (ours(afterRemove).length > 0) {
+              stop("the rule is still in the list after the remove");
+            } else if (
+              firewallReadSchema.parse(afterRemove).firewall_list.length !==
+              before.firewall_list.length
+            ) {
+              stop("the list has a different number of rules than before the run");
+            } else if (await checkIpv4("after the remove")) {
+              print("removed: the list is back to what it was");
+            }
+          }
+        }
+      } catch (err) {
+        stop(`a read-back failed (${redact(err)}); check the Deco by hand`);
+      }
+    }
+  } finally {
+    // Always let go of the Deco's one admin session.
+    await session.close();
+  }
+
+  const summary = redactor.redact({
+    startedAt,
+    link: deps.link,
+    firmware,
+    bodies,
+    jobs,
+    ruleId,
+    lists,
+    ipv4: points,
+  });
+  const dir = deps.outDir ?? join("data", "ipv6-firewall");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${new Date(startedAt).toISOString().replace(/[:.]/g, "-")}.json`);
+  writeFileSync(file, `${JSON.stringify(summary, null, 2)}\n`);
+  // A stop after the add may have left the rule behind.
+  if (exitCode !== 0 && (addTried || ruleId !== null || lists.some((l) => l.ours))) {
+    print(cleanup(rule));
+  }
+  print(`results: ${file}`);
+  print("session released");
+  return { exitCode, file, bodies };
+}
+
+async function main(): Promise<void> {
+  const args = process.argv;
+  const arg = (name: string) => {
+    const at = args.indexOf(name);
+    return at === -1 ? undefined : args[at + 1];
+  };
+  loadDotEnv();
+  const env = parseEnv();
+  registerSecrets(env);
+  if (env.DECO_MODE !== "live") {
+    console.log("live:ipv6-firewall talks to the real Deco: set DECO_MODE=live. Refusing to run.");
+    process.exitCode = 2;
+    return;
+  }
+  const port = arg("--port");
+  const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
+  try {
+    const { exitCode } = await runIpv6Firewall({
+      env,
+      db,
+      yes: args.includes("--yes"),
+      confirm: arg("--confirm"),
+      dryRun: args.includes("--dry-run"),
+      link: arg("--link"),
+      ip: arg("--ip"),
+      port: port === undefined ? undefined : Number(port),
+      outDir: join(env.DATA_DIR, "ipv6-firewall"),
+    });
+    process.exitCode = exitCode;
+  } finally {
+    closeDb(db);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err: unknown) => {
+    console.error(redact(err));
+    process.exitCode = 1;
+  });
+}

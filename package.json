@@ -13,6 +13,7 @@
     "live:canary-led": "node --experimental-strip-types scripts/live/canary-led.ts",
     "live:ipv6-writeback": "node --experimental-strip-types scripts/live/ipv6-writeback.ts",
     "live:ipv6-change": "node --experimental-strip-types scripts/live/ipv6-change.ts",
+    "live:ipv6-firewall": "node --experimental-strip-types scripts/live/ipv6-firewall.ts",
     "live:clients-verify": "node --experimental-strip-types scripts/live/clients-verify.ts",
     "live:ipv4": "node --experimental-strip-types scripts/live/ipv4.ts",
     "live:wifi-verify": "node --experimental-strip-types scripts/live/wifi-verify.ts"

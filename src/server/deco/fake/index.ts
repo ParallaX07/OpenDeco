@@ -63,6 +63,25 @@ const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
   // IPV4_SET: the partial {wan: {...}} bodies merge into the wan object (docs/protocol/wan.md 1.5).
   0x4005: { read: 0x4004, apply: mergeDeep },
+  // IPV6_FIREWALL_LIST_ADD / REMOVE (docs/protocol/ipv6.md): the router gives each new rule an id.
+  0x4231: {
+    read: 0x4230,
+    apply: (cur, p) => {
+      const have = listOf(cur, "firewall_list");
+      const next = Math.max(0, ...have.map((r) => Number(r.id) || 0)) + 1;
+      const added = (p.firewall_list as Rows).map((r, i) => ({ id: String(next + i), ...r }));
+      return { ...cur, firewall_list: [...have, ...added] };
+    },
+  },
+  0x4232: {
+    read: 0x4230,
+    apply: (cur, p) => ({
+      ...cur,
+      firewall_list: listOf(cur, "firewall_list").filter(
+        (r) => !(p.firewall_list as { id: string }[]).some((x) => x.id === String(r.id)),
+      ),
+    }),
+  },
   // MAC_CLONE_SET (wan.md section 2): the body is the whole setting, so it replaces the read:
   // {enable:false} drops an earlier mode and MAC.
   0x4227: { read: 0x4226, apply: (_cur, p) => p },
