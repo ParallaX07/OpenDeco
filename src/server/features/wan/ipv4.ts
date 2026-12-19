@@ -26,7 +26,7 @@ const nonEmpty = (v: string | undefined) => (v ? v : null);
 // Why a write would be refused right now, for the screen. The gate decides; this
 // only tells the user before they type the confirmation word.
 // Per screen: the grade is per body shape, so Ignore Ping and the Internet Settings form differ.
-function writeState(): Ipv4View["writable"] {
+function writeState(type: string | undefined): Ipv4View["writable"] {
   const entry = getEntry("IPV4_SET");
   const off =
     entry?.grade !== "m4-verified"
@@ -40,10 +40,16 @@ function writeState(): Ipv4View["writable"] {
       (shapes.every((s) => IPV4_SHAPE_GRADES[s] === "m4-verified") ? null : NOT_VERIFIED_HINT);
     return { ok: reason === null, reason };
   };
-  return {
-    ping: screen(["ping"]),
-    settings: screen(["mtu", "dns", "type-dynamic", "type-static", "type-pppoe", "static-address"]),
-  };
+  // The form's own shapes depend on the type being edited: PPPoE and Manual DNS are
+  // verified, the other types are not. The MTU Size field is graded apart (a PPPoE body
+  // always carries it, so it counts only when the value changes).
+  const own: Ipv4Shape[] =
+    type === "pppoe"
+      ? ["type-pppoe", "dns"]
+      : type === "static_ip"
+        ? ["type-static", "static-address", "dns"]
+        : ["type-dynamic", "dns"];
+  return { ping: screen(["ping"]), settings: screen(own), mtu: screen(["mtu"]) };
 }
 
 export async function loadIpv4(reads: Reads): Promise<Ipv4View> {
@@ -55,7 +61,7 @@ export async function loadIpv4(reads: Reads): Promise<Ipv4View> {
   const v6read = v6 ? ipv6ReadSchema.safeParse(v6.value) : undefined;
   return {
     ...readMeta([r, v6]),
-    writable: writeState(),
+    writable: writeState(wan?.dial_type),
     ignorePing,
     status: {
       connectionType: wan?.dial_type ?? null,
@@ -129,7 +135,7 @@ export async function saveIpv4(
     before = { "wan.enable_ping": ignorePing };
   } else {
     const plan = planSettings(req.settings, read, opts);
-    if (!plan.ok) return refuse("invalid", plan.why, "unsupported");
+    if (!plan.ok) return refuse("invalid", plan.why, plan.reason ?? "unsupported");
     ({ body, paths, restore, newKeys, before } = plan);
   }
   const spec: WriteSpec = {

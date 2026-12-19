@@ -2,9 +2,14 @@
 // docs/protocol/wan.md section 1.5-1.6 (app-derived (3.10.795): the app's per-type bodies). Never echo the whole IPV4_GET, never
 // `lan`, `service_info` or `ip_info.mac`, never a credential the user did not type.
 
-import { IPV4_TYPES, type Ipv4Read, type Ipv4Settings } from "../../../shared/schemas/ipv4.ts";
+import {
+  IPV4_TYPES,
+  NOT_VERIFIED_HINT,
+  type Ipv4Read,
+  type Ipv4Settings,
+} from "../../../shared/schemas/ipv4.ts";
 import type { WriteBody } from "../../deco/port.ts";
-import { classifyIpv4Params } from "../../gate/ipv4Body.ts";
+import { IPV4_SHAPE_GRADES, classifyIpv4Params } from "../../gate/ipv4Body.ts";
 import { getPath, leafPaths, sameValue } from "../../gate/verify.ts";
 
 type Obj = Record<string, unknown>;
@@ -65,7 +70,7 @@ export type Plan =
       // The body that puts the snapshot back, from the gate's own fresh read.
       restore: (snapshot: unknown) => WriteBody;
     }
-  | { ok: false; why: string };
+  | { ok: false; why: string; reason?: "unverified" };
 
 // `ip_info` is a setting only on Static IP or with manual DNS; otherwise the
 // Deco fills it from the ISP and it changes on its own.
@@ -124,7 +129,7 @@ export function planSettings(
   read: Ipv4Read,
   opts: { writeBack?: boolean } = {},
 ): Plan {
-  const no = (why: string): Plan => ({ ok: false, why });
+  const no = (why: string, reason?: "unverified"): Plan => ({ ok: false, why, reason });
   const was = settingsFromRead(read).settings;
   const wan0 = read.wan;
   if (!was || !wan0) return no("The current settings cannot be read, so nothing can be changed");
@@ -136,6 +141,14 @@ export function planSettings(
   if (next.connectionType !== was.connectionType) {
     return no(
       "Changing the connection type is not supported yet: the old type's settings could not be restored automatically. Use the Deco app.",
+    );
+  }
+  // An MTU change has never run on any Deco (the DNS and PPPoE shapes have): refused here with
+  // the reason, and again by the gate's state check, which sees the fresh read.
+  if (next.mtu !== was.mtu && IPV4_SHAPE_GRADES.mtu !== "m4-verified") {
+    return no(
+      `${NOT_VERIFIED_HINT}: MTU Size cannot be changed from the panel yet. Use the Deco app.`,
+      "unverified",
     );
   }
   const t = next.connectionType;

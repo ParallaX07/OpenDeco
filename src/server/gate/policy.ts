@@ -6,7 +6,7 @@ import type { Db } from "../db/client.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "../deco/denylist.ts";
 import { getEntry, type RegistryEntry } from "../deco/registry.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
-import { IPV4_SHAPE_GRADES, classifyIpv4Params } from "./ipv4Body.ts";
+import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
 import {
   ADVANCED_SHAPE_GRADES,
@@ -162,7 +162,7 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
     if (cls.kind === "refused") {
       throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${cls.why}`);
     }
-    const weak = cls.shapes.filter((x) => IPV4_SHAPE_GRADES[x] !== "m4-verified");
+    const weak = weakIpv4Shapes(cls.shapes);
     if (weak.length > 0 && !input.allowUnverified) {
       throw new GateRefusedError(
         "unverified",

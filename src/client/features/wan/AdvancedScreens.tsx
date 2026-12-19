@@ -68,16 +68,18 @@ function Shell(p: {
           <Skeleton className="h-40 w-full rounded-2xl" />
         ) : d ? (
           <>
-            <WritesOffNote area={p.area} show={!writesOn} />
-            {writesOn && !d.writable.ok && (
+            <WritesOffNote area={p.area} show={!writesOn && d.writable.ok} />
+            {!d.writable.ok && (
               <Alert className="rounded-xl border-0 bg-surface-2" data-testid="unwritable">
                 <Info aria-hidden />
                 <AlertDescription>
-                  {d.writable.reason}. The panel will refuse these changes.
+                  {d.writable.reason}. This screen is read-only: the panel does not send these
+                  changes until they have been verified on this Deco.
                 </AlertDescription>
               </Alert>
             )}
-            {p.children(writesOn)}
+            {/* Controls stay locked while the write is not verified, whatever DECO_WRITES says. */}
+            {p.children(writesOn && d.writable.ok)}
           </>
         ) : (
           <Unavailable error={p.q.error} />

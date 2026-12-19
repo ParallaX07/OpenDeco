@@ -26,7 +26,12 @@ import type { Grade } from "../deco/registry.ts";
 // entry is m4-verified since the first one; the policy, the job's state check and the
 // port each check the shape grade too, so the entry grade alone lets nothing through.
 // ping: m4-verified 2026-12-19 (jobs 52-54: written back, flipped true->false, restored;
-// PPPoE online and the account unchanged throughout). Nothing else has run on any Deco.
+// PPPoE online and the account unchanged throughout).
+// type-pppoe and dns: m4-verified 2026-12-19. Job 55 was a PPPoE write-back (the whole
+// type body with the current values), kept. Job 56 set Manual DNS on PPPoE (read back
+// false); job 57 was the automatic Revert, the same body from the snapshot, which put
+// Auto DNS back (read back true). Both on our M4 over Ethernet, PPPoE online throughout.
+// mtu, the other types and static-address have never run on any Deco.
 export type Ipv4Shape =
   | "ping"
   | "type-dynamic"
@@ -42,12 +47,19 @@ export const IPV4_SHAPE_GRADES: Readonly<Record<Ipv4Shape, Grade>> = {
   ping: "m4-verified",
   "type-dynamic": "inferred",
   "type-static": "inferred",
-  "type-pppoe": "inferred",
+  "type-pppoe": "m4-verified",
   mtu: "inferred",
-  dns: "inferred",
+  dns: "m4-verified",
   "static-address": "inferred",
   "type-change": "rejected",
 };
+
+// A body alone cannot show whether its MTU differs from the Deco's (a PPPoE body always
+// carries mtu_size), so the body-only checks (policy, port) leave `mtu` out of the
+// grade check and checkIpv4State, which holds the fresh read, adds it back only when
+// the value really changes. Every write goes through that state check.
+export const weakIpv4Shapes = (shapes: readonly Ipv4Shape[]): Ipv4Shape[] =>
+  shapes.filter((x) => x !== "mtu" && IPV4_SHAPE_GRADES[x] !== "m4-verified");
 
 export type Ipv4Class = { kind: "ok"; shapes: Ipv4Shape[] } | { kind: "refused"; why: string };
 
@@ -150,6 +162,9 @@ export function checkIpv4State(
       };
     }
   }
+  // An unchanged MTU is no MTU change: only a different (or unreported) value is the `mtu` shape.
+  const wasMtu = isObj(ipv4Read) && isObj(ipv4Read.wan) ? ipv4Read.wan.mtu_size : undefined;
+  const shapes = cls.shapes.filter((x) => x !== "mtu" || wasMtu !== wan.mtu_size);
   const lan = isObj(lanRead) && isObj(lanRead.lan_ip) ? lanRead.lan_ip : undefined;
   const lanNet =
     lan && typeof lan.ip === "string" && typeof lan.mask === "string"
@@ -168,7 +183,7 @@ export function checkIpv4State(
     const why = staticWanProblem(ip.ip as string, ip.mask as string, ip.gateway as string, lanNet);
     if (why) return { ok: false, why: `static address refused: ${why}` };
   }
-  return { ok: true, shapes: cls.shapes };
+  return { ok: true, shapes };
 }
 
 // Paths a rollback precondition skips: while the write left auto DNS on,

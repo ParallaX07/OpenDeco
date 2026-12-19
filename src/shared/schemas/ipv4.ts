@@ -170,6 +170,8 @@ export const ipv4ViewSchema = z.object({
   writable: z.object({
     ping: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
     settings: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
+    // MTU Size is graded apart: a PPPoE body always carries it.
+    mtu: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
   }),
   // `enable_ping`: true is "Ignore Ping from WAN" on.
   ignorePing: z.boolean().nullable(),

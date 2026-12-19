@@ -3,7 +3,7 @@
 // again, so promoting an entry grade alone can never let an unverified shape
 // through. Pure; it reads the body only.
 
-import { classifyIpv4Params, IPV4_SHAPE_GRADES } from "./ipv4Body.ts";
+import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
 import {
   ADVANCED_SHAPE_GRADES,
@@ -33,7 +33,7 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
   if (name === "IPV4_SET") {
     const cls = classifyIpv4Params(params);
     if (cls.kind === "refused") return `${name} body refused: ${cls.why}`;
-    return weak(cls.shapes.filter((x) => IPV4_SHAPE_GRADES[x] !== "m4-verified"));
+    return weak(weakIpv4Shapes(cls.shapes));
   }
   if (name === "WIRELESS_SET") {
     const cls = classifyWirelessParams(params);

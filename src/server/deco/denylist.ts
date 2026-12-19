@@ -136,8 +136,9 @@ export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
   0x4008,
   // IPV4_SET: enabled for Internet Connection by amendment, 2026-12-19 (decided written approval).
   // Every call needs the word `wan`; each shape keeps its own grade (gate/ipv4Body.ts
-  // IPV4_SHAPE_GRADES). Ignore Ping is m4-verified (2026-12-19, jobs 52-54); every other
-  // shape is still refused per shape unless scripts/live/ passes allowUnverified.
+  // IPV4_SHAPE_GRADES). m4-verified: Ignore Ping (jobs 52-54), PPPoE settings and DNS
+  // (jobs 55-57, 2026-12-19). MTU changes and the other types stay refused per shape
+  // unless scripts/live/ passes allowUnverified.
   0x4005,
 ]);
 

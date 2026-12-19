@@ -160,10 +160,14 @@ describe("per-shape grades at the port", () => {
         operation: "set",
         params: {
           wan: {
-            dial_type: "pppoe",
-            enable_auto_dns: false,
+            dial_type: "static_ip",
             mtu_size: 1480,
-            ip_info: { dns1: "1.1.1.1" },
+            ip_info: {
+              ip: "198.51.100.20",
+              mask: "255.255.255.0",
+              gateway: "198.51.100.1",
+              dns1: "1.1.1.1",
+            },
           },
         },
       },
@@ -174,7 +178,24 @@ describe("per-shape grades at the port", () => {
       );
     }
     expect(s.write).toHaveBeenCalledTimes(1);
-    await port.write("IPV4_SET", weak[0]!, { ticket: t, allowUnverified: true });
+    // PPPoE with Manual DNS is verified (jobs 55-57): the port sends it.
+    await port.write(
+      "IPV4_SET",
+      {
+        operation: "set",
+        params: {
+          wan: {
+            dial_type: "pppoe",
+            enable_auto_dns: false,
+            mtu_size: 1480,
+            ip_info: { dns1: "1.1.1.1" },
+          },
+        },
+      },
+      { ticket: t },
+    );
     expect(s.write).toHaveBeenCalledTimes(2);
+    await port.write("IPV4_SET", weak[0]!, { ticket: t, allowUnverified: true });
+    expect(s.write).toHaveBeenCalledTimes(3);
   });
 });

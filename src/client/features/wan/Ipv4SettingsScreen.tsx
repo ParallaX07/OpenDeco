@@ -131,7 +131,15 @@ function Form({
             {text("gateway", "Default Gateway", locked, f.register("gateway"))}
           </>
         )}
-        {text("mtu", "MTU Size", locked, { inputMode: "numeric", ...reg("mtu", true) })}
+        {text(
+          "mtu",
+          "MTU Size",
+          locked || !view.writable.mtu.ok,
+          { inputMode: "numeric", ...reg("mtu", true) },
+          view.writable.mtu.ok
+            ? undefined
+            : "MTU Size cannot be changed here yet: use the Deco app.",
+        )}
       </FieldGroup>
       <Card>
         {t !== "static_ip" && (

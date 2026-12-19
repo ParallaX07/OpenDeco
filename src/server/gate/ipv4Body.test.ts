@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { staticWanProblem } from "../../shared/schemas/ipv4.ts";
-import { checkIpv4State, classifyIpv4Params, ipv4SkipsPrecondition } from "./ipv4Body.ts";
+import {
+  checkIpv4State,
+  classifyIpv4Params,
+  IPV4_SHAPE_GRADES,
+  ipv4SkipsPrecondition,
+  weakIpv4Shapes,
+  type Ipv4Shape,
+} from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
 
 const wan = (w: object) => ({ wan: w });
@@ -138,6 +145,40 @@ describe("checkIpv4State", () => {
     expect(checkIpv4State(body, read({ dial_type: "static_ip" }), lan)).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe("the mtu shape counts only when the MTU changes", () => {
+  const pppoe = {
+    dial_type: "pppoe",
+    support_mtu_size: true,
+    enable_auto_dns: true,
+    mtu_size: 1480,
+  };
+  const read = { wan: { dial_type: "pppoe", mtu_size: 1480 } };
+  const lan = { lan_ip: { ip: "192.168.68.1", mask: "255.255.255.0" } };
+  const manual = { ...pppoe, enable_auto_dns: false, ip_info: { dns1: "1.1.1.1", dns2: "" } };
+
+  it("a PPPoE write-back and a PPPoE DNS change are m4-verified shapes", () => {
+    for (const body of [pppoe, manual]) {
+      const r = checkIpv4State(wan(body), read, lan);
+      expect(r.ok).toBe(true);
+      expect(weakIpv4Shapes((r as { shapes: Ipv4Shape[] }).shapes)).toEqual([]);
+    }
+  });
+  it("a changed (or unreported) MTU is the mtu shape, which is not verified", () => {
+    for (const rd of [
+      { wan: { dial_type: "pppoe", mtu_size: 1492 } },
+      { wan: { dial_type: "pppoe" } },
+    ]) {
+      const r = checkIpv4State(wan(pppoe), rd, lan) as { ok: true; shapes: Ipv4Shape[] };
+      expect(r.shapes).toContain("mtu");
+      expect(r.shapes.filter((x) => IPV4_SHAPE_GRADES[x] !== "m4-verified")).toEqual(["mtu"]);
+    }
+  });
+  it("the other types stay unverified whatever the MTU", () => {
+    const r = checkIpv4State(wan(dyn), { wan: { dial_type: "dynamic_ip", mtu_size: 1500 } }, lan);
+    expect(weakIpv4Shapes((r as { shapes: Ipv4Shape[] }).shapes)).toEqual(["type-dynamic"]);
   });
 });
 

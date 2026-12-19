@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   IPV4_CONFIRM,
   ipv4ViewSchema,
@@ -158,7 +158,7 @@ describe("GET /api/ipv4", () => {
     expect((await app.request("/api/ipv4")).status).toBe(401);
   });
 
-  it("shows the M4's PPPoE read: ping, status, form values; ping is writable, the form is not", async () => {
+  it("shows the M4's PPPoE read: ping, status, form values; ping and the PPPoE form are writable, MTU Size is not", async () => {
     const { api } = await mk({ gate: "prod" });
     const v = await view(api);
     expect(v).toMatchObject({
@@ -167,7 +167,8 @@ describe("GET /api/ipv4", () => {
       settings: { connectionType: "pppoe", autoDns: true, mtu: 1480, username: "user-1" },
       writable: {
         ping: { ok: true, reason: null },
-        settings: { ok: false, reason: "Not verified on this Deco yet" },
+        settings: { ok: true, reason: null },
+        mtu: { ok: false, reason: "Not verified on this Deco yet" },
       },
     });
     expect(v.settings).not.toHaveProperty("password");
@@ -230,6 +231,47 @@ describe("the PPPoE password never leaves the panel", () => {
   });
 });
 
+describe("the PPPoE password is in no log line", () => {
+  it("not on a normal write, a Revert, or a write that loses the account (stops writes)", async () => {
+    const lines: string[] = [];
+    const spies = (["log", "info", "warn", "error"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void lines.push(a.join(" "))),
+    );
+    try {
+      const ok = await mk({ gate: "prod" });
+      const v = await view(ok.api);
+      await save(ok.api, {
+        kind: "settings",
+        settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
+        version: v.version,
+        confirm: "wan",
+      });
+      await until(() => ok.deco.sent.length === 1);
+      await ok.gate.settled();
+      await ok.api("/api/jobs/1/revert", { method: "POST" });
+      await until(() => ok.deco.sent.length === 2);
+      await ok.gate.settled();
+      const lost = await mk({
+        gate: "prod",
+        deco: { afterSet: (get) => (get("INTERNET_GET").ipv4.user_info.password = "") },
+      });
+      const v2 = await view(lost.api);
+      await save(lost.api, {
+        kind: "ping",
+        ignorePing: false,
+        version: v2.version,
+        confirm: "wan",
+      });
+      await until(() => lost.deco.sent.length === 1);
+      await lost.gate.settled();
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join("\n")).not.toContain(SECRET);
+  });
+});
+
 describe("POST /api/ipv4/save", () => {
   it("the app's own gate sends a verified ping save (word, PPPoE guard, rollback watched)", async () => {
     const { api, deco, gate } = await mk({ gate: "prod" });
@@ -261,22 +303,71 @@ describe("POST /api/ipv4/save", () => {
     expect(afterWrite).toContain("read:INTERNET_GET");
   });
 
-  it("the app's own gate refuses an Internet Settings save as unverified, nothing sent", async () => {
-    const { api, deco } = await mk({ gate: "prod" });
+  it("the app's own gate sends a PPPoE DNS change and refuses an MTU change with the reason, nothing sent for it", async () => {
+    const { api, deco, gate } = await mk({ gate: "prod" });
     const v = await view(api);
-    for (const over of [{ mtu: 1400 }, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }]) {
-      const res = await save(api, {
-        kind: "settings",
-        settings: form(v, over),
-        version: v.version,
-        confirm: "wan",
-      });
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
-        reason: "unverified",
-        error: expect.stringMatching(/Not verified on this Deco yet/),
-      });
-    }
+    const mtu = await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400 }),
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(mtu.status).toBe(400);
+    expect(await mtu.json()).toMatchObject({
+      reason: "unverified",
+      error: expect.stringMatching(/Not verified on this Deco yet.*MTU Size/),
+    });
+    expect(deco.sent).toHaveLength(0);
+    // DNS and MTU together: the MTU still refuses it
+    const both = await save(api, {
+      kind: "settings",
+      settings: form(v, { mtu: 1400, autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(both.status).toBe(400);
+    expect(deco.sent).toHaveLength(0);
+    // Manual DNS on its own is m4-verified (jobs 56-57): sent, with the MTU unchanged
+    const dns = await save(api, {
+      kind: "settings",
+      settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
+      version: v.version,
+      confirm: "wan",
+    });
+    expect(dns.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent).toHaveLength(1);
+    expect(deco.sent[0]!.body.params).toEqual({
+      wan: {
+        dial_type: "pppoe",
+        support_mtu_size: true,
+        enable_auto_dns: false,
+        mtu_size: 1480,
+        ip_info: { dns1: "1.1.1.1", dns2: "9.9.9.9" },
+      },
+    });
+  });
+
+  it("the app's own gate stops an MTU change that bypasses the service: the job fails, nothing sent", async () => {
+    const { gate, deco } = await mk({ gate: "prod" });
+    const wan = {
+      dial_type: "pppoe",
+      support_mtu_size: true,
+      enable_auto_dns: true,
+      mtu_size: 1400,
+    };
+    const job = (await gate.submit({
+      area: "wan",
+      write: "IPV4_SET",
+      read: "IPV4_GET",
+      body: { operation: "set", params: { wan } },
+      paths: Object.keys(wan).map((k) => `wan.${k}`),
+      disruptive: true,
+      confirm: "wan",
+      restore: () => ({ operation: "set", params: { wan } }),
+    }).finished) as { state: string; error: string | null };
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/IPV4_SET shape mtu is below m4-verified/);
     expect(deco.sent).toHaveLength(0);
   });
 
@@ -385,26 +476,18 @@ describe("POST /api/ipv4/save", () => {
     });
   });
 
-  it("MTU on its own sends the whole body and restores the whole body", async () => {
-    const { api, deco, gate } = await mk();
+  it("an MTU change is refused by the service even where the gate allows unverified shapes", async () => {
+    const { api, deco } = await mk();
     const v = await view(api);
-    await save(api, {
+    const res = await save(api, {
       kind: "settings",
       settings: form(v, { mtu: 1400 }),
       version: v.version,
       confirm: "wan",
     });
-    await until(() => deco.sent.length === 1);
-    expect(deco.sent[0]!.body.params).toEqual({
-      wan: { dial_type: "pppoe", support_mtu_size: true, enable_auto_dns: true, mtu_size: 1400 },
-    });
-    await gate.settled();
-    const jobId = 1;
-    await api(`/api/jobs/${jobId}/revert`, { method: "POST" });
-    await until(() => deco.sent.length === 2);
-    expect(deco.sent[1]!.body.params).toEqual({
-      wan: { dial_type: "pppoe", support_mtu_size: true, enable_auto_dns: true, mtu_size: 1480 },
-    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: "unverified" });
+    expect(deco.sent).toHaveLength(0);
   });
 
   it("refuses what cannot be undone or has no body: a typed password, PPPoE moves, MTU over 1492", async () => {
@@ -528,7 +611,7 @@ describe("the gate checks IPV4_SET against the Deco's own reads", () => {
     gateDeps.allowUnverified = false;
     const job = (await s.finished) as { state: string; error: string | null };
     expect(job.state).toBe("failed");
-    expect(job.error).toMatch(/IPV4_SET shape type-pppoe, mtu is below m4-verified/);
+    expect(job.error).toMatch(/IPV4_SET shape mtu is below m4-verified/);
     expect(deco.sent).toHaveLength(0);
   });
 
@@ -666,7 +749,7 @@ describe("restores and credentials on the fake", () => {
     const v = await view(api);
     await save(api, {
       kind: "settings",
-      settings: form(v, { mtu: 1400 }),
+      settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
       version: v.version,
       confirm: "wan",
     });
@@ -687,7 +770,7 @@ describe("restores and credentials on the fake", () => {
     const v = await view(api);
     await save(api, {
       kind: "settings",
-      settings: form(v, { mtu: 1400 }),
+      settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
       version: v.version,
       confirm: "wan",
     });
@@ -704,7 +787,7 @@ describe("restores and credentials on the fake", () => {
     const v = await view(api);
     await save(api, {
       kind: "settings",
-      settings: form(v, { mtu: 1400 }),
+      settings: form(v, { autoDns: false, dns1: "1.1.1.1", dns2: "9.9.9.9" }),
       version: v.version,
       confirm: "wan",
     });
