@@ -12,7 +12,7 @@ import { policyRepo } from "../gate/policy.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { loadFixtures } from "./fake/fixtures.ts";
-import { startFakeDeco, type FakeDeco } from "./fake/index.ts";
+import { startFakeDeco, type FakeBehavior, type FakeDeco } from "./fake/index.ts";
 import { DecoSession } from "./session.ts";
 import { discover } from "./tdp.ts";
 
@@ -50,11 +50,15 @@ afterEach(async () => {
 });
 
 // The shipped fixture is our M4's on-read.
-async function start(ipv6: unknown = ON) {
+async function start(
+  ipv6: unknown = ON,
+  opts: { behavior?: Partial<FakeBehavior>; internet?: unknown } = {},
+) {
   const base = loadFixtures();
   const reads = new Map(base.reads);
   reads.set(OP_IPV6_GET, ipv6);
-  fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
+  if (opts.internet) reads.set(0x400c, opts.internet);
+  fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp }, behavior: opts.behavior });
 }
 
 const run = (over: Partial<Parameters<typeof runIpv6Change>[0]> = {}) =>
@@ -231,5 +235,147 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     expect(r.exitCode).toBe(1);
     expect(fake!.stats.writes).toBe(0);
     expect(lines.join("\n")).toMatch(/unconfirmed/);
+  });
+
+  describe("the cycle steps: change, read back, restore, read back (one run)", () => {
+    const allow = (shape: string) => ({ allowShapes: [shape, "unknown"] });
+    const cases = [
+      {
+        step: "pd-off",
+        allow: "pd-off",
+        extra: {},
+        want: (r: any) => r.wan.enable_prefix_delegation === false,
+        // the changed key in the first full body
+        key: (p: any) => p.wan.enable_prefix_delegation === false,
+      },
+      {
+        step: "dns-manual",
+        allow: "dns-manual",
+        extra: { dns1: "2001:db8::53", dns2: "2001:db8::54" },
+        want: (r: any) => r.wan.enable_auto_dns === false && r.wan.ip_info.dns1 === "2001:db8::53",
+        key: (p: any) => p.wan.ip_info?.dns1 === "2001:db8::53" && p.wan.enable_auto_dns === false,
+      },
+      {
+        step: "get-addr",
+        allow: "get-addr-other",
+        extra: { to: "stateful" },
+        want: (r: any) => r.wan.get_addr_type === "stateful",
+        key: (p: any) => p.wan.get_addr_type === "stateful",
+      },
+      {
+        step: "assigned-other",
+        allow: "assigned-nd-proxy-rdnss",
+        extra: { to: "nd_proxy" },
+        want: (r: any) => r.lan.assigned_type === "nd_proxy",
+        key: (p: any) => p.lan?.assigned_type === "nd_proxy",
+      },
+      {
+        step: "assigned-other",
+        allow: "assigned-nd-proxy-rdnss",
+        extra: { to: "rdnss" },
+        want: (r: any) => r.lan.assigned_type === "rdnss",
+        key: (p: any) => p.lan?.assigned_type === "rdnss",
+      },
+    ];
+
+    for (const c of cases) {
+      it(`${c.step} ${JSON.stringify(c.extra)}: changed, read back, restored, read back; IPv4 checked three times`, async () => {
+        await start();
+        const r = await run({ step: c.step, ...c.extra, ...allow(c.allow) });
+        expect(r.exitCode, lines.join("\n")).toBe(0);
+        // two requests each way on this firmware (no wan_version)
+        expect(fake!.stats.writes).toBe(4);
+        expect(r.bodies).toHaveLength(2);
+        expect((r.bodies as any[]).some((b) => c.key(b.params))).toBe(true);
+        const saved = JSON.parse(readFileSync(r.file!, "utf8"));
+        expect(saved.cycle).toBe(true);
+        expect(saved.jobs.map((j: { state: string }) => j.state)).toEqual(Array(4).fill("done"));
+        expect(saved.ipv4.points.map((p: { label: string }) => p.label)).toEqual([
+          "before the change",
+          "after the change",
+          "after the restore",
+        ]);
+        for (const p of saved.ipv4.points) {
+          expect(p).toMatchObject({ dial_status: "connected", inet_status: "online" });
+        }
+        // the change really happened in between (the log shows it) and the end is the original
+        expect(lines.join("\n")).toContain("IPV6_GET after the change");
+        expect(c.want(JSON.parse(JSON.stringify(saved.finalRead)))).toBe(false);
+        expect(saved.finalRead.wan).toMatchObject({
+          dial_type: "pppoev6",
+          get_addr_type: "auto",
+          enable_prefix_delegation: true,
+          enable_auto_dns: true,
+        });
+        expect(saved.finalRead.lan.assigned_type).toBe("slaac");
+        expect(lines.join("\n")).toContain("restored: the final read matches the original");
+      });
+    }
+
+    it("is refused without --allow-shape for each shape, nothing sent", async () => {
+      await start();
+      const r = await run({ step: "pd-off" });
+      expect(r.exitCode).toBe(2);
+      expect(fake!.stats.writes).toBe(0);
+      expect(lines.join("\n")).toMatch(/pd-off/);
+    });
+
+    it("--dry-run prints the change and the restore bodies, and writes nothing", async () => {
+      await start();
+      const r = await run({
+        step: "pd-off",
+        ...allow("pd-off"),
+        dryRun: true,
+        link: undefined,
+        confirm: undefined,
+      });
+      expect(r.exitCode).toBe(0);
+      expect(fake!.stats.writes).toBe(0);
+      const out = lines.join("\n");
+      expect(out).toContain("to put the original back");
+      expect(out).toContain('"enable_prefix_delegation":false');
+      expect(out).toContain('"enable_prefix_delegation":true');
+    });
+
+    it("refuses when IPv6 is off, and a step that is not a change or lacks its argument", async () => {
+      await start({ enable_ipv6: false });
+      expect((await run({ step: "pd-off", ...allow("pd-off") })).exitCode).toBe(1);
+      expect(fake!.stats.writes).toBe(0);
+      await fake!.stop();
+      await start();
+      for (const over of [
+        { step: "get-addr", to: "auto" }, // already that
+        { step: "get-addr", to: "bogus" },
+        { step: "assigned-other", to: "slaac" },
+        { step: "dns-manual" },
+        { step: "dns-manual", dns1: "not-an-address" },
+        { step: "pd-off", dns1: "2001:db8::1" },
+      ]) {
+        const r = await run({ ...over, allowShapes: ["get-addr-other", "dns-manual", "unknown"] });
+        expect(r.exitCode, JSON.stringify(over)).not.toBe(0);
+      }
+      expect(fake!.stats.writes).toBe(0);
+    });
+
+    it("stops at once when the change does not stick: no restore, no retry", async () => {
+      await start(ON, { behavior: { writesStick: false } });
+      const r = await run({ step: "pd-off", ...allow("pd-off") });
+      expect(r.exitCode).toBe(1);
+      expect(lines.join("\n")).toMatch(/STOPPED/);
+      // the first request was sent; nothing after it
+      expect(fake!.stats.writes).toBe(1);
+      expect(lines.join("\n")).toContain("The original settings, to set back by hand");
+      expect(policyRepo.stopped(t.db)).toBeTruthy();
+    });
+
+    it("stops before anything is sent when IPv4 is not connected and online", async () => {
+      const net = structuredClone(loadFixtures().reads.get(0x400c)) as any;
+      net.ipv4.dial_status = "disconnected";
+      await start(ON, { internet: net });
+      const r = await run({ step: "pd-off", ...allow("pd-off") });
+      expect(r.exitCode).toBe(1);
+      expect(fake!.stats.writes).toBe(0);
+      expect(lines.join("\n")).toMatch(/STOPPED: IPv4 is not connected and online before/);
+    });
   });
 });
