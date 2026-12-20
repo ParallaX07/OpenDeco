@@ -5,10 +5,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { runIpv6Change } from "../../../scripts/live/ipv6-change.ts";
+import { outageText, runIpv6Change } from "../../../scripts/live/ipv6-change.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { policyRepo } from "../gate/policy.ts";
+import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { loadFixtures } from "./fake/fixtures.ts";
@@ -38,6 +39,11 @@ beforeEach(() => {
     lockNeverClosedCutoffMs: 80,
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
+    rollbackConfirmMs: 400,
+    rollbackCheckRetryMs: 10,
+    rollbackCheckSettleMs: 30,
+    rollbackBootGraceMs: 60_000,
+    liveKeepPollMs: 20,
   });
 });
 afterEach(async () => {
@@ -61,9 +67,27 @@ async function start(
   fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp }, behavior: opts.behavior });
 }
 
-const run = (over: Partial<Parameters<typeof runIpv6Change>[0]> = {}) =>
-  runIpv6Change({
+const run = (
+  over: Partial<Parameters<typeof runIpv6Change>[0]> & {
+    keep?: "keep" | "revert" | "none";
+    dnsOk?: boolean;
+  } = {},
+) => {
+  const { keep, dnsOk, ...rest } = over;
+  return runIpv6Change({
+    ask: (q, signal) => {
+      if (q.startsWith("keep")) {
+        if (keep === "none") {
+          return new Promise<string>((_, no) => signal?.addEventListener("abort", () => no()));
+        }
+        return Promise.resolve(keep ?? "keep");
+      }
+      return Promise.resolve("");
+    },
+    probe: { ping: async () => "reply", resolve: async () => dnsOk ?? true },
+    allowIpv6On: true,
     env: LIVE,
+    panelRunning: async () => false,
     db: t.db,
     step: "off",
     yes: true,
@@ -81,8 +105,9 @@ const run = (over: Partial<Parameters<typeof runIpv6Change>[0]> = {}) =>
       sessions.push(session);
       return session;
     },
-    ...over,
+    ...rest,
   });
+};
 
 const saveOnSnapshot = () =>
   snapshotsRepo.insert(t.db, {
@@ -110,18 +135,18 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     expect(lines.join("\n")).toContain("IPv4 after the step");
   });
 
-  it("--step assigned: a real change from on, two jobs in the M4 order", async () => {
+  it("--step assigned: a real change from on, one job of two requests in the M4 order", async () => {
     await start();
     const r = await run({ step: "assigned", to: "dhcpv6" });
     expect(r.exitCode).toBe(0);
     expect(r.bodies).toHaveLength(2);
     expect(fake!.stats.writes).toBe(2);
     const saved = JSON.parse(readFileSync(r.file!, "utf8"));
-    expect(saved.jobs.map((j: { state: string }) => j.state)).toEqual(["done", "done"]);
+    expect(saved.jobs.map((j: { state: string }) => j.state)).toEqual(["done"]);
     expect(saved.finalRead.lan.assigned_type).toBe("dhcpv6");
   });
 
-  it("--step on: off -> on from the last on-snapshot, two jobs", async () => {
+  it("--step on: off -> on from the last on-snapshot, one job of two requests", async () => {
     await start({ enable_ipv6: false });
     saveOnSnapshot();
     const r = await run({ step: "on" });
@@ -165,6 +190,97 @@ describe("live:ipv6-change (against the fake Deco)", () => {
       await fake!.stop();
       fake = undefined;
     }
+  });
+
+  it("the go-ahead names the worst-case outage before an automatic revert", async () => {
+    await start();
+    const r = await run({ step: "off", keep: "keep" });
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    expect(lines.join("\n")).toContain(outageText());
+    // the deadline bounds it (a check with an unknown step never reverts early)
+    expect(outageText()).toMatch(/about \d+-\d+ s after the write \(up to about \d+ s/);
+    const restore = overrideLimits({
+      lockNeverClosedCutoffMs: 25_000,
+      rollbackCheckSettleMs: 30_000,
+      rollbackConfirmMs: 90_000,
+      postWriteLockoutMs: 150_000,
+    });
+    try {
+      expect(outageText()).toContain("about 55-115 s after the write (up to about 240 s");
+    } finally {
+      restore();
+    }
+  });
+
+  it("refuses to start while the live database has a job in flight or waiting for Keep or Revert, or a panel runs", async () => {
+    await start();
+    const mk = (patch: Parameters<typeof writeJobsRepo.update>[2]) => {
+      const id = writeJobsRepo.create(t.db, {
+        area: "ipv6",
+        name: "IPV6_SET",
+        opcode: OP_IPV6_GET + 1,
+        disruptive: true,
+        requestJson: "{}",
+        mode: "live",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      writeJobsRepo.update(t.db, id, patch, 1);
+      return id;
+    };
+    const pending = mk({ state: "done", rollbackState: "pending" });
+    let r = await run({ step: "off" });
+    expect(r.exitCode).not.toBe(0);
+    expect(lines.join("\n")).toMatch(new RegExp(`job ${pending} still waits for Keep or Revert`));
+    writeJobsRepo.update(t.db, pending, { rollbackState: "kept" }, 2);
+    const moving = mk({ state: "sending" });
+    r = await run({ step: "off" });
+    expect(r.exitCode).not.toBe(0);
+    expect(lines.join("\n")).toMatch(new RegExp(`job ${moving} is still in flight`));
+    writeJobsRepo.update(t.db, moving, { state: "failed" }, 2);
+    r = await run({ step: "off", panelRunning: async () => true });
+    expect(r.exitCode).not.toBe(0);
+    expect(lines.join("\n")).toMatch(/a panel server is running/);
+    expect(fake!.stats.writes).toBe(0);
+    expect(fake!.stats.connections).toBe(0);
+  });
+
+  it("--step on is refused without --allow-ipv6-on: nothing sent, no login", async () => {
+    await start({ enable_ipv6: false });
+    saveOnSnapshot();
+    const r = await run({ step: "on", allowIpv6On: false });
+    expect(r.exitCode).toBe(2);
+    expect(fake!.stats.writes).toBe(0);
+    expect(fake!.stats.connections).toBe(0);
+    expect(lines.join("\n")).toMatch(/offline on 19 Dec 2026/);
+  });
+
+  it("a failed connectivity check reverts the change on its own and exits 1", async () => {
+    await start();
+    const r = await run({ step: "assigned", to: "dhcpv6", keep: "none", dnsOk: false });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/REVERTED|reverted/i);
+    // the change (2 requests) plus its restore (2 requests)
+    expect(fake!.stats.writes).toBe(4);
+  });
+
+  it("--step off whose check fails is not reverted by turning IPv6 on: STOPPED, writes stopped, nothing more sent", async () => {
+    await start();
+    const r = await run({ step: "off", keep: "none", dnsOk: false });
+    expect(r.exitCode).toBe(1);
+    const text = lines.join("\n");
+    expect(text).toMatch(/STOPPED: writes were stopped during the run/);
+    expect(text).toContain("an automatic revert never turns IPv6 back on");
+    expect(text).not.toMatch(/REVERTED/);
+    expect(fake!.stats.writes).toBe(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("a write that does not stick leaves writes stopped in the panel", async () => {
+    await start(ON, { behavior: { writesStick: false } });
+    const r = await run({ step: "pd-off", allowShapes: ["pd-off", "unknown"] });
+    expect(r.exitCode).toBe(1);
+    expect(policyRepo.stopped(t.db)).toMatchObject({ jobId: expect.any(Number) });
   });
 
   it("--allow-shape names the unverified shape a run may send (dry run)", async () => {
@@ -289,7 +405,8 @@ describe("live:ipv6-change (against the fake Deco)", () => {
         expect((r.bodies as any[]).some((b) => c.key(b.params))).toBe(true);
         const saved = JSON.parse(readFileSync(r.file!, "utf8"));
         expect(saved.cycle).toBe(true);
-        expect(saved.jobs.map((j: { state: string }) => j.state)).toEqual(Array(4).fill("done"));
+        // one job for the change, one for the restore (two requests each)
+        expect(saved.jobs.map((j: { state: string }) => j.state)).toEqual(["done", "done"]);
         expect(saved.ipv4.points.map((p: { label: string }) => p.label)).toEqual([
           "before the change",
           "after the change",
@@ -311,6 +428,21 @@ describe("live:ipv6-change (against the fake Deco)", () => {
         expect(lines.join("\n")).toContain("restored: the final read matches the original");
       });
     }
+
+    it("a restore whose post-revert check fails stops writes and never sends the change again", async () => {
+      await start();
+      const r = await run({
+        step: "pd-off",
+        ...allow("pd-off"),
+        // the line is fine until the restore has gone out, then DNS fails for good
+        probe: { ping: async () => "reply", resolve: async () => fake!.stats.writes < 3 },
+      });
+      expect(r.exitCode, lines.join("\n")).toBe(1);
+      // the change's two requests, then the Revert's two; nothing after
+      expect(fake!.stats.writes).toBe(4);
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(/the line is not back after the revert/);
+      expect(lines.join("\n")).toMatch(/STOPPED/);
+    });
 
     it("is refused without --allow-shape for each shape, nothing sent", async () => {
       await start();
@@ -362,8 +494,8 @@ describe("live:ipv6-change (against the fake Deco)", () => {
       const r = await run({ step: "pd-off", ...allow("pd-off") });
       expect(r.exitCode).toBe(1);
       expect(lines.join("\n")).toMatch(/STOPPED/);
-      // the first request was sent; nothing after it
-      expect(fake!.stats.writes).toBe(1);
+      // the change's one job (two requests) was sent; nothing after it
+      expect(fake!.stats.writes).toBe(2);
       expect(lines.join("\n")).toContain("The original settings, to set back by hand");
       expect(policyRepo.stopped(t.db)).toBeTruthy();
     });

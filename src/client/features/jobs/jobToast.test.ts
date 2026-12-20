@@ -76,6 +76,7 @@ describe("showJobToast", () => {
         deadline: 1,
         reason: null,
         restoreJobId: null,
+        revertConfirm: null,
         check: {
           checkedAt: 1,
           ok: true,
@@ -86,7 +87,8 @@ describe("showJobToast", () => {
     showJobToast(job, 42, () => {}, { keep, revert });
     const [text, opts] = vi.mocked(toast.warning).mock.calls[0]!;
     expect(text).toContain("Reverting in 42 s");
-    expect(opts).toMatchObject({ duration: Infinity, description: "DNS ok" });
+    // sonner drops a cancel click on a toast that is not dismissible: Revert would do nothing
+    expect(opts).toMatchObject({ duration: Infinity, description: "DNS ok", dismissible: true });
     (opts!.action as { label: string; onClick: () => void }).onClick();
     (opts!.cancel as { label: string; onClick: () => void }).onClick();
     expect(keep).toHaveBeenCalled();
@@ -96,7 +98,14 @@ describe("showJobToast", () => {
   it("before the countdown starts it says it waits for the Deco", () => {
     const job = makeJob({
       state: "done",
-      rollback: { state: "pending", deadline: null, reason: null, restoreJobId: null, check: null },
+      rollback: {
+        state: "pending",
+        deadline: null,
+        reason: null,
+        restoreJobId: null,
+        check: null,
+        revertConfirm: null,
+      },
     });
     showJobToast(job, null, () => {});
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Waiting for the Deco");

@@ -1,7 +1,7 @@
 import { Outlet } from "@tanstack/react-router";
 import { SessionBanner } from "@/features/session/SessionBanner";
 import { SessionDialogs } from "@/features/session/SessionDialogs";
-import { useJobSync } from "@/features/jobs/WriteStatus";
+import { RevertConfirm, useJobSync } from "@/features/jobs/WriteStatus";
 import { BottomTabs } from "./BottomTabs";
 import { ModeChip } from "./ModeChip";
 import { Sidebar } from "./Sidebar";
@@ -32,6 +32,7 @@ export function AppFrame() {
         <BottomTabs />
       </div>
       <SessionDialogs />
+      <RevertConfirm />
     </div>
   );
 }

@@ -23,8 +23,19 @@ import { limits } from "../limits.ts";
 import { log } from "../log.ts";
 import { writeJobsRepo, type WriteJobRow } from "../repos/writeJobsRepo.ts";
 import { writeAudit } from "./audit.ts";
+import { GateRefusedError } from "./policy.ts";
 
-export type RollbackReason = "user" | "timeout" | "check_failed" | "boot";
+// partial: the job was left part-way (a later request failed or a restart came in between).
+// partial: a later request of a multi-request job failed after request 1 went through.
+// verify_failed: every request went through but the read-back (or the PPPoE check)
+// failed; the snapshot is sent back and writes stop after it.
+export type RollbackReason =
+  | "user"
+  | "timeout"
+  | "check_failed"
+  | "boot"
+  | "partial"
+  | "verify_failed";
 
 export type RollbackDeps = {
   db: Db;
@@ -160,6 +171,13 @@ export function createRollback(deps: RollbackDeps): Rollback {
     begin,
 
     keep(id) {
+      // With a check wired, Keep needs its latest result to have passed: a failing or
+      // unknown line is never kept (the panel and the scripts ask again).
+      const now0 = writeJobsRepo.get(db, id);
+      if (deps.check && now0?.rollbackState === "pending") {
+        const why = keepBlocked(now0);
+        if (why) throw new GateRefusedError("check_not_passed", why);
+      }
       clearTimer(id);
       const job = writeJobsRepo.moveRollback(db, id, "pending", { rollbackState: "kept" }, now());
       if (job) audit(job, "rollback: kept");
@@ -191,6 +209,18 @@ export function createRollback(deps: RollbackDeps): Rollback {
       }
     },
   };
+}
+
+// Why Keep Changes is refused for a pending job, or null when its latest connectivity
+// check passed (every step known, none failed).
+export function keepBlocked(job: WriteJobRow): string | null {
+  const c = parseCheck(job.rollbackCheckJson);
+  if (!c) return "the connectivity check has not run yet; wait for it, or Revert";
+  if (!c.ok) return "the connectivity check fails; Revert, or wait for the automatic revert";
+  if (c.steps.some((s) => s.status === "unknown")) {
+    return "the connectivity check could not reach the Deco yet; wait for it, or Revert";
+  }
+  return null;
 }
 
 export const parseCheck = (json: string | null): ConnectivityResult | null => {

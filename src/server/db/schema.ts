@@ -69,6 +69,12 @@ export const writeJobs = sqliteTable(
     // paths and the values they must read back as (JSON). They hold raw
     // values, so they are never served by the API.
     requestJson: text("request_json").notNull(),
+    // Requests sent before request_json inside this same job, in order (JSON array of
+    // bodies; null for a one-request job): the app's two-request IPv6 change. request_json
+    // is the last request and the one verified. requests_sent counts the requests the
+    // Deco acknowledged, so a restart can tell a job left part-way.
+    leadJson: text("lead_json"),
+    requestsSent: integer("requests_sent").notNull().default(0),
     readName: text("read_name").notNull().default(""),
     pathsJson: text("paths_json").notNull().default("[]"),
     expectedJson: text("expected_json").notNull().default("{}"),

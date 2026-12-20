@@ -29,6 +29,51 @@ describe("registry", () => {
     expect(getEntry("AUTO_LED_SET")?.guarded).toBe(false);
   });
 
+  // Every write that can cut the internet or the LAN is watched (Keep Changes / Revert, with the
+  // snapshot sent back on a failed connectivity check or no answer). IPV6_SET was not, and
+  // turning IPv6 on took the user's PPPoE line down (19 Dec 2026). The set is explicit: it is
+  // the guarded writes that re-dial the WAN or re-address the LAN. A write not built yet is
+  // skipped here, so adding its registry entry without `rollback: true` fails this test.
+  const CUTS_THE_LINE = [
+    "IPV4_SET",
+    "IPV6_SET",
+    "MAC_CLONE_SET",
+    "FIXED_WAN_PORT_SET",
+    "VLAN_SET",
+    "IPTV_SET",
+    "LAN_IP_SET",
+    "DHCP_SET",
+    "SMART_DHCP_SET",
+    "WAN_SET",
+    "DSL_WAN_SET",
+    "WAN_ISP_SET",
+    "WAN_PROFILE_ADD",
+    "WAN_PROFILE_MODIFY",
+    "WAN_PROFILE_DELETE",
+    "WAN_INFO_SET",
+    "LTE_BACKUP_SET",
+    "COMBO_PORT_SWITCH",
+  ];
+  it("every write that can cut the internet or the LAN has rollback: true", () => {
+    const guardedNames = new Set(GUARDED.values());
+    for (const name of CUTS_THE_LINE)
+      expect(guardedNames.has(name), `${name} is guarded`).toBe(true);
+    for (const name of CUTS_THE_LINE) {
+      const e = getEntry(name);
+      if (e) expect(e.rollback, `${name} needs rollback: true`).toBe(true);
+    }
+    expect(getEntry("IPV6_SET")?.rollback).toBe(true);
+    // The Internet Connection areas, whatever the write's name.
+    for (const e of REGISTRY) {
+      if (
+        e.kind === "write" &&
+        ["wan", "ipv6", "mac-clone", "wan-port", "iptv"].includes(e.area!)
+      ) {
+        expect(e.rollback, `${e.name} (area ${e.area}) needs rollback: true`).toBe(true);
+      }
+    }
+  });
+
   it("seeds every m4-read opcode of the sweep that the app's table knows, as a read", () => {
     const rows = [...capabilities.matchAll(/^\| 0x([0-9A-F]{4}) \| `[^`]+` \| m4-read/gm)].map(
       (m) => parseInt(m[1]!, 16),

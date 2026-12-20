@@ -143,3 +143,34 @@ export function ipv6Shapes(params: unknown): Ipv6Shape[] {
 
 export const weakIpv6Shapes = (params: unknown): Ipv6Shape[] =>
   ipv6Shapes(params).filter((s) => IPV6_SHAPE_GRADES[s] !== "m4-verified");
+
+// The direction rule for an IPV6_SET revert (19 Dec 2026: turning IPv6 on took this line's
+// IPv4 PPPoE offline; turning it off in the Deco app brought it back). A revert toward IPv6
+// off may run on its own; a revert that would turn IPv6 ON (the forward write turned it off)
+// never does: only the user's own Revert, after a confirm naming the outage.
+// `current` (the Deco's latest read) counts too: an undo of an on -> on change sent
+// while the Deco reports IPv6 off would turn it on just the same.
+export const ipv6RevertTurnsOn = (
+  forwardParams: unknown,
+  snapshot: unknown,
+  current?: unknown,
+): boolean =>
+  isObj(snapshot) &&
+  snapshot.enable_ipv6 === true &&
+  ((isObj(forwardParams) && forwardParams.enable_ipv6 === false) ||
+    (isObj(current) && current.enable_ipv6 === false));
+
+// Whether an IPV6_SET restore (lead requests and body) sends enable_ipv6: true.
+export const ipv6RestoreSetsOn = (
+  write: string,
+  body: { params?: unknown } | undefined,
+  lead: readonly { params?: unknown }[] | undefined,
+): boolean =>
+  write === "IPV6_SET" &&
+  [...(lead ?? []), ...(body ? [body] : [])].some(
+    (b) => isObj(b.params) && b.params.enable_ipv6 === true,
+  );
+
+// Why an automatic revert of an on -> off change was not sent (writes stop with it).
+export const IPV6_NO_AUTO_ON =
+  "IPv6 was turned off, and an automatic revert never turns IPv6 back on (turning it on took this line's internet down on 19 Dec 2026). Check the internet and IPv6 in the Deco app; turn IPv6 on there, or with Revert in the panel, only if you need it";

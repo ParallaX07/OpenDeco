@@ -1,5 +1,5 @@
-// IPv6 service: the status and settings view, the settings write (one or two
-// gate jobs) and the IPv6 firewall list. Reads go through the read layer;
+// IPv6 service: the status and settings view, the settings write (one watched
+// gate job, one or two requests) and the IPv6 firewall list. Reads go through the read layer;
 // every write goes through the gate with the registry's typed confirmation.
 
 import {
@@ -21,8 +21,7 @@ import type { WriteBody } from "../../deco/port.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import type { WriteJobRow } from "../../repos/writeJobsRepo.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
-import { leafPaths, pickPaths, sameValue } from "../../gate/verify.ts";
-import { log } from "../../log.ts";
+import { leafPaths, sameValue } from "../../gate/verify.ts";
 import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 import { buildSetBody } from "./body.ts";
@@ -175,8 +174,7 @@ export type Started =
   | {
       ok: true;
       jobId: number;
-      // In order. A change that needs two requests queues both at once; the
-      // second is refused by its own precondition if the first did not apply.
+      // One job per change (a two-request IPv6 change is still one job).
       jobIds: number[];
       warning: string | null;
       finished: Promise<WriteJobRow[]>;
@@ -198,10 +196,6 @@ export function fromGate(err: unknown): Started {
 
 type Deps = { reads: Reads; gate: Pick<Gate, "submit" | "check"> };
 
-const MANUAL_RESTORE =
-  'Set it back in the Deco app (Internet Connection, IPv6), or send {"enable_ipv6":false}.';
-const STEP1_APPLIED = `Step 1 of 2 may be applied, so the Deco may be half configured: read IPv6 in the Deco app before changing anything. ${MANUAL_RESTORE}`;
-
 const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {}): WriteSpec => ({
   area: "ipv6",
   write: "IPV6_SET",
@@ -214,11 +208,25 @@ const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {
   ...over,
 });
 
-// Saves the settings form. `version` is the token of the read the form was built from: the
-// gate refuses if the Deco's read differs. A change that needs two requests
-// (the app's "older + lan" order) queues two gate jobs at once; the second
-// carries a precondition that the first's keys still hold, so it sends nothing
-// if the first failed or never applied.
+// The requests that put an IPV6_GET read back, in the M4's order: IPv6 off gives
+// {enable_ipv6:false}; IPv6 on gives the two-request on order (buildSetBody). Throws
+// when the read is a state the builder cannot express (then nothing is put back
+// automatically).
+export function restoreBodies(snapshot: unknown): WriteBody[] {
+  const read = ipv6ReadSchema.safeParse(snapshot);
+  if (!read.success) throw new Error("the IPv6 read cannot be parsed");
+  const { settings, note } = settingsFromRead(read.data);
+  if (!settings) throw new Error(note ?? "the IPv6 settings cannot be read");
+  const built = buildSetBody(settings, read.data);
+  if (!built.ok) throw new Error(built.why);
+  return built.bodies;
+}
+
+// Saves the settings form as ONE gate job, even when the M4 needs two requests (the
+// app's "older + lan" order): the gate sends them in order, verifies after the last and
+// watches the line (Keep Changes / Revert). A failed check or no answer sends the saved
+// settings back; a revert that would turn IPv6 on is left to the user. `version` is the
+// token of the read the form was built from: the gate refuses if the Deco's read differs.
 export async function saveSettings(
   { reads, gate }: Deps,
   req: { settings: Ipv6Settings; version: string; confirm: string },
@@ -235,59 +243,41 @@ export async function saveSettings(
   const basedOn = ipv6ReadSchema.parse(current);
   const built = buildSetBody(req.settings, basedOn);
   if (!built.ok) return refuse("invalid", built.why, "unsupported");
-  // Only an off -> on change adds keys the saved snapshot lacks.
-  const allowNewKeys = !basedOn.enable_ipv6 && req.settings.enabled;
-  const [first, ...rest] = built.bodies;
-  // Every request of the change is checked before the first is sent, so a later
-  // one the gate refuses (an unverified shape) cannot leave the Deco half changed.
+  // The undo is the current state. Turning IPv6 off never needs one to be safe (its revert
+  // is never automatic); any other change is refused when the current state cannot be put back.
+  let restore: (() => WriteBody[]) | undefined;
   try {
-    for (const body of built.bodies) {
-      gate.check(ipv6Spec(body, req.confirm, { allowNewKeys }));
-    }
+    restoreBodies(current);
+    restore = () => restoreBodies(current);
   } catch (err) {
-    return fromGate(err);
-  }
-  const started: ReturnType<Gate["submit"]>[] = [];
-  try {
-    started.push(
-      gate.submit(
-        ipv6Spec(first!, req.confirm, {
-          allowNewKeys,
-          expectedBefore: { read: "IPV6_GET", value: current },
-        }),
-      ),
-    );
-  } catch (err) {
-    return fromGate(err);
-  }
-  let warning: string | null = null;
-  let previous = first!;
-  for (const body of rest) {
-    try {
-      started.push(
-        gate.submit(
-          ipv6Spec(body, req.confirm, {
-            allowNewKeys,
-            expectedPaths: {
-              read: "IPV6_GET",
-              values: pickPaths(previous.params, leafPaths(previous.params)),
-            },
-            failureNote: STEP1_APPLIED,
-          }),
-        ),
+    if (built.kind !== "off") {
+      return refuse(
+        "conflict",
+        `The current IPv6 settings cannot be put back automatically (${err instanceof Error ? err.message : "unknown"}), so the panel will not change them. Use the Deco app.`,
+        "no_undo",
       );
-      previous = body;
-    } catch (err) {
-      warning = `The second request was refused (${err instanceof Error ? err.message : "error"}). ${STEP1_APPLIED}`;
-      log.error("the second IPv6 request was not queued", err);
-      break;
     }
   }
-  const finished = Promise.all(started.map((s) => s.finished)).finally(() =>
-    reads.invalidate("IPV6_GET", "INTERNET_GET", "IPV4_GET", "IPV6_FIREWALL_LIST_GET"),
-  );
-  const jobIds = started.map((s) => s.jobId);
-  return { ok: true, jobId: jobIds[0]!, jobIds, warning, finished };
+  const body = built.bodies.at(-1)!;
+  const spec = ipv6Spec(body, req.confirm, {
+    leadRequests: built.bodies.slice(0, -1),
+    // Only an off -> on change adds keys the saved snapshot lacks.
+    allowNewKeys: !basedOn.enable_ipv6 && req.settings.enabled,
+    expectedBefore: { read: "IPV6_GET", value: current },
+    restore,
+  });
+  let started: ReturnType<Gate["submit"]>;
+  try {
+    started = gate.submit(spec);
+  } catch (err) {
+    return fromGate(err);
+  }
+  const finished = started.finished
+    .then((j) => [j])
+    .finally(() =>
+      reads.invalidate("IPV6_GET", "INTERNET_GET", "IPV4_GET", "IPV6_FIREWALL_LIST_GET"),
+    );
+  return { ok: true, jobId: started.jobId, jobIds: [started.jobId], warning: null, finished };
 }
 
 const firewallSpec = (

@@ -161,6 +161,11 @@ beforeEach(() => {
     lockNeverClosedCutoffMs: 80,
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
+    rollbackConfirmMs: 400,
+    rollbackCheckRetryMs: 10,
+    rollbackCheckSettleMs: 30,
+    rollbackBootGraceMs: 60_000,
+    liveKeepPollMs: 20,
   });
 });
 afterEach(async () => {
@@ -188,16 +193,33 @@ const run = (
     link?: string;
     dryRun?: boolean;
     confirm?: string;
+    // The Keep / Revert answer; `none` never answers (the gate's timer decides).
+    keep?: "keep" | "revert" | "none";
+    // DNS from this host; a function answers per check (e.g. back after the revert).
+    dnsOk?: boolean | (() => boolean);
   } = {},
 ) =>
   runIpv6Writeback({
     env: LIVE,
+    panelRunning: async () => false,
     db: t.db,
     yes: over.yes ?? true,
     confirm: "confirm" in over ? over.confirm : "ipv6",
     dryRun: over.dryRun,
     link: "link" in over ? over.link : "ethernet",
-    ask: over.ask,
+    ask: (q, signal) => {
+      if (q.startsWith("keep")) {
+        if (over.keep === "none") {
+          return new Promise<string>((_, no) => signal?.addEventListener("abort", () => no()));
+        }
+        return Promise.resolve(over.keep ?? "keep");
+      }
+      return over.ask ? over.ask() : Promise.resolve("");
+    },
+    probe: {
+      ping: async () => "reply",
+      resolve: async () => (typeof over.dnsOk === "function" ? over.dnsOk() : (over.dnsOk ?? true)),
+    },
     outDir: out,
     print: (line) => lines.push(line),
     makeSession: () => {
@@ -220,7 +242,9 @@ describe("live:ipv6-writeback (against the fake Deco)", () => {
     expect(result.body).toEqual(OFF_BODY);
     expect(fake!.stats.writes).toBe(1);
     const audit = auditRepo.list(t.db, { limit: 5 });
-    expect(audit[0]).toMatchObject({ result: "done", before: { enable_ipv6: false } });
+    expect(audit.find((a) => a.result === "done")).toMatchObject({
+      before: { enable_ipv6: false },
+    });
     const saved = JSON.parse(readFileSync(result.file!, "utf8"));
     expect(saved).toMatchObject({ kind: "off", jobState: "done", sent: OFF_BODY });
     await expect.poll(() => fake!.openConnections()).toBe(0);
@@ -277,6 +301,72 @@ describe("live:ipv6-writeback (against the fake Deco)", () => {
     const result = await run({ yes: false, ask: async () => "ipv6" });
     expect(result.exitCode).toBe(0);
     expect(fake!.stats.writes).toBe(1);
+  });
+
+  it("Keep keeps: one job, watched and kept", async () => {
+    await start(ON_READ);
+    const result = await run({ keep: "keep" });
+    expect(result.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(1);
+    expect(JSON.parse(readFileSync(result.file!, "utf8")).decision).toMatchObject({
+      state: "kept",
+    });
+    expect(policyRepo.stopped(t.db)).toBeUndefined();
+  });
+
+  it("Revert sends the saved state back (the same body: nothing changed)", async () => {
+    await start(ON_READ);
+    const result = await run({ keep: "revert" });
+    expect(result.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(2);
+    expect(JSON.parse(readFileSync(result.file!, "utf8")).decision).toMatchObject({
+      state: "reverted",
+      reason: "user",
+    });
+  });
+
+  it("a failed connectivity check reverts on its own; the line is back, so REVERTED, exit 1", async () => {
+    await start(ON_READ);
+    // DNS fails until the revert has been sent (the second write).
+    const result = await run({ keep: "none", dnsOk: () => fake!.stats.writes >= 2 });
+    expect(result.exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(2);
+    expect(JSON.parse(readFileSync(result.file!, "utf8")).decision).toMatchObject({
+      state: "reverted",
+      reason: "check_failed",
+    });
+    expect(lines.join("\n")).toMatch(/REVERTED/);
+    expect(policyRepo.stopped(t.db)).toBeUndefined();
+  });
+
+  it("a revert that leaves the line down stops writes, and REVERTED is not claimed", async () => {
+    await start(ON_READ);
+    const result = await run({ keep: "none", dnsOk: false });
+    expect(result.exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(2);
+    expect(policyRepo.stopped(t.db)?.reason).toMatch(/the line is not back after the revert/);
+    expect(lines.join("\n")).not.toMatch(/REVERTED/);
+    expect(lines.join("\n")).toMatch(/STOPPED: writes were stopped during the run/);
+  });
+
+  it("no answer by the deadline reverts (timeout)", async () => {
+    await start(ON_READ);
+    const result = await run({ keep: "none" });
+    expect(result.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(2);
+    expect(JSON.parse(readFileSync(result.file!, "utf8")).decision).toMatchObject({
+      state: "reverted",
+      reason: "timeout",
+    });
+  });
+
+  it("a STOPPED run that sent a write really stops the gate, with the last job id", async () => {
+    await start(ON_READ);
+    fake!.set({ rejectOpcodes: { 0x4007: 1 } }); // the Deco refuses the write: the job fails
+    const result = await run();
+    expect(result.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/STOPPED/);
+    expect(policyRepo.stopped(t.db)).toMatchObject({ jobId: 1 });
   });
 
   it("--dry-run reads once and writes nothing", async () => {

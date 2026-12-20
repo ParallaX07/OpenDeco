@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { runIpv4 } from "../../../scripts/live/ipv4.ts";
+import { policyRepo } from "../gate/policy.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { overrideLimits } from "../testing/limits.ts";
@@ -81,6 +82,7 @@ const keep = async (q: string) => (q.startsWith("keep") ? "keep" : "wan");
 const run = (over: Partial<Parameters<typeof runIpv4>[0]> = {}) =>
   runIpv4({
     env: LIVE,
+    panelRunning: async () => false,
     db: t.db,
     step: "ping-writeback",
     yes: true,
@@ -224,6 +226,43 @@ describe("live:ipv4 (against the fake Deco)", () => {
     expect(silent.exitCode).toBe(0);
     expect(["expired", "reverted"]).toContain(record(silent).job.rollbackState);
     expect(fake!.stats.writes).toBe(2);
+  });
+
+  it("reads that fail after the step revert the change at once, not leave it pending", async () => {
+    await start();
+    let armed = false;
+    const r = await run({
+      step: "ping-flip",
+      print: (line) => {
+        lines.push(line);
+        if (/^job \d+: done/.test(line)) armed = true;
+      },
+      makeSession: () => {
+        const f = fake!;
+        const session = new (class extends DecoSession {
+          override async read(op: number, opts?: Parameters<DecoSession["read"]>[1]) {
+            if (armed && op === 0x4004) {
+              armed = false; // one failure: the script's own IPV4_GET re-read
+              throw new Error("boom");
+            }
+            return super.read(op, opts);
+          }
+        })({
+          db: t.db,
+          config: { host: f.host, email: f.email, password: f.password },
+          enabledGuarded: ENABLED,
+          discover: (host) => discover(host, { port: f.tdpPort, timeoutMs: 1_000 }),
+        });
+        sessions.push(session);
+        return session;
+      },
+    });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/STOPPED: the reads after the step failed/);
+    // the change and its revert were both sent, and writes are stopped afterwards
+    expect(fake!.stats.writes).toBe(2);
+    expect(record(r).job.rollbackState).toBe("reverted");
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
   });
 
   it("refuses a missing or wrong step, a wrong shape for the step, and missing flags; nothing sent", async () => {

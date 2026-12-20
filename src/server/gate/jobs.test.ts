@@ -9,6 +9,7 @@ import { makeTempDb } from "../db/testDb.ts";
 import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "../deco/fake/index.ts";
 import { loadFixtures } from "../deco/fake/fixtures.ts";
 import { createLivePort, type RouterPort, type WriteBody } from "../deco/port.ts";
+import { GateRefusedError } from "./policy.ts";
 import { DecoSession, SessionUnavailableError, SingleLoginEndedError } from "../deco/session.ts";
 import { discover } from "../deco/tdp.ts";
 import { SshConnectError } from "../deco/transport.ts";
@@ -113,6 +114,39 @@ describe("write gate against the fake Deco", () => {
       restoreWrite: "IPV6_FIREWALL_LIST_REMOVE",
     });
     expect(() => gate.submit(guarded)).toThrowError(/disruptive or need a typed word/);
+  });
+
+  it("a caller can never name rollbackOf: only the gate's own undo jobs carry it", () => {
+    const { gate } = setup();
+    expect(() => gate.submit(ledSpec({ rollbackOf: 1 }))).toThrowError(/set by the gate only/);
+    expect(fake.stats.writes).toBe(0);
+  });
+
+  it("every lead request of a job goes through the same policy as its last one", () => {
+    const { gate } = setup();
+    // not an {operation, params} envelope
+    expect(() =>
+      gate.submit(ledSpec({ leadRequests: [{ params: {} } as unknown as WriteBody] })),
+    ).toThrow(GateRefusedError);
+    // an IPv6 lead body with a shape below m4-verified, without allowUnverified
+    const strict = setup({ enabledAreas: ["ipv6"], allowUnverified: false }).gate;
+    const v6 = (wan: Record<string, unknown>): WriteBody => ({
+      operation: "set",
+      params: { enable_ipv6: true, wan },
+    });
+    expect(() =>
+      strict.submit({
+        area: "ipv6",
+        write: "IPV6_SET",
+        read: "IPV6_GET",
+        body: v6({ dial_type: "pppoev6" }),
+        leadRequests: [v6({ dial_type: "dynamic_ipv6" })],
+        paths: ["enable_ipv6"],
+        disruptive: true,
+        confirm: "ipv6",
+      }),
+    ).toThrow(GateRefusedError);
+    expect(fake.stats.writes).toBe(0);
   });
 
   it("happy path: snapshot, send, immediate read-back, done, audited", async () => {
@@ -544,6 +578,8 @@ describe("write gate with a scripted port", () => {
     const ok = scripted({ reads: () => on }, "ipv6");
     const job = await ok.gate.submit(ipv6Spec()).finished;
     expect(job.state).toBe("done");
+    // IPV6_SET is watched (no restore given here: its revert would fail and stop writes)
+    expect(ok.gate.keepChanges(job.id)?.rollbackState).toBe("kept");
     // IPV6_GET, INTERNET_GET and the firewall list were snapshotted, not compared.
     expect(ok.readNames.slice(0, 5).toSorted()).toEqual([
       "INTERNET_GET",

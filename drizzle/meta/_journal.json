@@ -43,6 +43,13 @@
       "when": 1797197859692,
       "tag": "0005_scrub_snapshot_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797710750489,
+      "tag": "0006_sad_stark_industries",
+      "breakpoints": true
     }
   ]
 }

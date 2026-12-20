@@ -18,6 +18,19 @@
 // Before sending, every read in the write's registry `snapshotReads` (plus the
 // verify read) is saved to `snapshots`. After a restart, resume() only
 // verifies: a mismatch there stops writes and never sends a restore.
+//
+// One job per user change, even when it takes several requests (IPv6 on the M4:
+// `{enable_ipv6, wan}` then `{enable_ipv6, wan, lan}`, docs/protocol/ipv6.md). One
+// snapshot before; request 2 goes on the same link right after request 1's ACK, as
+// the app does (Deco app 3.10.795, the app D0():
+// s0(...).andThen(J0(...)), no wait between); verify after the last. Where the app
+// only reports an error on request 2 (the app Q()), the gate does better:
+// a job left part-way (request 1 acknowledged, a later one failed or never sent, or
+// a restart in between) is a failed disruptive write, and the snapshot is sent back
+// at once as its rollback; writes stop if that fails too.
+//
+// Every automatic revert is checked: once it is done, the connectivity check must
+// pass, else writes stop.
 
 import type { Db } from "../db/client.ts";
 import type { WriteJobState } from "../db/schema.ts";
@@ -39,20 +52,37 @@ import { writeAudit } from "./audit.ts";
 import { createRollback, type RollbackReason } from "./rollback.ts";
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
-import { buildRestoreBody } from "./restore.ts";
+import { buildRestoreBody, isEnvelope } from "./restore.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
+import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
 import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
 
-// restore_json: {"body", "write"?} (`write` names the write that sends the body
-// when it is not the job's own). Rows from before the wrapper hold the bare body.
-export function parseRestore(json: string | null): { body?: WriteBody; write?: string } {
+// restore_json: {"body", "lead"?, "write"?} (`lead`: requests sent before `body`, in
+// order; `write` names the write that sends them when it is not the job's own). Rows
+// from before the wrapper hold the bare body.
+export function parseRestore(json: string | null): {
+  body?: WriteBody;
+  lead?: WriteBody[];
+  write?: string;
+} {
   if (!json) return {};
-  const v = JSON.parse(json) as { body?: WriteBody; write?: string } & Partial<WriteBody>;
-  return v.body ? { body: v.body, write: v.write } : { body: v as WriteBody };
+  const v = JSON.parse(json) as {
+    body?: WriteBody;
+    lead?: WriteBody[];
+    write?: string;
+  } & Partial<WriteBody>;
+  if (!v.body) return { body: v as WriteBody };
+  return { body: v.body, write: v.write, ...(v.lead?.length ? { lead: v.lead } : {}) };
 }
+
+// Every request of a job, in order: the lead requests, then request_json.
+const requestsOf = (job: WriteJobRow): WriteBody[] => [
+  ...(job.leadJson ? (JSON.parse(job.leadJson) as WriteBody[]) : []),
+  JSON.parse(job.requestJson) as WriteBody,
+];
 
 export type WriteSpec = {
   area: string;
@@ -61,6 +91,11 @@ export type WriteSpec = {
   write: string;
   read: string;
   body: WriteBody;
+  // Requests sent before `body`, in order, inside this same job (the M4's two-request
+  // IPv6 change). Each passes the same policy checks as `body`; `body` is the last
+  // request and the one verified. A failure after the first was acknowledged sends the
+  // snapshot back at once (rollback writes) or stops writes.
+  leadRequests?: WriteBody[];
   // Changed-field paths in the read result. Each is compared with the same path
   // in body.params unless `expected` gives the value (e.g. base64 text).
   paths: string[];
@@ -69,7 +104,8 @@ export type WriteSpec = {
   // Disruptive writes are never restored automatically (mismatch stops writes).
   disruptive?: boolean;
   // Builds the body that puts the snapshot value back. Required unless disruptive.
-  restore?: (snapshot: unknown) => WriteBody;
+  // An array is several requests, sent in order inside one job (the last is verified).
+  restore?: (snapshot: unknown) => WriteBody | WriteBody[];
   // Registry name of the write that sends the restore body, when it is not the
   // job's own (block is undone by unblock, an add by a remove). It must be a
   // write of the same area. Default: the job's own write.
@@ -132,8 +168,12 @@ export type GateDeps = {
   holdFullWhenNeverClosed?: boolean;
   now?: () => number;
   // The connectivity check a rollback runs after a watched write (wiring
-  // supplies it). Without it the countdown runs and nothing is checked.
-  connectivityCheck?: () => Promise<ConnectivityResult>;
+  // supplies it). Without it the countdown runs and nothing is checked, and every
+  // revert counts as "line not back", so writes stop after each one.
+  // `freshLogin`: the read of INTERNET_GET may log in again (one guarded login: the
+  // session never retries a failed one and honours the login lock); otherwise it uses
+  // the existing link only.
+  connectivityCheck?: (opts?: { freshLogin?: boolean }) => Promise<ConnectivityResult>;
 };
 
 export type Submitted = { jobId: number; finished: Promise<WriteJobRow> };
@@ -156,12 +196,21 @@ export type Gate = {
   // Resolves when every queued job is done and the post-write lock hold has
   // ended (the port reopened, or the cutoff or window passed). Never rejects.
   settled(): Promise<void>;
+  // After an interrupt: every later submit is refused; only the gate's own undo jobs
+  // still go out. There is no way back (the process is ending).
+  drain(): void;
+  // Ids of the jobs this gate created (undo jobs included); never another process's.
+  createdIds(): ReadonlySet<number>;
   writesStopped(): WritesStopped | undefined;
   clearWritesStopped(): void;
   // Keep Changes / Revert on a job whose rollback is pending. Undefined when it
-  // is not pending (already kept, reverted or never watched).
+  // is not pending (already kept, reverted or never watched). A revert that would turn
+  // IPv6 on (the change turned it off) throws GateRefusedError("unconfirmed") unless
+  // `confirm` is the IPv6 word, given after a warning that names the 19 Dec 2026 outage.
   keepChanges(jobId: number): WriteJobRow | undefined;
-  revertChanges(jobId: number): Promise<WriteJobRow | undefined>;
+  revertChanges(jobId: number, opts?: { confirm?: string }): Promise<WriteJobRow | undefined>;
+  // Whether reverting this job would turn IPv6 on (the UI asks for the confirm first).
+  revertTurnsIpv6On(job: WriteJobRow): boolean;
 };
 
 const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
@@ -194,15 +243,22 @@ export function createGate(deps: GateDeps): Gate {
   let tail: Promise<unknown> = Promise.resolve();
   // Watched jobs that are done and wait for the lockout to clear.
   const toBegin = new Set<number>();
+  // Set when the job just run sent an IPV6_SET: the hold after it is the short one.
+  let ipv6JustSent = false;
   const reachable = () => session.probeReachable();
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const run = tail.then(task);
     // The next job starts only once the port is back (or the cutoff passed).
     tail = run
       .catch(() => undefined)
-      .then(() =>
-        lockout.settle(reachable, { holdFullWhenNeverClosed: deps.holdFullWhenNeverClosed }),
-      )
+      .then(() => {
+        // An IPV6_SET (a change or its undo) may have cut the line: its check must start
+        // soon, so a port that never closed ends the hold at the cutoff (still one
+        // connect-only probe per lockedPortProbeGapMs), never the full window.
+        const full = deps.holdFullWhenNeverClosed && !ipv6JustSent;
+        ipv6JustSent = false;
+        return lockout.settle(reachable, { holdFullWhenNeverClosed: full });
+      })
       .catch((err) => log.warn(`lock hold ended with an error: ${errorText(err)}`))
       .then(() => {
         const ids = [...toBegin];
@@ -215,21 +271,41 @@ export function createGate(deps: GateDeps): Gate {
 
   // In memory only: a hash of the PPPoE account before a write (never stored).
   const pppoeGuards = new Map<number, PppoeBefore>();
+  // Every job this gate created (its undo jobs included), for a live script's own bookkeeping.
+  const created = new Set<number>();
+  // Jobs whose Revert the user confirmed with the IPV6_SET word (while it is sent).
+  const confirmedOn = new Set<number>();
+  // Set by drain(): only internal (undo) jobs are accepted from then on.
+  let draining = false;
+  // Undo jobs queued and not finished: no other write is sent before them.
+  let undosOwed = 0;
 
   const update = (id: number, patch: WriteJobPatch) => writeJobsRepo.update(db, id, patch, now());
 
   // Sends the snapshot back as its own gated job (same write, or its
   // restoreWrite), disruptive so that a restore that does not verify stops
   // writes. Refused (nothing sent) unless the Deco is the one the snapshot is
-  // from, and unless the changed fields still hold what the write set.
-  async function sendRollback(job: WriteJobRow, reason: RollbackReason): Promise<void> {
+  // from, and unless the changed fields still hold what the write set. Only an
+  // explicit user Revert may turn IPv6 back on (gate.revertChanges asks for the word).
+  async function sendRollback(
+    job: WriteJobRow,
+    reason: RollbackReason,
+    // Set: writes stop with this reason once the undo has run (whatever its outcome).
+    stopAfter?: string,
+  ): Promise<void> {
     const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
     // Firmware and host key are compared in execute(), after the undo job's own
     // fresh reads have logged in (the session has no firmware before that).
     if (!job.restoreJson || !snap || job.mode !== deps.mode) {
       throw new Error("the snapshot is from another Deco, or there is none");
     }
-    const { body, write } = parseRestore(job.restoreJson);
+    const forward = JSON.parse(job.requestJson) as WriteBody;
+    // The user typed the IPV6_SET word for this Revert: the only undo that may turn IPv6 on.
+    const confirmed = reason === "user" && confirmedOn.has(job.id);
+    if (job.name === "IPV6_SET" && !confirmed && ipv6RevertTurnsOn(forward.params, snap.json)) {
+      throw new Error(IPV6_NO_AUTO_ON);
+    }
+    const { body, lead, write } = parseRestore(job.restoreJson);
     if (!body) throw new Error("nothing to restore");
     // Verified after the undo: every leaf of the restore body, at its snapshot
     // value (so Manual DNS comes back with its servers).
@@ -245,7 +321,7 @@ export function createGate(deps: GateDeps): Gate {
     const written = new Set(JSON.parse(job.pathsJson) as string[]);
     const skip =
       job.name === "IPV4_SET"
-        ? ipv4SkipsPrecondition((JSON.parse(job.requestJson) as WriteBody).params)
+        ? ipv4SkipsPrecondition(forward.params)
         : job.name === "MAC_CLONE_SET" || job.name === "VLAN_SET"
           ? (p: string) => !written.has(p)
           : // an "auto" write likely resets fixed_wan_port to -1: only the type is held
@@ -261,12 +337,41 @@ export function createGate(deps: GateDeps): Gate {
     // the watch, so the forward write's mode and MAC are held when the read reports them.
     const ifReported: Record<string, unknown> = {};
     if (job.name === "MAC_CLONE_SET") {
-      const fwd = (JSON.parse(job.requestJson) as WriteBody).params as Record<string, unknown>;
+      const fwd = forward.params as Record<string, unknown>;
       if (fwd.enable === true) {
         for (const k of ["clone_mode", "mac"]) if (fwd[k] !== undefined) ifReported[k] = fwd[k];
       }
     }
-    const values = { ...held, ...(JSON.parse(job.expectedJson) as Record<string, unknown>) };
+    // What the write set. A job left part-way only got its first requests through:
+    // those must hold (at least request 1, even when a restart lost the count), the
+    // fields only a later request names may be either value.
+    let set = JSON.parse(job.expectedJson) as Record<string, unknown>;
+    if (reason === "partial") {
+      set = {};
+      for (const r of requestsOf(job).slice(0, Math.max(1, job.requestsSent))) {
+        Object.assign(set, pickPaths(r.params, leafPaths(r.params)));
+      }
+      for (const p of written) if (!(p in set)) delete held[p];
+    } else if (reason === "verify_failed") {
+      // The read-back already differs from what the write set: the written fields may
+      // hold anything; what the write did not name must still be at its snapshot value.
+      set = {};
+      for (const p of written) delete held[p];
+    }
+    // An undo that only turns IPv6 off goes the safe way whatever else changed (an
+    // outage, the app): it needs only IPv6 to be on, never the other fields to hold.
+    const offOnly =
+      job.name === "IPV6_SET" &&
+      !lead?.length &&
+      Object.keys(body.params).length === 1 &&
+      body.params.enable_ipv6 === false;
+    const values: Record<string, unknown> = offOnly ? { enable_ipv6: true } : { ...held, ...set };
+    // An automatic undo whose body carries enable_ipv6: true may only run while the
+    // Deco reports IPv6 on: judged by the undo's own fresh read, whatever the reason,
+    // so it can never be the request that turns IPv6 on (else nothing is sent, writes stop).
+    if (!confirmed && ipv6RestoreSetsOn(write ?? job.name, body, lead)) {
+      values.enable_ipv6 = true;
+    }
     const writeName = write ?? job.name;
     const { jobId, finished } = submitSpec(
       {
@@ -274,6 +379,7 @@ export function createGate(deps: GateDeps): Gate {
         write: writeName,
         read: job.readName,
         body,
+        ...(lead && { leadRequests: lead }),
         paths,
         expected: before,
         disruptive: true,
@@ -282,12 +388,97 @@ export function createGate(deps: GateDeps): Gate {
         expectedPaths: { read: job.readName, values, ifReported },
         stopOnFailure: true,
         rollbackOf: job.id,
-        failureNote: `The automatic revert (${reason}) failed; the Deco may still hold the changed settings`,
+        failureNote: `The revert (${reason}) failed; the Deco may still hold the changed settings`,
       },
       true,
     );
+    undosOwed++;
+    void finished.catch(() => undefined).finally(() => undosOwed--);
     writeJobsRepo.update(db, job.id, { rollbackJobId: jobId }, now());
-    void finished;
+    // Every revert is checked: once it is done and the lock has cleared (the queue's
+    // own settle runs first), the line must be up, else writes stop. Appended to the
+    // queue, so the next job waits for it; it never throws into the queue.
+    tail = tail
+      .then(async () => {
+        const row = await finished.catch(() => undefined);
+        if (row?.state === "done") {
+          const bad = await lineStillDown();
+          if (bad && !policyRepo.stopped(db)) {
+            stopWrites(row, `the line is not back after the revert of job ${job.id} (${bad})`);
+          }
+        } // else a failed revert has stopped writes already
+        if (stopAfter && !policyRepo.stopped(db)) stopWrites(row ?? job, stopAfter);
+      })
+      .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`));
+  }
+
+  // Null when the connectivity check passes (retried through the settle window).
+  // No check wired: the revert cannot be confirmed, which counts as not back (so a
+  // gate with no check stops writes after every revert). A check that could only not
+  // read the Deco gets one more try with one fresh, guarded login before it counts.
+  async function lineStillDown(): Promise<string | null> {
+    const check = deps.connectivityCheck;
+    if (!check) return "no connectivity check is wired";
+    const passed = (r: ConnectivityResult | null) =>
+      !!r?.ok && r.steps.every((s) => s.status !== "unknown");
+    const t0 = now();
+    for (;;) {
+      let result: ConnectivityResult | null = null;
+      try {
+        result = await check();
+      } catch {
+        // could not ask: counts as not verified once the window is over
+      }
+      if (passed(result)) return null;
+      if (now() - t0 >= limits.rollbackCheckSettleMs) {
+        if (result && !result.ok) return "the connectivity check fails";
+        try {
+          const fresh = await check({ freshLogin: true });
+          if (passed(fresh)) return null;
+          if (!fresh.ok) return "the connectivity check fails";
+        } catch {
+          // the login was refused or failed: never retried
+        }
+        return "it could not be checked";
+      }
+      await new Promise((resolve) => setTimeout(resolve, limits.rollbackCheckRetryMs));
+    }
+  }
+
+  // A watched write that failed after it reached the Deco: left part-way (a later
+  // request failed or was never sent after request 1 was acknowledged, or a restart in
+  // between), or every request went through and the read-back or PPPoE check failed
+  // (verify_failed). Its snapshot is sent back at once as its rollback. Writes stop when
+  // there is none, when it would turn IPv6 on, or when it cannot be queued (a restore
+  // that fails stops them itself); after a verify_failed undo they stop anyway.
+  async function revertPartway(job: WriteJobRow, reason: UndoReason): Promise<WriteJobRow> {
+    const what = reason === "partial" ? "a write was left part-way" : "a write did not verify";
+    if (!job.restoreJson || job.rollbackOf !== null) {
+      stopWrites(job, job.error ?? `${what} and has no restore`);
+      return job;
+    }
+    let row = update(job.id, { rollbackState: "reverted", rollbackReason: reason });
+    audit(row, `rollback: reverting (${reason})`, {}, {});
+    try {
+      await sendRollback(
+        row,
+        reason,
+        reason === "verify_failed"
+          ? `job ${row.id} did not verify (${row.error ?? "read-back mismatch"}); its settings from before were sent back`
+          : undefined,
+      );
+    } catch (err) {
+      const why = errorText(err);
+      row = update(row.id, {
+        rollbackState: "revert_failed",
+        error: `${row.error ?? ""}; the revert was not sent: ${why}`.slice(
+          0,
+          limits.jobErrorMaxChars,
+        ),
+      });
+      if (!policyRepo.stopped(db)) stopWrites(row, `${what}: ${why}`);
+    }
+    return writeJobsRepo.get(db, row.id)!;
   }
 
   const rollback = createRollback({
@@ -300,6 +491,12 @@ export function createGate(deps: GateDeps): Gate {
       if (!policyRepo.stopped(db)) stopWrites(j, `the automatic revert could not be sent: ${why}`);
     },
   });
+
+  function revertTurnsIpv6On(job: WriteJobRow): boolean {
+    if (job.name !== "IPV6_SET" || job.snapshotId === null) return false;
+    const snap = snapshotsRepo.get(db, job.snapshotId);
+    return ipv6RevertTurnsOn((JSON.parse(job.requestJson) as WriteBody).params, snap?.json);
+  }
 
   const stopWrites = (job: WriteJobRow, reason: string) => {
     policyRepo.stop(db, { reason, jobId: job.id, at: now() });
@@ -333,13 +530,13 @@ export function createGate(deps: GateDeps): Gate {
 
   // Sends one write with a fresh ticket and starts the lock. Throws only when
   // nothing reached the router. Any other error means the Deco may or may not
-  // have applied it, so the caller reads back.
+  // have applied it, so the caller reads back: false then, true when acknowledged.
   async function send(
     job: WriteJobRow,
     body: WriteBody,
     existingLinkOnly = false,
     write = job.name,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const ticket = mintGateTicket({ area: job.area, jobId: job.id });
     const wasLocked = lockout.locked();
     lockout.start();
@@ -349,6 +546,7 @@ export function createGate(deps: GateDeps): Gate {
         allowUnverified: deps.allowUnverified,
         existingLinkOnly,
       });
+      return true;
     } catch (err) {
       // A reply with error_code != 0 means the Deco refused it: never a "done",
       // whatever a read-back shows, and no lockout follows.
@@ -357,13 +555,19 @@ export function createGate(deps: GateDeps): Gate {
         throw err;
       }
       log.warn(`write ${job.name} (job ${job.id}) ended with an error: ${errorText(err)}`);
+      return false;
     }
   }
 
   // After a PPPoE write: wait for the re-dial, then the username reads back as
   // it was, the hash of INTERNET_GET's account is unchanged and dial_status is
   // connected. Returns why not, or null. The account never retries; the status does.
-  async function checkPppoe(guard: PppoeBefore, readBack: unknown): Promise<string | null> {
+  // "lost": the stored account changed (re-enter it in the Deco app); "down": the line
+  // did not reconnect, or the account could not be re-read.
+  async function checkPppoe(
+    guard: PppoeBefore,
+    readBack: unknown,
+  ): Promise<{ kind: "lost" | "down"; why: string } | null> {
     await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeSettleMs));
     let last = "the PPPoE account could not be re-read";
     for (let i = 0; i < limits.wanPppoeCheckTries; i++) {
@@ -372,7 +576,7 @@ export function createGate(deps: GateDeps): Gate {
         const problem = pppoeProblem(guard, ipv4 ?? readBack, internet);
         if (!problem) return null;
         last = problem.why;
-        if (problem.kind === "lost") return `PPPoE check failed: ${last}.`;
+        if (problem.kind === "lost") return { kind: "lost", why: `PPPoE check failed: ${last}.` };
       } catch (err) {
         last = `the PPPoE account could not be re-read (${errorText(err)})`;
       }
@@ -380,7 +584,7 @@ export function createGate(deps: GateDeps): Gate {
         await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeCheckGapMs));
       }
     }
-    return `PPPoE check failed: ${last}.`;
+    return { kind: "down", why: `PPPoE check failed: ${last}.` };
   }
 
   // The first read-back after a write (or restore): on the existing link at
@@ -465,15 +669,21 @@ export function createGate(deps: GateDeps): Gate {
       pppoeGuards.delete(job.id);
       if (guard && !verifyOnly && !job.restoreAttempted) {
         const lost = await checkPppoe(guard, current);
-        if (lost) return fail(job, `${lost} ${RE_ENTER_PASSWORD}`, { stop: true, current: after });
+        if (lost) {
+          // A lost account: sending the old settings back cannot restore a secret the
+          // Deco dropped. Stop and send nothing; the user re-enters it in the Deco app.
+          // A line that is only down gets the snapshot back, then writes stop.
+          if (lost.kind === "down" && undoable(job)) {
+            return failThenUndo(job, lost.why, after, current);
+          }
+          const why = lost.kind === "lost" ? `${lost.why} ${RE_ENTER_PASSWORD}` : lost.why;
+          return fail(job, why, { stop: true, current: after });
+        }
       }
       // A watched write is `pending` in the same update that marks it done, so
       // no other write can slip in before the watch starts.
       const watched =
-        !job.restoreAttempted &&
-        job.rollbackOf === null &&
-        job.restoreJson !== null &&
-        getEntry(job.name)?.rollback === true;
+        !job.restoreAttempted && job.rollbackOf === null && getEntry(job.name)?.rollback === true;
       job = update(job.id, {
         state: job.restoreAttempted ? "restored" : "done",
         ...(watched && { rollbackState: "pending" as const }),
@@ -507,6 +717,9 @@ export function createGate(deps: GateDeps): Gate {
       return fail(job, `not applied: ${why}`, { stop: true, current: after });
     }
     if (job.disruptive) {
+      // A watched write that moved away from the snapshot but not to what it set:
+      // the snapshot goes back at once, then writes stop.
+      if (undoable(job)) return failThenUndo(job, why, after, current);
       return fail(job, `${why}; writes stopped`, { stop: true, current: after });
     }
     const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
@@ -528,8 +741,8 @@ export function createGate(deps: GateDeps): Gate {
     }
     job = update(job.id, { restoreAttempted: true, state: "sending", error: why, busyUntil: null });
     try {
-      const { body, write } = parseRestore(job.restoreJson);
-      await send(job, body!, true, write);
+      const { body, lead = [], write } = parseRestore(job.restoreJson);
+      for (const r of [...lead, body!]) await send(job, r, true, write);
     } catch (err) {
       return fail(job, `${why}; the restore was refused: ${errorText(err)}`, {
         stop: true,
@@ -539,14 +752,68 @@ export function createGate(deps: GateDeps): Gate {
     return confirm(job);
   }
 
+  // Ends a job as failed with an undo to send (no stop yet: the stop would refuse the
+  // revert); run() then sends its snapshot back (revertPartway).
+  type UndoReason = "partial" | "verify_failed";
+  const undoAfterFail = new Map<number, UndoReason>();
+  function partway(job: WriteJobRow, why: string): WriteJobRow {
+    undoAfterFail.set(job.id, "partial");
+    return fail(
+      job,
+      `${why}; the change is only part-way, so the settings from before are being sent back`,
+    );
+  }
+
+  // A watched forward write with an undo (registry rollback, not itself a rollback).
+  const undoable = (job: WriteJobRow) =>
+    getEntry(job.name)?.rollback === true &&
+    job.rollbackOf === null &&
+    job.restoreJson !== null &&
+    !job.restoreAttempted;
+  function failThenUndo(
+    job: WriteJobRow,
+    why: string,
+    current: Record<string, unknown>,
+    // the whole read-back (current holds only the written paths)
+    read: unknown,
+  ): WriteJobRow {
+    // The read-back reports IPv6 off and the undo would send it on: no undo, stop.
+    if (job.name === "IPV6_SET" && job.restoreJson) {
+      const { body, lead, write } = parseRestore(job.restoreJson);
+      if (
+        ipv6RestoreSetsOn(write ?? job.name, body, lead) &&
+        (read as { enable_ipv6?: unknown } | null)?.enable_ipv6 === false
+      ) {
+        return fail(job, `${why}; ${IPV6_NO_AUTO_ON}`, { stop: true, current });
+      }
+    }
+    undoAfterFail.set(job.id, "verify_failed");
+    return fail(job, `${why}; the settings from before are being sent back, then writes stop`, {
+      current,
+    });
+  }
+
   async function execute(id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> {
     let job = writeJobsRepo.get(db, id)!;
-    if (!NEVER_SENT.includes(job.state)) return confirm(job, verifyOnly);
+    if (!NEVER_SENT.includes(job.state)) {
+      // A restart between the requests of one job: never assume nothing was sent.
+      if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
+        return partway(job, "a restart interrupted it between its requests");
+      }
+      return confirm(job, verifyOnly);
+    }
     if (!spec) return fail(job, "interrupted by a restart before the write was sent");
     // A stop set while this job was queued must reach it: nothing is sent.
+    // So must an undo still owed (only undo jobs go first), and an interrupt (drain).
     const stoppedNow = () => {
       const s = policyRepo.stopped(db);
-      return s ? `writes are stopped (job ${s.jobId}): ${s.reason}` : undefined;
+      if (s) return `writes are stopped (job ${s.jobId}): ${s.reason}`;
+      if (job.rollbackOf !== null) return undefined;
+      if (draining) return "the run was interrupted: no new writes; nothing sent";
+      if (undoAfterFail.size > 0 || undosOwed > 0) {
+        return "an earlier change is being undone; nothing sent";
+      }
+      return undefined;
     };
     const stoppedBefore = stoppedNow();
     if (stoppedBefore) return fail(job, stoppedBefore);
@@ -677,20 +944,66 @@ export function createGate(deps: GateDeps): Gate {
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
+    // A disruptive watched write with no restore (turning IPv6 off from a state the
+    // builder cannot rebuild) is still watched: its revert fails and writes stop.
     const restoreJson =
-      job.disruptive && (!entry.rollback || spec.rollbackOf !== undefined)
+      job.disruptive && (!entry.rollback || spec.rollbackOf !== undefined || !spec.restore)
         ? null
-        : JSON.stringify({
-            body: buildRestoreBody(spec.restore, snapshot),
-            ...(spec.restoreWrite && { write: spec.restoreWrite }),
+        : (() => {
+            const r = buildRestoreBody(spec.restore, snapshot);
+            return JSON.stringify({
+              body: r.body,
+              ...(r.lead.length > 0 && { lead: r.lead }),
+              ...(spec.restoreWrite && { write: spec.restoreWrite }),
+            });
+          })();
+    // A watched write is sent only when its undo would pass the gate too (grade, shape,
+    // word): a revert the policy refuses would leave the change in place.
+    // A revert that turns IPv6 on is never automatic; the user's Revert is checked then.
+    const fwd = (JSON.parse(job.requestJson) as WriteBody).params;
+    const turnsOn = job.name === "IPV6_SET" && ipv6RevertTurnsOn(fwd, snapshot);
+    if (restoreJson && entry.rollback && spec.rollbackOf === undefined && !turnsOn) {
+      const r = parseRestore(restoreJson);
+      try {
+        for (const b of [...(r.lead ?? []), r.body!]) {
+          checkPolicy({
+            area: job.area,
+            write: r.write ?? job.name,
+            read: job.readName,
+            enabledAreas: deps.enabledAreas,
+            allowUnverified: deps.allowUnverified ?? false,
+            confirm: getEntry(r.write ?? job.name)?.confirmWord,
+            params: b.params,
+            enabledGuarded: deps.enabledGuarded,
+            stopped: undefined,
           });
+        }
+      } catch (err) {
+        return fail(
+          job,
+          `the undo for this change would be refused (${errorText(err)}); nothing sent`,
+        );
+      }
+    }
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson });
-    try {
-      await send(job, JSON.parse(job.requestJson) as WriteBody);
-    } catch (err) {
-      return fail(job, err);
+    // Request 1 on the gate's link; any later one only on the same link, right after the
+    // previous ACK (the app's order). Only the last may end ambiguously (read back).
+    const requests = requestsOf(job);
+    for (let i = 0; i < requests.length; i++) {
+      const last = i === requests.length - 1;
+      let acked: boolean;
+      try {
+        acked = await send(job, requests[i]!, i > 0);
+      } catch (err) {
+        if (i === 0) return fail(job, err); // nothing reached the Deco, or it refused it
+        return partway(job, `request ${i + 1} of ${requests.length} failed: ${errorText(err)}`);
+      }
+      if (acked) job = update(id, { requestsSent: i + 1 });
+      else if (!last) {
+        return partway(job, `request ${i + 1} of ${requests.length} got no clear answer`);
+      }
     }
     return confirm(job, false, spec);
   }
@@ -706,6 +1019,12 @@ export function createGate(deps: GateDeps): Gate {
       job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
+    }
+    if (job.name === "IPV6_SET" && !NEVER_SENT.includes(job.state)) ipv6JustSent = true;
+    const undo = undoAfterFail.get(id);
+    if (undo) {
+      undoAfterFail.delete(id);
+      job = await revertPartway(job, undo);
     }
     // The note is on the row too, so a job resumed after a restart keeps it.
     const note = spec?.failureNote ?? job.failureNote;
@@ -723,6 +1042,13 @@ export function createGate(deps: GateDeps): Gate {
   };
 
   function submitSpec(spec: WriteSpec, internal: boolean): Submitted {
+    // Gate-internal: only the gate's own revert names the job it undoes.
+    if (!internal && spec.rollbackOf !== undefined) {
+      throw new GateRefusedError("bad_spec", "rollbackOf is set by the gate only");
+    }
+    if (!internal && draining) {
+      throw new GateRefusedError("draining", "the run was interrupted: no new writes");
+    }
     if (!internal) {
       const waiting = rollback.pending().find(Boolean);
       if (waiting) {
@@ -735,18 +1061,27 @@ export function createGate(deps: GateDeps): Gate {
     return submitNow(spec);
   }
 
-  const policyFor = (spec: WriteSpec) =>
-    checkPolicy({
-      area: spec.area,
-      write: spec.write,
-      read: spec.read,
-      enabledAreas: deps.enabledAreas,
-      allowUnverified: deps.allowUnverified ?? false,
-      confirm: spec.confirm,
-      params: spec.body?.params,
-      enabledGuarded: deps.enabledGuarded,
-      stopped: policyRepo.stopped(db),
-    });
+  // Every request of the job passes the same checks (shape grades per body).
+  const policyFor = (spec: WriteSpec) => {
+    for (const lead of spec.leadRequests ?? []) {
+      if (!isEnvelope(lead)) {
+        throw new GateRefusedError("bad_spec", 'every request needs {"operation","params"}');
+      }
+      checkPolicy({ ...policyInput(spec), params: lead.params });
+    }
+    return checkPolicy(policyInput(spec));
+  };
+  const policyInput = (spec: WriteSpec) => ({
+    area: spec.area,
+    write: spec.write,
+    read: spec.read,
+    enabledAreas: deps.enabledAreas,
+    allowUnverified: deps.allowUnverified ?? false,
+    confirm: spec.confirm,
+    params: spec.body?.params as unknown,
+    enabledGuarded: deps.enabledGuarded,
+    stopped: policyRepo.stopped(db),
+  });
 
   function submitNow(spec: WriteSpec): Submitted {
     const entry = policyFor(spec);
@@ -802,6 +1137,7 @@ export function createGate(deps: GateDeps): Gate {
         disruptive,
         mode: deps.mode,
         requestJson: JSON.stringify(spec.body),
+        leadJson: spec.leadRequests?.length ? JSON.stringify(spec.leadRequests) : null,
         readName: spec.read,
         pathsJson: JSON.stringify(spec.paths),
         expectedJson: JSON.stringify(expected),
@@ -816,6 +1152,7 @@ export function createGate(deps: GateDeps): Gate {
       throw new GateRefusedError("busy", "another write job is in flight (another process?)");
     }
     owned.add(id);
+    created.add(id);
     return { jobId: id, finished: enqueue(() => run(id, spec)) };
   }
 
@@ -823,7 +1160,30 @@ export function createGate(deps: GateDeps): Gate {
     submit: (spec) => submitSpec(spec, false),
     check: (spec) => void policyFor(spec),
     keepChanges: (id) => rollback.keep(id),
-    revertChanges: (id) => rollback.revert(id, "user"),
+    drain: () => void (draining = true),
+    createdIds: () => created,
+    revertTurnsIpv6On,
+    async revertChanges(id, opts = {}) {
+      const job = writeJobsRepo.get(db, id);
+      // Turning IPv6 back on needs the user's word, given after the outage warning.
+      if (job && revertTurnsIpv6On(job) && opts.confirm !== getEntry("IPV6_SET")?.confirmWord) {
+        throw new GateRefusedError(
+          "unconfirmed",
+          "Reverting turns IPv6 back on, which took this line's internet down on 19 Dec 2026: type the confirmation word to revert",
+        );
+      }
+      // Only a Revert with the word may send enable_ipv6: true without IPv6 being on
+      // already. Every other revert (scripts, settleRun, an interrupt, a Revert that
+      // needed no word) is held to the IPv6-on precondition in sendRollback.
+      if (opts.confirm !== undefined && opts.confirm === getEntry("IPV6_SET")?.confirmWord) {
+        confirmedOn.add(id);
+      }
+      try {
+        return await rollback.revert(id, "user");
+      } finally {
+        confirmedOn.delete(id);
+      }
+    },
     preflight(area) {
       const stopped = policyRepo.stopped(db);
       if (stopped) {
@@ -847,8 +1207,14 @@ export function createGate(deps: GateDeps): Gate {
       await rollback.resume();
     },
 
+    // Waits until the queue is idle, including work a job appended while it ran
+    // (an undo and its post-revert check).
     settled: async () => {
-      await tail;
+      for (;;) {
+        const t = tail;
+        await t;
+        if (t === tail) return;
+      }
     },
     writesStopped: () => policyRepo.stopped(db),
     clearWritesStopped: () => policyRepo.clear(db),

@@ -163,6 +163,8 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
   },
 };
 const STATUS_NOT_IMPLEMENTED = 12;
+const OP_IPV6_GET = 0x4006;
+const OP_INTERNET_GET = 0x400c;
 // Not a secret: the fake's session token.
 const FAKE_TOKEN = "0123456789abcdef0123456789abcdef";
 
@@ -202,6 +204,11 @@ export type FakeBehavior = {
   // false: a write is acknowledged but its read does not change (a write that
   // "doesn't stick"), for the gate's verify-mismatch tests.
   writesStick: boolean;
+  // The 19 Dec 2026 outage: while IPV6_GET says IPv6 is on, INTERNET_GET's IPv4 is
+  // disconnected/offline; turning IPv6 off brings it back (connected/online).
+  ipv6OnDropsIpv4: boolean;
+  // Opcodes whose Nth write (1-based, counted per opcode) is refused with error_code 1.
+  rejectWriteNumber: Record<number, number>;
   // TDP: stay silent, or merge keys into the discovery result.
   tdpSilent: boolean;
   tdpOverrides: Record<string, unknown>;
@@ -225,6 +232,8 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   lockoutMs: 0,
   lockoutCloseAfterMs: 50,
   writesStick: true,
+  ipv6OnDropsIpv4: false,
+  rejectWriteNumber: {},
   tdpSilent: false,
   tdpOverrides: {},
 };
@@ -312,6 +321,8 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
   let lockedUntil = 0;
   // Reads as the router now holds them: the fixtures plus applied writes.
   let reads = new Map(fixtures.reads);
+  // Writes seen per opcode (rejectWriteNumber).
+  let writesByOpcode: Record<number, number> = {};
   const connections = new Set<Connection>();
   const sockets = new Set<net.Socket>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -384,6 +395,10 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           typeof (body as { operation?: unknown }).operation === "string" &&
           typeof (body as { params?: unknown }).params === "object";
         if (!ok) return json({ error_code: 1, msg: "invalid args" });
+        writesByOpcode[opcode] = (writesByOpcode[opcode] ?? 0) + 1;
+        if (behavior.rejectWriteNumber[opcode] === writesByOpcode[opcode]) {
+          return json({ error_code: 1, msg: "rejected by the fake" });
+        }
         stats.writes++;
         const { params } = body as { params: Record<string, unknown> };
         const applier = WRITE_APPLIERS[opcode];
@@ -400,6 +415,19 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           } catch {
             return json({ error_code: 1, msg: "invalid args" }); // params of the wrong shape
           }
+        }
+        const v6 = reads.get(OP_IPV6_GET) as { enable_ipv6?: unknown } | undefined;
+        const net = reads.get(OP_INTERNET_GET) as { ipv4?: object } | undefined;
+        if (behavior.ipv6OnDropsIpv4 && v6 && net && typeof net === "object") {
+          const down = v6.enable_ipv6 === true;
+          reads.set(OP_INTERNET_GET, {
+            ...net,
+            ipv4: {
+              ...net.ipv4,
+              dial_status: down ? "disconnected" : "connected",
+              inet_status: down ? "offline" : "online",
+            },
+          });
         }
         if (behavior.lockoutMs > 0) {
           lockedUntil = Date.now() + behavior.lockoutMs;
@@ -595,6 +623,7 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
     },
     resetState: () => {
       reads = new Map(fixtures.reads);
+      writesByOpcode = {};
       lockedUntil = 0;
     },
     openConnections: () => connections.size,

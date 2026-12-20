@@ -205,6 +205,7 @@ describe("runWifiVerify (against the fake Deco)", () => {
   const run = (over: Partial<Parameters<typeof runWifiVerify>[0]> = {}) =>
     runWifiVerify({
       env: LIVE,
+      panelRunning: async () => false,
       db: t.db,
       step: "guest-ssid",
       yes: true,

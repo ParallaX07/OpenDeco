@@ -761,6 +761,8 @@ describe("restores and credentials on the fake", () => {
     expect(job.error).toMatch(/Deco app/);
     expect(job.error).not.toContain(SECRET);
     expect(policyRepo.stopped(t.db)).toBeTruthy();
+    // a lost account cannot be put back by a write: nothing more is sent
+    expect(deco.sent).toHaveLength(1);
   });
 
   it("a PPPoE line that never reconnects fails the job and stops writes", async () => {
@@ -780,6 +782,8 @@ describe("restores and credentials on the fake", () => {
     expect(job).toMatchObject({ state: "failed" });
     expect(job.error).toMatch(/not connected/);
     expect(policyRepo.stopped(t.db)).toBeTruthy();
+    // a line that is only down gets its settings from before back, then writes stop
+    expect(deco.sent).toHaveLength(2);
   });
 
   it("an intact PPPoE account passes the check and the job is done", async () => {

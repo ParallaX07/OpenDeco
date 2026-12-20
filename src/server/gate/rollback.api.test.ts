@@ -11,6 +11,7 @@ import { getEntry } from "../deco/registry.ts";
 import { auditRepo } from "../repos/auditRepo.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
+import { GateRefusedError } from "./policy.ts";
 import { runConnectivityCheck } from "../features/connectivity/connectivity.ts";
 import { createGate, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
@@ -50,11 +51,21 @@ const until = async (fn: () => boolean, ms = 2_000) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function setup(opts: { check?: () => Promise<ConnectivityResult>; stickAfter?: number } = {}) {
+function setup(
+  opts: {
+    check?: (o?: { freshLogin?: boolean }) => Promise<ConnectivityResult>;
+    stickAfter?: number;
+    // The read after the first write reports a value no write set.
+    mangleAfterFirst?: boolean;
+  } = {},
+) {
   const state = { led: { ...FIXTURE, enable: true } as Record<string, unknown> };
   const sent: WriteBody[] = [];
   const port: RouterPort = {
-    read: async () => ({ ...state.led }),
+    read: async () =>
+      opts.mangleAfterFirst && sent.length === 1
+        ? { ...state.led, enable: "both" }
+        : { ...state.led },
     write: async (_n, body) => {
       sent.push(body);
       if (opts.stickAfter === undefined || sent.length <= opts.stickAfter) {
@@ -141,6 +152,7 @@ describe("automatic rollback", () => {
     const s = setup({ check: async () => OK });
     const { jobId, finished } = s.gate.submit(spec());
     await finished;
+    await until(() => row(jobId).rollbackCheckJson !== null);
     expect(s.gate.keepChanges(jobId)?.rollbackState).toBe("kept");
     await sleep(350);
     expect(s.sent).toHaveLength(1);
@@ -228,7 +240,85 @@ describe("automatic rollback", () => {
     await sleep(120); // well past the settle window and several retries
     expect(row(jobId).rollbackState).toBe("pending");
     expect(s.sent).toHaveLength(1);
-    s.gate.keepChanges(jobId);
+    // Keep is refused while the check cannot read the Deco: Revert or wait.
+    expect(() => s.gate.keepChanges(jobId)).toThrow(/could not reach the Deco/);
+    await s.gate.revertChanges(jobId);
+  });
+
+  it("refuses Keep Changes until a check has passed", async () => {
+    const s = setup({ check: () => sleep(30).then(() => OK) });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    expect(() => s.gate.keepChanges(jobId)).toThrow(GateRefusedError);
+    expect(() => s.gate.keepChanges(jobId)).toThrow(/has not run yet/);
+    await until(() => row(jobId).rollbackCheckJson !== null);
+    expect(s.gate.keepChanges(jobId)?.rollbackState).toBe("kept");
+  });
+
+  describe("the check after a revert that cannot read the Deco gets one fresh login", () => {
+    const UNKNOWN: ConnectivityResult = {
+      checkedAt: 1,
+      ok: true,
+      steps: [{ id: "deco", status: "unknown", detail: "not read" } as never],
+    };
+    const mk = (fresh: ConnectivityResult) => {
+      const calls: string[] = [];
+      const s = setup({
+        check: async (o) => {
+          calls.push(o?.freshLogin ? "fresh" : "plain");
+          if (o?.freshLogin) return fresh;
+          return s.sent.length < 2 ? BAD : UNKNOWN; // down until the revert, then unreadable
+        },
+      });
+      return { s, calls };
+    };
+
+    it("a passing fresh check counts as back: no stop", async () => {
+      const { s, calls } = mk(OK);
+      const { jobId, finished } = s.gate.submit(spec());
+      await finished;
+      await until(
+        () => row(row(jobId).rollbackJobId ?? jobId).state === "done" && s.sent.length === 2,
+      );
+      await s.gate.settled();
+      expect(calls.filter((c) => c === "fresh")).toHaveLength(1);
+      expect(s.gate.writesStopped()).toBeUndefined();
+    });
+
+    it("a fresh check that still cannot read stops writes, and is not tried again", async () => {
+      const { s, calls } = mk(UNKNOWN);
+      const { jobId, finished } = s.gate.submit(spec());
+      await finished;
+      await until(() => s.sent.length === 2);
+      await s.gate.settled();
+      expect(calls.filter((c) => c === "fresh")).toHaveLength(1);
+      expect(s.gate.writesStopped()!.reason).toMatch(
+        new RegExp(`not back after the revert of job ${jobId} \\(it could not be checked\\)`),
+      );
+    });
+  });
+
+  it("a job queued behind a write that failed its read-back is never sent: the undo goes first", async () => {
+    const s = setup({ check: async () => OK, mangleAfterFirst: true });
+    const first = s.gate.submit({ ...spec(), disruptive: true });
+    const second = s.gate.submit(spec());
+    expect((await first.finished).state).toBe("failed");
+    expect((await second.finished).state).toBe("failed");
+    await s.gate.settled();
+    expect(row(second.jobId).error).toMatch(/being undone; nothing sent/);
+    expect(row(first.jobId)).toMatchObject({ rollbackReason: "verify_failed" });
+    // the first write, then its undo (the snapshot): the second body never went out
+    expect(s.sent).toHaveLength(2);
+    expect(s.state.led.enable).toBe(true);
+    expect(s.gate.writesStopped()!.reason).toMatch(new RegExp(`job ${first.jobId} did not verify`));
+  });
+
+  it("drain() refuses every new write after an interrupt, nothing sent", async () => {
+    const s = setup({ check: async () => OK });
+    s.gate.drain();
+    expect(() => s.gate.submit(spec())).toThrow(GateRefusedError);
+    expect(() => s.gate.submit(spec())).toThrow(/interrupted/);
+    expect(s.sent).toHaveLength(0);
   });
 
   it("a revert that cannot be queued ends revert_failed and stops writes", async () => {

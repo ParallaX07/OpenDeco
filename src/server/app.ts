@@ -1,6 +1,6 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
-import { auditListSchema, jobViewSchema } from "../shared/schemas/jobs.ts";
+import { auditListSchema, jobViewSchema, revertRequestSchema } from "../shared/schemas/jobs.ts";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
@@ -23,6 +23,7 @@ import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
 import { auditRepo } from "./repos/auditRepo.ts";
 import { writeJobsRepo, type WriteJobRow } from "./repos/writeJobsRepo.ts";
 import { parseCheck } from "./gate/rollback.ts";
+import { GateRefusedError } from "./gate/policy.ts";
 
 export type AppOptions = {
   // Opened and migrated by index.ts; routes get it as repos land.
@@ -37,7 +38,12 @@ export type AppOptions = {
   session?: SessionControl;
   // The full gate (createWiring) also carries submit(); feature write routes need it.
   gate?: GateControl &
-    Partial<Pick<Gate, "submit" | "check" | "preflight" | "keepChanges" | "revertChanges">>;
+    Partial<
+      Pick<
+        Gate,
+        "submit" | "check" | "preflight" | "keepChanges" | "revertChanges" | "revertTurnsIpv6On"
+      >
+    >;
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
@@ -129,10 +135,15 @@ export function createApp(env: Env, options: AppOptions = {}) {
         rollback: job.rollbackState
           ? {
               state: job.rollbackState,
-              deadline: job.rollbackDeadline ?? 0,
+              // Null while the Deco is still locked after the write: the countdown has not started.
+              deadline: job.rollbackDeadline,
               reason: job.rollbackReason,
               restoreJobId: job.rollbackJobId,
               check: parseCheck(job.rollbackCheckJson),
+              revertConfirm:
+                job.rollbackState === "pending" && options.gate?.revertTurnsIpv6On?.(job)
+                  ? (getEntry("IPV6_SET")?.confirmWord ?? null)
+                  : null,
             }
           : null,
         createdAt: job.createdAt,
@@ -154,8 +165,30 @@ export function createApp(env: Env, options: AppOptions = {}) {
         if (!job) return c.json({ error: "not found" }, 404);
         const gate = options.gate;
         if (!gate?.keepChanges || !gate.revertChanges) return c.json({ error: "not found" }, 404);
-        const done =
-          action === "keep" ? gate.keepChanges(job.id) : await gate.revertChanges(job.id);
+        let done;
+        if (action === "keep") {
+          try {
+            done = gate.keepChanges(job.id);
+          } catch (err) {
+            // The latest connectivity check has not passed: never kept.
+            if (err instanceof GateRefusedError && err.reason === "check_not_passed") {
+              return c.json({ error: err.message, reason: err.reason }, 409);
+            }
+            throw err;
+          }
+        } else {
+          const body = revertRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+          if (!body.success) return c.json({ error: "invalid request" }, 400);
+          try {
+            done = await gate.revertChanges(job.id, { confirm: body.data.confirm });
+          } catch (err) {
+            // Reverting would turn IPv6 back on and the word was not typed.
+            if (err instanceof GateRefusedError && err.reason === "unconfirmed") {
+              return c.json({ error: err.message, reason: err.reason }, 400);
+            }
+            throw err;
+          }
+        }
         if (!done) return c.json({ error: "this change is no longer waiting for an answer" }, 409);
         return c.json(jobView(writeJobsRepo.get(db, job.id)!));
       });

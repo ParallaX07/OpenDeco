@@ -5,6 +5,7 @@ import { makeTempDb } from "../db/testDb.ts";
 import { authed, login, panelEnv } from "../testing/panel.ts";
 import { writeAudit } from "./audit.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
+import { GateRefusedError } from "./policy.ts";
 
 let t: ReturnType<typeof makeTempDb>;
 beforeAll(() => {
@@ -123,5 +124,21 @@ describe("POST /api/jobs/:id/keep and /revert", () => {
     // revert answers 409 when the change is no longer waiting
     expect((await a(`/api/jobs/${id}/revert`, { method: "POST" })).status).toBe(409);
     expect((await a(`/api/jobs/9999/keep`, { method: "POST" })).status).toBe(404);
+  });
+
+  it("answers 409 with the reason when the gate refuses Keep (the check has not passed)", async () => {
+    const gate = {
+      keepChanges: () => {
+        throw new GateRefusedError("check_not_passed", "the connectivity check fails: Revert");
+      },
+      revertChanges: async () => undefined,
+      writesStopped: () => undefined,
+      clearWritesStopped: () => undefined,
+    };
+    const app = createApp(await panelEnv(), { db: t.db, gate });
+    const a = authed(app, await login(app));
+    const res = await a(`/api/jobs/1/keep`, { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "check_not_passed" });
   });
 });

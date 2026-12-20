@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { writeJobs, type WriteJobState } from "../db/schema.ts";
 
@@ -10,6 +10,7 @@ export type NewWriteJob = Omit<
   | "error"
   | "busyUntil"
   | "restoreAttempted"
+  | "requestsSent"
   | "snapshotId"
   | "snapshotIdsJson"
   | "restoreJson"
@@ -27,6 +28,7 @@ export type WriteJobPatch = Partial<
     | "error"
     | "busyUntil"
     | "restoreAttempted"
+    | "requestsSent"
     | "snapshotId"
     | "snapshotIdsJson"
     | "restoreJson"
@@ -69,6 +71,19 @@ export const writeJobsRepo = {
         return tx.insert(writeJobs).values(job).returning({ id: writeJobs.id }).get().id;
       },
       { behavior: "immediate" },
+    );
+  },
+
+  // Jobs made after `id`, oldest first (a live script: what this run queued).
+  listAfter(db: Db, id: number): WriteJobRow[] {
+    return db.select().from(writeJobs).where(gt(writeJobs.id, id)).orderBy(asc(writeJobs.id)).all();
+  },
+
+  // The newest job id, 0 when there is none.
+  latestId(db: Db): number {
+    return (
+      db.select({ id: writeJobs.id }).from(writeJobs).orderBy(desc(writeJobs.id)).limit(1).get()
+        ?.id ?? 0
     );
   },
 

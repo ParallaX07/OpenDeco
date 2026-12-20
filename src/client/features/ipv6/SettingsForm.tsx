@@ -7,6 +7,8 @@ import {
   GET_ADDR_LABELS,
   GET_ADDR_TYPES,
   IPV6_CONFIRM,
+  IPV6_OFF_NOTE,
+  IPV6_ON_WARNING,
   NOT_VERIFIED_HINT,
   UNSUPPORTED_HINT,
   VERIFIED_ASSIGNED_TYPES,
@@ -17,9 +19,11 @@ import {
   type Ipv6Settings,
   type Ipv6View,
 } from "@shared/schemas/ipv6";
+import { TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -266,6 +270,15 @@ export function SettingsForm(p: {
               and may re-dial a PPPoE line. Stay on Ethernet and keep the Deco app ready on a phone
               in case you need to set it back. It may be sent as two requests.
             </p>
+            {toConfirm?.enabled && !p.view.enabled && (
+              <Alert variant="destructive" data-testid="ipv6-on-warning">
+                <TriangleAlert />
+                <AlertDescription>{IPV6_ON_WARNING}</AlertDescription>
+              </Alert>
+            )}
+            {toConfirm && !toConfirm.enabled && p.view.enabled && (
+              <p data-testid="ipv6-off-note">{IPV6_OFF_NOTE}</p>
+            )}
             <dl
               className="divide-y divide-line rounded-xl bg-surface-2 px-3"
               aria-label="To be sent"

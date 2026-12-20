@@ -68,6 +68,7 @@ const run = (
 ) =>
   runCanary({
     env: over.env ?? LIVE,
+    panelRunning: async () => false,
     db: t.db,
     yes: over.yes ?? true,
     link: "link" in over ? over.link : "ethernet",

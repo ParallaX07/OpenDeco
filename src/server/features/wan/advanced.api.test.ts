@@ -349,7 +349,7 @@ describe("IPTV/VLAN", () => {
     );
   });
 
-  it("a Deco that drops iptv_port fails the verify and stops writes", async () => {
+  it("a Deco that drops iptv_port fails the verify, sends the snapshot back and stops writes", async () => {
     const { api, deco, gate } = await mk({ deco: { replaceVlan: true } });
     const v = await json(api, "/api/iptv");
     const res = await save(api, v.version);
@@ -360,7 +360,9 @@ describe("IPTV/VLAN", () => {
     expect(job.error).toMatch(/iptv_port/);
     expect(job.error).toMatch(/IPTV port map may have been dropped/);
     expect(gate.writesStopped()).toBeDefined();
-    expect(deco.sent).toHaveLength(1);
+    // The undo (the snapshot's own off body) went out once, then writes stopped.
+    expect(deco.sent).toHaveLength(2);
+    expect(deco.sent[1]!.body.params).toEqual(OFF_BODY);
   });
 
   it("refuses to write from a snapshot with Internet VLAN on: its restore is not settled", async () => {

@@ -63,6 +63,7 @@ async function start(
 const run = (over: Partial<Parameters<typeof runIpv6Firewall>[0]> = {}) =>
   runIpv6Firewall({
     env: LIVE,
+    panelRunning: async () => false,
     db: t.db,
     yes: true,
     confirm: "ipv6-firewall",
@@ -182,6 +183,7 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
     expect(r.exitCode).toBe(1);
     const text = lines.join("\n");
     expect(text).toMatch(/STOPPED/);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
     expect(text).toContain("Manual cleanup: open the Deco app -> Internet Connection -> IPv6");
     expect(text).toContain("deco-panel-test");
     // one add, one (failed) remove: no second remove

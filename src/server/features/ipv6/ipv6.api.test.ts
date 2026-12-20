@@ -27,7 +27,8 @@ const OFF = JSON.parse(
 // An in-memory Deco: reads from the fixtures; IPV6_SET replaces the top-level
 // keys it carries; the firewall add/remove edit the list (ids assigned here).
 function memoryDeco(initial: Record<string, unknown> = {}) {
-  const flags = { ignoreWrites: false, mangleAddName: false };
+  // refuseWrite: the Nth write (1-based) is refused by the Deco (error_code != 0).
+  const flags = { ignoreWrites: false, mangleAddName: false, refuseWrite: 0 };
   const state = new Map<string, any>();
   const sent: { name: string; body: WriteBody }[] = [];
   const get = (name: string) => {
@@ -43,6 +44,11 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
     },
     async write(name, body) {
       sent.push({ name, body: structuredClone(body) });
+      if (flags.refuseWrite === sent.length) {
+        throw Object.assign(new Error("error_code 1: invalid args"), {
+          name: "RouterRejectedError",
+        });
+      }
       if (flags.ignoreWrites) return;
       if (name === "IPV6_SET") Object.assign(get("IPV6_GET"), structuredClone(body.params));
       if (name === "IPV6_FIREWALL_LIST_ADD") {
@@ -321,50 +327,92 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
-  it("turning IPv6 on sends the app's two requests, each verified as its own job", async () => {
+  it("turning IPv6 on sends the app's two requests as one job, verified after the last, then watched", async () => {
     const { api, deco, gate } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
     const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(202);
-    const { jobId, jobIds, warning } = (await res.json()) as {
-      jobId: number;
-      jobIds: number[];
-      warning: string | null;
-    };
-    expect(jobIds).toHaveLength(2);
-    expect(warning).toBeNull();
+    const { jobId, jobIds } = (await res.json()) as { jobId: number; jobIds: number[] };
+    expect(jobIds).toEqual([jobId]);
     await waitFor(() => deco.sent.length === 2);
     await gate.settled();
     expect(deco.sent.map((s) => Object.keys(s.body.params))).toEqual([
       ["enable_ipv6", "wan"],
       ["enable_ipv6", "wan", "lan"],
     ]);
-    const states = t.db.$client.prepare("SELECT state FROM write_jobs ORDER BY id").all() as {
-      state: string;
-    }[];
-    expect(states.map((s) => s.state)).toEqual(["done", "done"]);
-    expect(jobId).toBe(1);
+    const rows = t.db.$client
+      .prepare("SELECT state, requests_sent, rollback_state FROM write_jobs ORDER BY id")
+      .all() as { state: string; requests_sent: number; rollback_state: string }[];
+    expect(rows).toEqual([{ state: "done", requests_sent: 2, rollback_state: "pending" }]);
+    // Reverting this one goes towards off: no word needed.
+    const job = (await (await api(`/api/jobs/${jobId}`)).json()) as {
+      rollback: { revertConfirm: string | null };
+    };
+    expect(job.rollback.revertConfirm).toBeNull();
+    expect(gate.keepChanges(jobId)?.rollbackState).toBe("kept");
     const after = await view(api);
     expect(after).toMatchObject({ enabled: true, settings: { connectionType: "pppoev6" } });
   });
 
-  it("does not send the second request when the first does not end done", async () => {
+  it("request 2 refused after request 1: the change is undone at once (IPv6 back off)", async () => {
     const { api, deco, gate } = await mk({ IPV6_GET: OFF });
     const v = await view(api);
-    deco.flags.ignoreWrites = true; // the read-back will not match
+    deco.flags.refuseWrite = 2;
     const res = await save(api, { settings: form(), version: v.version, confirm: IPV6_CONFIRM });
     expect(res.status).toBe(202);
-    const { jobIds } = (await res.json()) as { jobIds: number[] };
+    const { jobId } = (await res.json()) as { jobId: number };
+    await waitFor(() => deco.sent.length === 3);
     await gate.settled();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(deco.sent).toHaveLength(1);
-    const second = (await (await api(`/api/jobs/${jobIds[1]}`)).json()) as {
+    expect(deco.sent.map((s) => s.body)).toEqual([
+      expect.objectContaining({ params: expect.objectContaining({ enable_ipv6: true }) }),
+      expect.objectContaining({ params: expect.objectContaining({ lan: expect.anything() }) }),
+      { operation: "set", params: { enable_ipv6: false } },
+    ]);
+    const job = (await (await api(`/api/jobs/${jobId}`)).json()) as {
       state: string;
       error: string;
+      rollback: { state: string; reason: string; restoreJobId: number };
     };
-    expect(second.state).toBe("failed");
-    expect(second.error).toMatch(/Step 1 of 2 may be applied/);
-    expect(second.error).toMatch(/enable_ipv6":false/);
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/request 2 of 2 failed/);
+    expect(job.rollback).toMatchObject({ state: "reverted", reason: "partial" });
+    const undo = (await (await api(`/api/jobs/${job.rollback.restoreJobId}`)).json()) as {
+      state: string;
+    };
+    expect(undo.state).toBe("done");
+    expect((await view(api)).enabled).toBe(false);
+  });
+
+  it("Revert of a turn-off turns IPv6 back on only with the typed word", async () => {
+    const { api, deco, gate } = await mk();
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form({ enabled: false }),
+      version: v.version,
+      confirm: IPV6_CONFIRM,
+    });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await gate.settled();
+    const job = (await (await api(`/api/jobs/${jobId}`)).json()) as {
+      rollback: { state: string; revertConfirm: string | null };
+    };
+    expect(job.rollback).toMatchObject({ state: "pending", revertConfirm: IPV6_CONFIRM });
+    const refused = await api(`/api/jobs/${jobId}/revert`, { method: "POST", body: {} });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/19 Dec 2026/);
+    expect(deco.sent).toHaveLength(1);
+    const ok = await api(`/api/jobs/${jobId}/revert`, {
+      method: "POST",
+      body: { confirm: IPV6_CONFIRM },
+    });
+    expect(ok.status).toBe(200);
+    await waitFor(() => deco.sent.length === 3);
+    await gate.settled();
+    // The M4's two requests, in order, as one rollback job.
+    expect(deco.sent.slice(1).map((s) => Object.keys(s.body.params))).toEqual([
+      ["enable_ipv6", "wan"],
+      ["enable_ipv6", "wan", "lan"],
+    ]);
   });
 
   it("turning IPv6 off is one {enable_ipv6:false} body", async () => {

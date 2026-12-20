@@ -52,6 +52,7 @@ afterEach(async () => {
 const run = (over: Partial<Parameters<typeof runClientsVerify>[0]> = {}) =>
   runClientsVerify({
     env: LIVE,
+    panelRunning: async () => false,
     db: t.db,
     link: "ethernet",
     outDir: out,

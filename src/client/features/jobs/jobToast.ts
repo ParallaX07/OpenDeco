@@ -85,6 +85,8 @@ function showRollbackToast(
     timeout: "nobody answered",
     check_failed: "the connection check failed",
     boot: "the panel restarted",
+    partial: "a request failed part-way",
+    verify_failed: "the read-back did not match",
   };
   switch (rb.state) {
     case "pending":
@@ -95,7 +97,9 @@ function showRollbackToast(
         {
           id,
           duration: Infinity,
-          dismissible: false,
+          // Must stay dismissible: sonner ignores a cancel (Revert) click on a toast that
+          // is not. A swiped-away toast comes back with the next countdown tick or poll.
+          dismissible: true,
           description: checkSummary(rb.check),
           action: actions && { label: "Keep Changes", onClick: actions.keep },
           cancel: actions && { label: "Revert", onClick: actions.revert },

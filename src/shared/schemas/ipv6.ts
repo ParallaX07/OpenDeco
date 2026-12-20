@@ -8,6 +8,16 @@ import { z } from "zod";
 export const IPV6_CONFIRM = "ipv6";
 export const IPV6_FIREWALL_CONFIRM = "ipv6-firewall";
 
+// What the panel says around turning IPv6 on or off. Turning it on took this line's
+// IPv4 PPPoE offline on 19 Dec 2026, so the panel watches every IPv6 change and an
+// automatic revert only ever goes towards IPv6 off.
+export const IPV6_ON_WARNING =
+  "Turning IPv6 on took this line's internet down on 19 Dec 2026. After the change the panel checks the internet; if it does not come back, the panel turns IPv6 off again.";
+export const IPV6_OFF_NOTE =
+  "If the internet drops after turning IPv6 off, the panel does not turn IPv6 back on by itself: writes stop and you check the Deco app.";
+export const IPV6_REVERT_ON_WARNING =
+  "Reverting turns IPv6 back on. Turning IPv6 on took this line's internet down on 19 Dec 2026. Keep the Deco app ready on a phone.";
+
 export const DIAL_TYPES = ["dynamic_ipv6", "pppoev6", "6to4", "bridge"] as const;
 export const GET_ADDR_TYPES = ["auto", "stateful", "stateless", "non_address"] as const;
 export const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"] as const;

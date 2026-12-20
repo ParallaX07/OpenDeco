@@ -7,7 +7,7 @@ import type { RouterPort } from "./deco/port.ts";
 import { createRouter, type Router } from "./deco/router.ts";
 import type { Env } from "./env.ts";
 import { createReads, type Reads } from "./features/reads.ts";
-import { runConnectivityCheck } from "./features/connectivity/connectivity.ts";
+import { runConnectivityCheck, type Probe } from "./features/connectivity/connectivity.ts";
 import { createSystemProbe } from "./features/connectivity/probe.ts";
 import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
@@ -54,7 +54,12 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const lockout = createLockout();
   const port = withReadCache(router.port, lockout);
   const gatePort = createGatePort(router.port, port, lockout);
-  const probe = createSystemProbe();
+  // Fake mode: the check reads only the fake's INTERNET_GET (status, WAN address); no
+  // ping or DNS from this host, which says nothing about the fake line.
+  const probe: Probe =
+    env.DECO_MODE === "fake"
+      ? { ping: async () => "unavailable", resolve: async () => true }
+      : createSystemProbe();
   const gate = createGate({
     db,
     mode: env.DECO_MODE,
@@ -62,14 +67,15 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     session: router.session,
     lockout,
     enabledAreas: env.DECO_WRITES,
-    connectivityCheck: () =>
+    connectivityCheck: (opts) =>
       runConnectivityCheck({
-        // The check never knocks on the Deco's door: not while the post-write
-        // lockout runs, and never with a new login (the existing link only).
-        // No answer is "unknown", not a failed link.
+        // The check never knocks on the Deco's door while the post-write lockout
+        // runs, and logs in again only when the gate asks for it (once, after a
+        // revert; the session never retries a failed login). No answer is
+        // "unknown", not a failed link.
         readInternet: async () => {
           if (lockout.locked()) throw new Error("the Deco is locked after the write");
-          return gatePort.read("INTERNET_GET", { existingLinkOnly: true });
+          return gatePort.read("INTERNET_GET", { existingLinkOnly: !opts?.freshLogin });
         },
         probe,
       }),

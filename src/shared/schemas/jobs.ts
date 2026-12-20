@@ -24,12 +24,20 @@ export const rollbackViewSchema = z.object({
   // UTC epoch ms the change is reverted if nobody answers. Null while the
   // panel still waits for the Deco (post-write lockout): the countdown has not started.
   deadline: z.number().int().nullable(),
-  // Why it was reverted/expired: user | timeout | check_failed | boot | stale.
+  // Why it was reverted/expired: user | timeout | check_failed | boot | partial (a
+  // request failed part-way, so the whole change was undone) | verify_failed (every
+  // request went through but the read-back did not match: undone, then writes stopped) | stale.
   reason: z.string().nullable(),
   restoreJobId: z.number().int().nullable(),
   check: connectivityResultSchema.nullable(),
+  // The word Revert needs, or null. Set when reverting would turn IPv6 back on:
+  // no automatic path does that, so the user types it after the outage warning.
+  revertConfirm: z.string().nullable(),
 });
 export type RollbackView = z.infer<typeof rollbackViewSchema>;
+
+// POST /api/jobs/:id/revert. `confirm` only when the job's revertConfirm is set.
+export const revertRequestSchema = z.object({ confirm: z.string().optional() });
 
 // GET /api/jobs/:id: what the UI polls for the live write status. It never
 // carries the request or restore bodies (they can hold secrets).

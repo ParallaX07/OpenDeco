@@ -27,7 +27,11 @@ export type GateRefusal =
   | "unconfirmed"
   | "writes_stopped"
   | "read_only"
-  | "bad_spec";
+  | "bad_spec"
+  // Keep Changes while the connectivity check has not passed (failing or unknown).
+  | "check_not_passed"
+  // The gate is draining after an interrupt: only its own undo jobs go out.
+  | "draining";
 
 // Refused before anything was queued or sent.
 export class GateRefusedError extends Error {

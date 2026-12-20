@@ -160,6 +160,9 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // it. Below m4-verified a write needs `allowUnverified` (live scripts only).
   // IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
   // status) and the firewall list are diagnostic snapshots only, never compared.
+  // Watched (Keep Changes / Revert): turning IPv6 on took the PPPoE line down on
+  // 19 Dec 2026. A revert toward IPv6 off runs on its own; one that would turn IPv6
+  // on only on the user's own Revert (gate/ipv6Body.ts ipv6RevertTurnsOn).
   write(
     "IPV6_SET",
     0x4007,
@@ -174,6 +177,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
         "IPV6_CLIENT_LIST_GET",
       ],
       confirm: "ipv6",
+      rollback: true,
     },
     "m4-verified",
   ),

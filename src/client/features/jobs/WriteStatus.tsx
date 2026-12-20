@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DONE_LINGER_MS, JOB_POLL_MS } from "@shared/polling";
 import { queryKeys } from "@shared/query-keys";
+import { IPV6_REVERT_ON_WARNING } from "@shared/schemas/ipv6";
 import { jobViewSchema } from "@shared/schemas/jobs";
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useStatus } from "@/hooks/useStatus";
 import { api } from "@/lib/api";
@@ -72,23 +74,62 @@ export function useJobToast() {
         ? current.busyUntil
         : null,
   );
-  const qc = useQueryClient();
-  // The answer comes back as the new job view, so the toast moves on at once.
-  const answer = (action: "keep" | "revert") => {
-    if (!current) return;
-    api(`/api/jobs/${current.id}/${action}`, jobViewSchema, { method: "POST" })
-      .then((view) => useJobsStore.getState().setCurrent(view))
-      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "failed"))
-      .finally(() => void qc.invalidateQueries({ queryKey: queryKeys.job(current.id) }));
-  };
+  const answer = useJobAnswer();
+  const askRevert = useJobsStore((s) => s.askRevert);
   useEffect(() => {
     if (current) {
       showJobToast(current, secondsLeft, clear, {
-        keep: () => answer("keep"),
-        revert: () => answer("revert"),
+        keep: () => answer(current.id, "keep"),
+        // Reverting that turns IPv6 back on asks for the word first (RevertConfirm).
+        // The dialog opens on the next tick: opened inside the toast's click, that same
+        // press counts as a click outside the dialog and closes it at once.
+        revert: () =>
+          current.rollback?.revertConfirm
+            ? void setTimeout(() => askRevert(current.id), 0)
+            : answer(current.id, "revert"),
       });
     }
-    // answer closes over `current`, which is a dependency already
+    // answer and askRevert are stable; `current` is a dependency already
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, secondsLeft, clear]);
+}
+
+// Keep Changes / Revert. The answer comes back as the new job view, so the toast
+// moves on at once.
+function useJobAnswer() {
+  const qc = useQueryClient();
+  return (id: number, action: "keep" | "revert", confirm?: string) => {
+    api(`/api/jobs/${id}/${action}`, jobViewSchema, {
+      method: "POST",
+      body: confirm === undefined ? undefined : { confirm },
+    })
+      .then((view) => useJobsStore.getState().setCurrent(view))
+      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "failed"))
+      .finally(() => void qc.invalidateQueries({ queryKey: queryKeys.job(id) }));
+  };
+}
+
+// Revert of a change that turned IPv6 off: it turns IPv6 back on, which no
+// automatic path does, so the user types the word after the outage warning.
+// Rendered once, in the app frame.
+export function RevertConfirm() {
+  const askId = useJobsStore((s) => s.revertAskId);
+  const askRevert = useJobsStore((s) => s.askRevert);
+  const current = useJobsStore((s) => s.current);
+  const answer = useJobAnswer();
+  const word = current?.id === askId ? current.rollback?.revertConfirm : null;
+  return (
+    <TypedConfirmDialog
+      open={askId !== null && !!word && current?.rollback?.state === "pending"}
+      onOpenChange={(o) => !o && askRevert(null)}
+      title="Turn IPv6 back on?"
+      description={<p data-testid="revert-on-warning">{IPV6_REVERT_ON_WARNING}</p>}
+      expected={word ?? ""}
+      confirmLabel="Revert"
+      onConfirm={(typed) => {
+        if (askId !== null) answer(askId, "revert", typed);
+        askRevert(null);
+      }}
+    />
+  );
 }
