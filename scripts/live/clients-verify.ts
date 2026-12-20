@@ -74,8 +74,9 @@ import { GateRefusedError, policyRepo } from "../../src/server/gate/policy.ts";
 import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 
 export const THROWAWAY_MAC = "02-00-00-00-00-01";
 
@@ -193,6 +194,8 @@ const RESTORES = { "rename-restore": "rename", "type-restore": "type", unblock: 
 
 export type VerifyDeps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   step?: string;
@@ -257,9 +260,9 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   const dir = deps.outDir ?? join("data", "clients-verify");
   mkdirSync(dir, { recursive: true });
@@ -414,9 +417,21 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   let firmware: string | null = null;
   const summary: Obj = {};
   let job: { id: number; state: string; error: string | null } | null = null;
+  const haltIfSent = stopAfterSend(deps.db, now, () => realGate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: realGate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
 
   try {
@@ -506,7 +521,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
           updatePending(target, step);
         }
       }
-      if (job?.state !== "done") stop("the job did not finish as done; writes are stopped");
+      if (job?.state !== "done") stop("the job did not finish as done");
       else {
         // The lock hold: connect-only probes, never faster than the gap.
         await realGate.settled();
@@ -520,8 +535,16 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       }
     }
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: realGate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a job of this run was moving (it would have refused it).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   const known = new Set<string>([...allowed, ...(target ? [macKey(target.mac)] : [])]);

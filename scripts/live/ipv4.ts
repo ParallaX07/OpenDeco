@@ -64,12 +64,13 @@ import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { policyRepo } from "../../src/server/gate/policy.ts";
 import { changedKeys, pppoeDigest, unnamedSettings } from "../../src/server/gate/pppoeCheck.ts";
-import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
+import { keepOrRevert } from "./lib/watch.ts";
 
 export const STEPS = [
   "ping-writeback",
@@ -85,12 +86,14 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export const RUNBOOK =
-  "The IPv4 write did not finish cleanly: writes are stopped. Check Deco app -> Internet Connection -> " +
+  "The IPv4 write did not finish cleanly. The panel stops writes if any was sent. Check Deco app -> Internet Connection -> " +
   "Internet Settings and set it back there; if the PPPoE account is lost, re-enter the username and " +
   "password in the app. Don't retry the write.";
 
 export type Ipv4Deps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   step?: string;
@@ -201,9 +204,9 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   // ping-restore needs what the last ping-flip started from.
   let restoreTo: boolean | undefined;
@@ -235,12 +238,13 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     allowUnverified: true,
     enabledGuarded: deps.enabledGuarded,
     holdFullWhenNeverClosed: true,
-    connectivityCheck: () =>
+    connectivityCheck: (opts) =>
       runConnectivityCheck({
-        // Never a new login, and not while the post-write lock runs.
+        // Not while the post-write lock runs; a new login only for the gate's one
+        // guarded retry after a revert.
         readInternet: async () => {
           if (lockout.locked()) throw new Error("the Deco is locked after the write");
-          return inner.read("INTERNET_GET", { existingLinkOnly: true });
+          return inner.read("INTERNET_GET", { existingLinkOnly: !opts?.freshLogin });
         },
         probe,
       }),
@@ -255,9 +259,21 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
   let jobRecord: Obj | null = null;
   let decision: string | null = null;
   let ignorePingBefore: boolean | null = null;
+  const haltIfSent = stopAfterSend(deps.db, now, () => gate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: gate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
   const nothingSent = (why: string): Ipv4Result => {
     stop(`${why}; nothing sent`);
@@ -387,6 +403,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
       deps.ask ??
       (async (q: string, signal?: AbortSignal) => {
         const rl = createInterface({ input: process.stdin, output: process.stdout });
+        forwardSigint(rl);
         try {
           return await rl.question(q, { signal });
         } finally {
@@ -400,6 +417,33 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
       }
     }
 
+    // The watch on the IPV4_SET job: Keep / Revert (or `force`: revert at once), then
+    // check the revert really finished and the line is up.
+    const watch = async (force: boolean) => {
+      const d = await keepOrRevert({
+        db: deps.db,
+        gate,
+        jobId: jobRecord!.id as number,
+        print,
+        ask,
+        readInternet: () => inner.read("INTERNET_GET"),
+        forceRevert: force,
+      });
+      decision = d.state;
+      jobRecord = { ...jobRecord, rollbackState: d.state, rollbackReason: d.reason };
+      print(`rollback state: ${String(d.state)}`);
+      if (d.problem) stop(d.problem);
+      if (d.state === "reverted" && !force) {
+        try {
+          const back = await snap();
+          show("After revert", back);
+          jobRecord = { ...jobRecord, afterRevert: lineOf(back.ipv4, back.internet) };
+        } catch (err) {
+          stop(`the reads after the revert failed (${redact(err)}); check the Deco by hand`);
+        }
+      }
+    };
+
     // The same call the panel's POST /api/ipv4/save makes (plus the write-back flag).
     const started = await saveIpv4({ reads, gate }, req, { writeBack: true });
     if (!started.ok) {
@@ -412,7 +456,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     print(`job ${job.id}: ${job.state}${job.error ? ` - ${job.error}` : ""}`);
     jobRecord = { id: job.id, state: job.state, error: job.error };
     if (job.state !== "done") {
-      stop("the job did not finish as done; writes are stopped");
+      stop("the job did not finish as done");
       return finish();
     }
 
@@ -422,6 +466,9 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
       after = await snap();
     } catch (err) {
       stop(`the reads after the step failed (${redact(err)}); check the Deco by hand`);
+      // The change cannot be judged, so it is undone now: leaving would strand the
+      // pending revert (its timer is unref'd and a held stop would block it).
+      await watch(true);
       return finish();
     }
     show("After", after);
@@ -456,55 +503,19 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     }
 
     // Keep or Revert. The gate's timer reverts if nobody answers.
-    const row = () => writeJobsRepo.get(deps.db, job.id);
-    if (row()?.rollbackState === "pending") {
-      print(
-        `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(limits.rollbackConfirmMs / 1000)} s; no answer reverts.`,
-      );
-      const ctl = new AbortController();
-      const answer = ask("keep / revert: ", ctl.signal).catch(() => "");
-      const gone = (async () => {
-        while (row()?.rollbackState === "pending") {
-          await new Promise((r) => setTimeout(r, limits.liveKeepPollMs));
-        }
-        return null;
-      })();
-      const said = await Promise.race([answer, gone]);
-      ctl.abort();
-      if (said !== null && row()?.rollbackState === "pending") {
-        if (said.trim().toLowerCase() === "keep") {
-          gate.keepChanges(job.id);
-        } else if (said.trim().toLowerCase() === "revert") {
-          await gate.revertChanges(job.id);
-        } else {
-          print("not understood; the gate's timer decides");
-          await gone;
-        }
-      }
-      await gate.settled();
-    }
-    const final = row();
-    decision = final?.rollbackState ?? null;
-    jobRecord = {
-      ...jobRecord,
-      rollbackState: decision,
-      rollbackReason: final?.rollbackReason ?? null,
-    };
-    print(`rollback state: ${String(decision)}`);
-    if (decision === "revert_failed") stop("the revert failed; check the Deco by hand");
-    if (decision === "reverted" || decision === "expired") {
-      try {
-        const back = await snap();
-        show("After revert", back);
-        jobRecord = { ...jobRecord, afterRevert: lineOf(back.ipv4, back.internet) };
-      } catch (err) {
-        stop(`the reads after the revert failed (${redact(err)}); check the Deco by hand`);
-      }
-    }
+    await watch(false);
     return finish();
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: gate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a revert was pending (it would have refused the revert).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   // Writes the redacted record. Internet reads keep the username and statuses only.

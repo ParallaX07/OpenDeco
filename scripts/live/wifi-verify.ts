@@ -83,8 +83,9 @@ import { policyRepo } from "../../src/server/gate/policy.ts";
 import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 
 export const STEPS = [
   "guest-on",
@@ -337,6 +338,8 @@ export function planStep(step: Step, reads: Reads, opts: StepOpts = {}): Plan {
 
 export type VerifyDeps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   step?: string;
@@ -404,9 +407,9 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   const session =
     deps.makeSession?.() ??
@@ -465,9 +468,21 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
     port: PortTiming | null;
   }[] = [];
   let finalReads: unknown = null;
+  const haltIfSent = stopAfterSend(deps.db, now, () => gate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: gate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
 
   try {
@@ -565,7 +580,7 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
         row.error = job.error;
         print(`job ${job.id} (${r.label}): ${job.state}${job.error ? ` - ${job.error}` : ""}`);
         if (job.state !== "done") {
-          stop("the job did not finish as done; writes are stopped, nothing more is sent");
+          stop("the job did not finish as done; nothing more is sent");
           break;
         }
         // Hold: the gate probes the port (never faster than the gap) until it has closed and reopened.
@@ -593,7 +608,7 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
       } catch {
         /* keep going: the message below still tells the user */
       }
-      stop(`${why}. Writes are stopped; check the Deco by hand and restore from the app`);
+      stop(`${why}. Check the Deco by hand and restore from the app`);
     }
     timing = null;
 
@@ -610,8 +625,16 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
       }
     }
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: gate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a job of this run was moving (it would have refused it).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   const summary = {

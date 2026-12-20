@@ -15,9 +15,11 @@
 // that dial type (never read-only keys: ip_info.ip, lan.ip, lan.prefix,
 // wan_version). A read the doc cannot map is refused, never guessed.
 //
-// Safety: IPV6_SET is disruptive and guarded. It goes through the write gate
-// (snapshot, typed confirmation word, send, verify the keys sent, audit). A
-// failed verify stops all writes (no automatic restore). The first login is
+// Safety: IPV6_SET is disruptive, guarded and watched (registry `rollback`). It goes
+// through the write gate (snapshot, typed confirmation word, send, verify the keys
+// sent, audit). After the write it asks Keep or Revert; a failed connectivity check,
+// "revert" or no answer sends the snapshot back (the gate's own job). A failed verify
+// stops all writes, and so does any STOPPED run that sent a write. The first login is
 // never retried (a rejection locks logins); the gate may log in once more
 // after the write if the port closed and reopened, as the canary does.
 // The gate refuses to send if its fresh IPV6_GET differs from the read the
@@ -43,15 +45,21 @@ import { leafPaths } from "../../src/server/gate/verify.ts";
 import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
-import { buildWritebackBody, isObj } from "../../src/server/features/ipv6/body.ts";
+import { buildSetBody, buildWritebackBody, isObj } from "../../src/server/features/ipv6/body.ts";
+import type { Probe } from "../../src/server/features/connectivity/connectivity.ts";
+import { createSystemProbe } from "../../src/server/features/connectivity/probe.ts";
+import { ipv6ReadSchema } from "../../src/shared/schemas/ipv6.ts";
+import { settingsFromRead } from "../../src/server/features/ipv6/ipv6.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import type { PhaseTiming } from "./canary-led.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
+import { keepOrRevert, liveConnectivityCheck, type Ask, type WatchOutcome } from "./lib/watch.ts";
 
 // docs/safety.md, Recovery runbook, "A setting looks wrong after a write".
 export const RUNBOOK =
-  "IPv6 looks wrong after the write: writes are stopped. Check Deco app -> Internet Connection -> " +
+  "IPv6 looks wrong after the write. The panel stops writes if any was sent. Check Deco app -> Internet Connection -> " +
   "IPv6 -> Internet Settings and set it back there (the panel's own manual restore body is " +
   '{"operation":"set","params":{"enable_ipv6":false}}). Check IPv4 internet is still up. ' +
   "Don't retry the write-back.";
@@ -62,6 +70,8 @@ export type { BodyResult } from "../../src/server/features/ipv6/body.ts";
 
 export type Ipv6Deps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   makeSession?: () => DecoSession;
@@ -71,7 +81,10 @@ export type Ipv6Deps = {
   dryRun?: boolean;
   // Required for a real write: --link ethernet.
   link?: string;
-  ask?: (question: string) => Promise<string>;
+  // Answers a question; `signal` aborts it once the gate has decided on its own.
+  ask?: Ask;
+  // The connectivity check's probes (ping and DNS from this host). Tests inject one.
+  probe?: Probe;
   outDir?: string;
   now?: () => number;
   print?: (line: string) => void;
@@ -89,6 +102,16 @@ export function dryRunFromFile(path: string, print: (line: string) => void): Ipv
   print(`dry run (${built.kind}); would send IPV6_SET: ${JSON.stringify(built.body)}`);
   return { exitCode: 0, file: null, body: built.body };
 }
+
+const stdinAsk: Ask = async (q, signal) => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  forwardSigint(rl);
+  try {
+    return await rl.question(q, { signal });
+  } finally {
+    rl.close();
+  }
+};
 
 export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
   const redactor = new Redactor();
@@ -110,9 +133,9 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   const session =
     deps.makeSession?.() ??
@@ -164,15 +187,17 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
       return up;
     },
   };
+  const lockout = createLockout();
   const gate = createGate({
     db: deps.db,
     mode: "live",
     port,
     session: watched,
-    lockout: createLockout(),
+    lockout,
     enabledAreas: ["ipv6"],
     allowUnverified: true,
     holdFullWhenNeverClosed: true,
+    connectivityCheck: liveConnectivityCheck(inner, lockout, deps.probe ?? createSystemProbe()),
   });
 
   const startedAt = now();
@@ -184,9 +209,22 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
   let jobError: string | null = null;
   let ipv4: { before?: unknown; after?: unknown; changed?: boolean } = {};
   let readBack: unknown = null;
+  let decision: WatchOutcome | null = null;
+  const haltIfSent = stopAfterSend(deps.db, now, () => gate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: gate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
   // The IPv4 side of INTERNET_GET: PPPoE dial status and IP, to spot a re-dial.
   const ipv4Of = (v: unknown) => {
@@ -217,6 +255,13 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
     kind = built.kind;
     print(`${built.kind} write-back body (addresses redacted):`);
     printJson(built.body);
+    // What a revert sends: the state this read describes, in the M4's order.
+    const here = settingsFromRead(ipv6ReadSchema.parse(read));
+    const back = here.settings ? buildSetBody(here.settings, read) : null;
+    if (!back?.ok) {
+      stop(`the state cannot be put back automatically; nothing sent`);
+      return { exitCode, file: null, body: null };
+    }
     if (deps.dryRun) {
       print("dry run: nothing was written");
       return { exitCode: 0, file: null, body: built.body };
@@ -230,6 +275,7 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
         deps.ask ??
         (async (q) => {
           const rl = createInterface({ input: process.stdin, output: process.stdout });
+          forwardSigint(rl);
           try {
             return await rl.question(q);
           } finally {
@@ -259,6 +305,8 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
         disruptive: true,
         confirm: deps.confirm,
         expectedBefore: { read: "IPV6_GET", value: read },
+        // Every request of the revert, in the M4's order, sent as one rollback job.
+        restore: () => back.bodies,
       }));
     } catch (err) {
       if (!(err instanceof GateRefusedError)) throw err;
@@ -271,7 +319,7 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
     jobError = job.error;
     phase.state = job.state;
     print(`job ${job.id}: ${job.state}${job.error ? ` - ${job.error}` : ""}`);
-    if (job.state !== "done") stop("the job did not finish as done; writes are stopped");
+    if (job.state !== "done") stop("the job did not finish as done");
     else {
       await gate.settled();
       phase.heldMs = rel();
@@ -288,10 +336,34 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
       } catch {
         print("could not re-read after the settle (session gone); not recorded");
       }
+      // Keep or Revert. The gate's timer (and a failed check) reverts if nobody answers.
+      decision = await keepOrRevert({
+        db: deps.db,
+        gate,
+        jobId: job.id,
+        print,
+        ask: deps.ask ?? stdinAsk,
+        readInternet: () => inner.read("INTERNET_GET"),
+      });
+      print(`rollback state: ${String(decision.state)}`);
+      // "REVERTED" is printed only when the revert job is done and the line is up.
+      if (decision.problem) stop(decision.problem);
+      else if (decision.reverted && decision.reason === "check_failed") {
+        exitCode = 1;
+        print("REVERTED: the connectivity check failed; the saved IPv6 state was sent back");
+      }
     }
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: gate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a revert was pending (it would have refused the revert).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   // IPv6 addresses (EUI-64 embeds MACs) are redacted before anything is stored.
@@ -303,6 +375,7 @@ export async function runIpv6Writeback(deps: Ipv6Deps): Promise<Ipv6Result> {
     sent,
     jobState,
     jobError,
+    decision,
     readBack,
     ipv4,
     timing: phase,

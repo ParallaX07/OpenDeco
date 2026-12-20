@@ -14,7 +14,7 @@
 // m4-verified, so it is not needed; kept for the scan that confines it to
 // scripts/live/). One login, never
 // retried (the persisted login lock stays in force). The script refuses to start
-// when writes are stopped, the login is locked or a job is in flight.
+// when writes have been stopped, the login is locked or a job is in flight.
 //
 // Run by the orchestrating session only, with the user present.
 
@@ -37,8 +37,9 @@ import { GateRefusedError, policyRepo } from "../../src/server/gate/policy.ts";
 import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 
 const KEYS = ["enable", "enable_night_mode", "time_begin", "time_end"] as const;
 
@@ -75,6 +76,8 @@ export type CanarySummary = {
 
 export type CanaryDeps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   makeSession?: () => DecoSession;
@@ -126,9 +129,9 @@ export async function runCanary(deps: CanaryDeps): Promise<CanaryResult> {
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   print("live:canary-led will, on the real Deco:");
   print("  1. log in once and read AUTO_LED_GET (the LED / night-mode setting)");
@@ -223,10 +226,22 @@ export async function runCanary(deps: CanaryDeps): Promise<CanaryResult> {
     stoppedBecause: null,
   };
   let exitCode = 0;
+  const haltIfSent = stopAfterSend(deps.db, now, () => gate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: gate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     summary.stoppedBecause = why;
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
 
   // One phase: submit, wait for the job, then for the port to settle.
@@ -327,8 +342,16 @@ export async function runCanary(deps: CanaryDeps): Promise<CanaryResult> {
       else if (restored && policyRepo.stopped(deps.db)) stop("writes were stopped by the gate");
     }
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: gate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a job of this run was moving (it would have refused it).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   let file: string | null = null;

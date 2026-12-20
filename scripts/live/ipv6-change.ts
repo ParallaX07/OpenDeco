@@ -4,7 +4,10 @@
 // docs/protocol/ipv6.md.
 //
 //   vp run live:ipv6-change --step off --link ethernet --confirm ipv6 [--yes] [--dry-run]
-//   vp run live:ipv6-change --step on  ...        (off -> on with the last on-snapshot's settings)
+//   vp run live:ipv6-change --step on --allow-ipv6-on ...   (off -> on with the last on-snapshot's settings)
+//                          REFUSED without --allow-ipv6-on: turning IPv6 on took this line's IPv4
+//                          PPPoE offline on 19 Dec 2026. The flag needs the user's explicit
+//                          go-ahead that names the outage risk, and a watched run (below).
 //   vp run live:ipv6-change --step assigned --to <slaac|dhcpv6> ...
 //   vp run live:ipv6-change --step pd-off ...                  Prefix Delegation off
 //   vp run live:ipv6-change --step dns-manual --dns1 <v6> [--dns2 <v6>] ...   manual DNS Address
@@ -19,13 +22,14 @@
 // Steps (each needs the Deco to be in the state shown):
 //   off       on  -> off   {enable_ipv6:false}
 //   on        off -> on    the settings of the newest saved IPV6_GET with IPv6 on
-//                          (SQLite snapshots; no such snapshot = refused). Two jobs:
-//                          {enable_ipv6, wan} then the full body (fw 1.8.2 order)
-//   assigned  on  -> on    only lan.assigned_type changes. Two jobs.
+//                          (SQLite snapshots; no such snapshot = refused). One job, two
+//                          requests: {enable_ipv6, wan} then the full body (fw 1.8.2 order)
+//   assigned  on  -> on    only lan.assigned_type changes. One job, two requests.
 //   pd-off, dns-manual, get-addr, assigned-other   (on -> on) ONE run is a whole cycle:
 //             1. read IPV6_GET (the original) and INTERNET_GET (IPv4 must be connected + online)
 //             2. write the change (the same saveSettings the panel calls), read back, check IPv4
-//             3. write the original back, built from the read of step 1, read back, check IPv4
+//             3. Revert the change job: the gate sends its snapshot back as its own rollback
+//                job (precondition, stop on failure, connectivity check), read back, check IPv4
 //             4. the final read must map to exactly the original settings
 //             Any anomaly (a failed job, a read-back that differs, IPv4 not connected and
 //             online, a read that fails) ends the run as STOPPED at once: no retry, no
@@ -33,9 +37,13 @@
 //             The bodies are docs/protocol/ipv6.md's app-derived ones (none ran on hardware
 //             before), so each needs --allow-shape (the dry run says which).
 //
-// Safety: IPV6_SET is disruptive and guarded. It goes through the write gate
-// (snapshot, typed confirmation word, expectedBefore, send, verify the keys
-// sent, audit). A failed verify stops all writes (no automatic restore). One
+// Safety: IPV6_SET is disruptive, guarded and watched (registry `rollback`). It goes through
+// the write gate (snapshot, typed confirmation word, expectedBefore, send, verify the keys
+// sent, audit). After the LAST request of a step the script asks Keep or Revert; a failed
+// connectivity check, "revert" or no answer sends the pre-change IPv6 state back (the gate's
+// own job; a cycle step reverts its change itself, after its own checks). A failed verify
+// sends the snapshot back and stops all writes, and so does any STOPPED run that sent a write
+// (scripts/live/lib/stop.ts; a stop is held back until a pending revert has run). One
 // login attempt at a time, never retried (a rejection sets the persisted
 // login lock, which blocks every later login). The session is not singleLogin:
 // after an idle release, lock probes and the post-step reads may log in again,
@@ -59,6 +67,7 @@ import {
 import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
 import { createLivePort } from "../../src/server/deco/port.ts";
 import { getEntry } from "../../src/server/deco/registry.ts";
+import { limits } from "../../src/server/limits.ts";
 import {
   DecoSession,
   sessionConfigFromEnv,
@@ -74,16 +83,31 @@ import {
   settingsFromRead,
 } from "../../src/server/features/ipv6/ipv6.ts";
 import { createReads, ReadsUnavailableError } from "../../src/server/features/reads.ts";
+import { createSystemProbe } from "../../src/server/features/connectivity/probe.ts";
+import type { Probe } from "../../src/server/features/connectivity/connectivity.ts";
 import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { policyRepo } from "../../src/server/gate/policy.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
-import { IN_FLIGHT, writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
+import { writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import { RUNBOOK } from "./ipv6-writeback.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
+import { keepOrRevert, liveConnectivityCheck, type Ask } from "./lib/watch.ts";
+
+const stdinAsk: Ask = async (q, signal) => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  forwardSigint(rl);
+  try {
+    return await rl.question(q, { signal });
+  } finally {
+    rl.close();
+  }
+};
 
 export const SINGLE_STEPS = ["off", "on", "assigned"] as const;
 // A cycle: change, read back, restore the original, read back (one run).
@@ -138,6 +162,8 @@ const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !
 
 export type ChangeDeps = {
   env: Env;
+  // Tests: whether a panel server is running (default: its port on this host answers).
+  panelRunning?: () => Promise<boolean>;
   // The LIVE database (dbFileFor("live")); tests pass a temp one.
   db: Db;
   step?: string;
@@ -155,13 +181,32 @@ export type ChangeDeps = {
   // that this run may send. Without one, such a body is refused before anything
   // is sent: the gate here runs with allowUnverified, so this is the check.
   allowShapes?: string[];
-  ask?: (question: string) => Promise<string>;
+  // Answers a question; `signal` aborts it once the gate has decided on its own.
+  ask?: Ask;
+  // The connectivity check's probes (ping and DNS from this host). Tests inject one.
+  probe?: Probe;
+  // --allow-ipv6-on: lets --step on turn IPv6 on from off. Needs the user's explicit
+  // go-ahead that names the outage risk (19 Dec 2026).
+  allowIpv6On?: boolean;
   outDir?: string;
   now?: () => number;
   print?: (line: string) => void;
 };
 
 export type ChangeResult = { exitCode: number; file: string | null; bodies: unknown[] };
+
+// Outage before an automatic revert of a change that cuts the line. The countdown and
+// the checks start once the hold after the write ends: at the cutoff when the control
+// port stays open, after the full lockout window when it closes. A failing check reverts
+// after its settle window; a check that cannot tell (an "unknown" step) does not, so the
+// Keep/Revert deadline decides: that is the upper bound.
+export function outageText(): string {
+  const s = (ms: number) => Math.round(ms / 1000);
+  const soonest = s(limits.lockNeverClosedCutoffMs + limits.rollbackCheckSettleMs);
+  const usual = s(limits.lockNeverClosedCutoffMs + limits.rollbackConfirmMs);
+  const worst = s(limits.postWriteLockoutMs + limits.rollbackConfirmMs);
+  return `if the line goes down, the automatic revert is sent about ${soonest}-${usual} s after the write (up to about ${worst} s if the Deco's control port closes and is open again by then; longer if it stays shut), plus about ${s(limits.wanPppoeSettleMs)} s to re-dial`;
+}
 
 export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
   const redactor = new Redactor();
@@ -192,6 +237,11 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     return refuse("--dns1 and --dns2 belong to --step dns-manual only.");
   }
   if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
+  if (step === "on" && !deps.allowIpv6On) {
+    return refuse(
+      "turning IPv6 on took this line's IPv4 PPPoE offline on 19 Dec 2026. --allow-ipv6-on lifts this, and needs the user's explicit go-ahead naming the outage risk.",
+    );
+  }
   if (!deps.dryRun && !deps.confirm) {
     return refuse("pass --confirm <word> (the registry word of IPV6_SET); there is no default.");
   }
@@ -201,24 +251,26 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
   const stopped = policyRepo.stopped(deps.db);
   if (stopped) return refuse(`writes are stopped (job ${stopped.jobId}: ${stopped.reason}).`);
   if (loginLockRepo.get(deps.db).locked) return refuse("logins are locked; see the runbook.");
-  if (writeJobsRepo.listByStates(deps.db, IN_FLIGHT).length > 0) {
-    return refuse("a write job is still in flight in the live database.");
-  }
+  // Another run's jobs are never resumed here, and one writer at a time.
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) return refuse(busy);
 
   const session =
     deps.makeSession?.() ??
     new DecoSession({ db: deps.db, config: sessionConfigFromEnv(deps.env) } satisfies SessionDeps);
   const inner = createLivePort(session);
   const reads = createReads({ port: inner, session: { status: () => session.status() }, now });
+  const lockout = createLockout();
   const gate = createGate({
     db: deps.db,
     mode: "live",
     port: inner,
     session,
-    lockout: createLockout(),
+    lockout,
     enabledAreas: ["ipv6"],
     allowUnverified: true,
     holdFullWhenNeverClosed: true,
+    connectivityCheck: liveConnectivityCheck(inner, lockout, deps.probe ?? createSystemProbe()),
   });
 
   const startedAt = now();
@@ -230,11 +282,26 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
   const points: { label: string; dial_status?: unknown; inet_status?: unknown; ip?: unknown }[] =
     [];
   let finalRead: unknown = null;
+  // The newest step's job, which the gate watches.
+  let lastJobId: number | null = null;
+  const decisions: { jobId: number; state: string | null; reason: string | null }[] = [];
   // A cycle's original settings, for the manual restore note.
   let originalSettings: Ipv6Settings | null = null;
+  const haltIfSent = stopAfterSend(deps.db, now, () => gate.createdIds());
+  // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
+  const offInterrupt = onInterrupt({
+    db: deps.db,
+    gate: gate,
+    halt: haltIfSent,
+    close: () => session.close(),
+    print,
+  });
   const stop = (why: string) => {
     exitCode = 1;
     print(`STOPPED: ${why}`);
+    // A run that queued a write really stops the gate; a printed line is not a stop.
+    const halted = haltIfSent(why);
+    if (halted) print(halted);
   };
   // The IPv4 side of INTERNET_GET: PPPoE dial status and IP, to spot a re-dial.
   const ipv4Of = (v: unknown) => {
@@ -355,11 +422,13 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     print("  - the Deco app is closed during the run, but ready on a phone as the fallback");
     if (original)
       print("  - this run changes the setting AND puts it back, with no stop in between");
+    print(`  - ${outageText()}`);
     if (!deps.yes) {
       const ask =
         deps.ask ??
         (async (q) => {
           const rl = createInterface({ input: process.stdin, output: process.stdout });
+          forwardSigint(rl);
           try {
             return await rl.question(q);
           } finally {
@@ -389,7 +458,8 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
       }
     };
     // The same call the panel's POST /api/ipv6/settings makes.
-    const send = async (target: Ipv6Settings, base: unknown, count: number, label: string) => {
+    // One job per change, however many requests it sends (the gate orders them).
+    const send = async (target: Ipv6Settings, base: unknown, label: string) => {
       const started = await saveSettings(
         { reads, gate },
         { settings: target, version: versionOf(base), confirm: deps.confirm! },
@@ -407,10 +477,11 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
       jobs.push(...done);
       for (const j of done)
         print(`${label} job ${j.id}: ${j.state}${j.error ? ` - ${j.error}` : ""}`);
-      if (done.length !== count || done.some((j) => j.state !== "done")) {
-        stop(`not every ${label} request finished as done; writes are stopped`);
+      if (done.length !== 1 || done.some((j) => j.state !== "done")) {
+        stop(`not every ${label} request finished as done`);
         return false;
       }
+      lastJobId = done.at(-1)!.id;
       // The polite wait: the post-write lockout, before anything else is read.
       await gate.settled();
       return true;
@@ -421,7 +492,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
       if (!(await checkIpv4("before the change"))) {
         return { exitCode, file: null, bodies };
       }
-      if (!(await send(settings, read, built.bodies.length, "change"))) {
+      if (!(await send(settings, read, "change"))) {
         // fall through to the record
       } else {
         try {
@@ -434,7 +505,25 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
               "the read-back after the change does not show the change; the run stops here and sends nothing more",
             );
           } else if (await checkIpv4("after the change")) {
-            if (await send(original, afterChange, restoreBodies.length, "restore")) {
+            // The change held. The original goes back as the gate's own undo of the
+            // change job (Revert): one rollback job with the snapshot's bodies, its
+            // precondition, stop-on-failure and the check after it. Never a second
+            // forward job, whose own undo would re-send the change.
+            const changeId = lastJobId!;
+            const reverted = await gate.revertChanges(changeId).catch((err: unknown) => {
+              stop(`the restore was refused (${redact(err)})`);
+              return undefined;
+            });
+            await gate.settled();
+            const undoId = writeJobsRepo.get(deps.db, changeId)?.rollbackJobId ?? null;
+            const undo = undoId === null ? undefined : writeJobsRepo.get(deps.db, undoId);
+            if (undo) jobs.push({ id: undo.id, state: undo.state, error: undo.error });
+            if (!reverted || reverted.rollbackState !== "reverted") {
+              if (reverted) stop("the gate had decided on the change before the restore");
+            } else if (undo?.state !== "done") {
+              stop(`the restore job did not finish as done (${undo?.state ?? "not queued"})`);
+            } else {
+              print(`restore job ${undo.id}: done`);
               finalRead = await inner.read("IPV6_GET");
               print("IPV6_GET after the restore (addresses redacted):");
               printJson(finalRead);
@@ -457,7 +546,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
       } catch {
         // diagnostic only
       }
-      if (await send(settings, read, built.bodies.length, "step")) {
+      if (await send(settings, read, "step")) {
         // These must succeed: a fresh login is allowed for them (and only them).
         try {
           const net = await inner.read("INTERNET_GET");
@@ -476,9 +565,39 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
         }
       }
     }
+    // The newest step's job is the watched one: Keep or Revert (a cycle that
+    // ran clean has kept it already). No answer, or a failed check, reverts. Needs the
+    // session open.
+    const watchedId = lastJobId as number | null; // set inside send()
+    if (watchedId !== null) {
+      const d = await keepOrRevert({
+        db: deps.db,
+        gate,
+        jobId: watchedId,
+        print,
+        ask: deps.ask ?? stdinAsk,
+        readInternet: () => inner.read("INTERNET_GET"),
+      });
+      decisions.push({ jobId: watchedId, state: d.state, reason: d.reason });
+      print(`rollback state of job ${watchedId}: ${String(d.state)}`);
+      // "REVERTED" is printed only when the revert job is done and the line is up.
+      if (d.problem) stop(d.problem);
+      else if (d.reverted && d.reason === "check_failed") {
+        exitCode = 1;
+        print("REVERTED: the connectivity check failed; the pre-change IPv6 state was sent back");
+      }
+    }
   } finally {
+    // Every job this run queued (an undo included) finishes while the session and
+    // the database are still open; a change still waiting for Keep or Revert is
+    // reverted and writes stop. Only then is a held stop applied.
+    await settleRun({ gate: gate, halt: haltIfSent, print });
     // Always let go of the Deco's one admin session.
     await session.close();
+    offInterrupt();
+    // A stop held back while a revert was pending (it would have refused the revert).
+    const halted = haltIfSent.flush();
+    if (halted) print(halted);
   }
 
   // IPv6 addresses (EUI-64 embeds MACs) are redacted before anything is stored.
@@ -491,6 +610,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     firmware,
     bodies,
     jobs,
+    decisions,
     ipv4,
     finalRead,
   });
@@ -546,6 +666,7 @@ async function main(): Promise<void> {
       confirm: arg("--confirm"),
       dryRun: args.includes("--dry-run"),
       link: arg("--link"),
+      allowIpv6On: args.includes("--allow-ipv6-on"),
       allowShapes: args.flatMap((a, i) =>
         a === "--allow-shape" && args[i + 1] ? [args[i + 1]!] : [],
       ),
