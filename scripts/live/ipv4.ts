@@ -71,6 +71,7 @@ import { LOCK_MESSAGE } from "./snapshot.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 import { keepOrRevert } from "./lib/watch.ts";
+import { ipv4Down } from "./lib/ipv4State.ts";
 
 export const STEPS = [
   "ping-writeback",
@@ -499,7 +500,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
       stop(`${unexpected.length} setting(s) the body did not name changed; answer revert`);
     }
     if (a.dial_status !== "connected" || a.inet_status !== "online") {
-      stop(`the line is not connected and online after the step (${JSON.stringify(a)})`);
+      stop(ipv4Down("after the step", a));
     }
 
     // Keep or Revert. The gate's timer reverts if nobody answers.

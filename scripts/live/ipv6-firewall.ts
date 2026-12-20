@@ -58,6 +58,7 @@ import { Redactor } from "../fixtures/redact.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
+import { ipv4Down } from "./lib/ipv4State.ts";
 
 export const DEFAULT_RULE: FirewallRule = {
   ip: "2001:db8::dec0",
@@ -180,7 +181,7 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
       points.push({ label, ...v });
       print(`IPv4 ${label}: ${JSON.stringify(v)}`);
       if (v.dial_status !== "connected" || v.inet_status !== "online") {
-        stop(`IPv4 is not connected and online ${label} (${JSON.stringify(v)})`);
+        stop(ipv4Down(label, v));
         return false;
       }
       return true;

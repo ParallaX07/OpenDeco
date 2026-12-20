@@ -11,9 +11,10 @@ import type { RouterPort } from "../../../src/server/deco/port.ts";
 import type { Gate } from "../../../src/server/gate/jobs.ts";
 import type { Lockout } from "../../../src/server/gate/lockout.ts";
 import { GateRefusedError, policyRepo } from "../../../src/server/gate/policy.ts";
-import { parseCheck } from "../../../src/server/gate/rollback.ts";
+import { parseCheck, rollbackWindows } from "../../../src/server/gate/rollback.ts";
 import { limits } from "../../../src/server/limits.ts";
 import { writeJobsRepo } from "../../../src/server/repos/writeJobsRepo.ts";
+import { ipv4Down } from "./ipv4State.ts";
 
 // Never a new login, and not while the post-write lock runs.
 // `freshLogin`: the gate's one guarded retry after a revert (never a retried failed login).
@@ -74,7 +75,7 @@ export async function keepOrRevert(o: {
     await gate.settled();
   } else if (row()?.rollbackState === "pending") {
     print(
-      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(limits.rollbackConfirmMs / 1000)} s; no answer reverts.`,
+      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(rollbackWindows(row()?.name).confirmMs / 1000)} s; no answer reverts.`,
     );
     print(`Latest check: ${checkLine(row())}`);
     const ctl = new AbortController();
@@ -100,6 +101,8 @@ export async function keepOrRevert(o: {
       } catch (err) {
         if (!(err instanceof GateRefusedError) || err.reason !== "check_not_passed") throw err;
         print(`Not kept: ${err.message}. Latest check: ${checkLine(row())}`);
+        // Let the next check land before asking again (an instant answer would spin).
+        await new Promise((r) => setTimeout(r, limits.liveKeepPollMs));
         const again = new AbortController();
         said = await Promise.race([ask("keep / revert: ", again.signal).catch(() => ""), gone]);
         again.abort();
@@ -160,7 +163,7 @@ export async function keepOrRevert(o: {
         const net = await o.readInternet();
         const v4 = isObj(net) && isObj(net.ipv4) ? net.ipv4 : {};
         if (v4.dial_status !== "connected" || v4.inet_status !== "online") {
-          out.problem = `IPv4 is not connected and online after the revert (${JSON.stringify({ dial_status: v4.dial_status, inet_status: v4.inet_status })}); check the Deco app`;
+          out.problem = `${ipv4Down("after the revert", v4)}; check the Deco app`;
         } else out.reverted = true;
       } catch (err) {
         out.problem = `the reads after the revert failed (${err instanceof Error ? err.message : "error"}); check the Deco app`;

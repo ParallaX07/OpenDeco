@@ -78,6 +78,7 @@ import { buildSetBody } from "../../src/server/features/ipv6/body.ts";
 import { weakIpv6Shapes } from "../../src/server/gate/ipv6Body.ts";
 import {
   OFF_DEFAULTS,
+  restoreBodies as gateRestoreBodies,
   saveSettings,
   versionOf,
   settingsFromRead,
@@ -88,6 +89,8 @@ import type { Probe } from "../../src/server/features/connectivity/connectivity.
 import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { policyRepo } from "../../src/server/gate/policy.ts";
+import { rollbackWindows } from "../../src/server/gate/rollback.ts";
+import { revertTiming } from "../../src/shared/cadence.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
@@ -98,6 +101,7 @@ import { LOCK_MESSAGE } from "./snapshot.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 import { keepOrRevert, liveConnectivityCheck, type Ask } from "./lib/watch.ts";
+import { ipv4Down } from "./lib/ipv4State.ts";
 
 const stdinAsk: Ask = async (q, signal) => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -200,11 +204,15 @@ export type ChangeResult = { exitCode: number; file: string | null; bodies: unkn
 // port stays open, after the full lockout window when it closes. A failing check reverts
 // after its settle window; a check that cannot tell (an "unknown" step) does not, so the
 // Keep/Revert deadline decides: that is the upper bound.
-export function outageText(): string {
+export function outageText(ownAccount = false): string {
   const s = (ms: number) => Math.round(ms / 1000);
-  const soonest = s(limits.lockNeverClosedCutoffMs + limits.rollbackCheckSettleMs);
-  const usual = s(limits.lockNeverClosedCutoffMs + limits.rollbackConfirmMs);
-  const worst = s(limits.postWriteLockoutMs + limits.rollbackConfirmMs);
+  const w = rollbackWindows("IPV6_SET", ownAccount);
+  // The same arithmetic as the panel's confirm text (src/shared/cadence.ts).
+  const { soonest, usual, worst } = revertTiming({
+    cutoffMs: limits.lockNeverClosedCutoffMs,
+    holdMaxMs: limits.postWriteLockoutMs,
+    ...w,
+  });
   return `if the line goes down, the automatic revert is sent about ${soonest}-${usual} s after the write (up to about ${worst} s if the Deco's control port closes and is open again by then; longer if it stays shut), plus about ${s(limits.wanPppoeSettleMs)} s to re-dial`;
 }
 
@@ -386,20 +394,33 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     if (back && !back.ok)
       return stopWith(`the original cannot be turned into a body (${back.why})`);
     const restoreBodies = back?.ok ? back.bodies : [];
-    // The gate below allows unverified shapes, so this script refuses them itself.
+    // The exact bodies the gate sends to undo the change (saveSettings' restore), when the
+    // current state can be put back at all.
+    let undoBodies: unknown[] = [];
+    try {
+      undoBodies = gateRestoreBodies(read);
+    } catch {
+      undoBodies = [];
+    }
+    // The gate below allows unverified shapes, so this script refuses them itself. A body
+    // outside the app's template is never allowed, whatever --allow-shape names.
     const weak = [
       ...new Set(
-        [...built.bodies, ...restoreBodies].flatMap((b) =>
+        [...built.bodies, ...restoreBodies, ...undoBodies].flatMap((b) =>
           weakIpv6Shapes((b as { params: unknown }).params),
         ),
       ),
     ];
-    const notAllowed = weak.filter((x) => !(deps.allowShapes ?? []).includes(x));
+    const notAllowed = weak.filter(
+      (x) => x === "outside-apk" || !(deps.allowShapes ?? []).includes(x),
+    );
     if (notAllowed.length > 0) {
       print(`step ${step}: the bodies have shapes below m4-verified: ${weak.join(", ")}`);
       return {
         ...refuse(
-          `shape(s) ${notAllowed.join(", ")} never ran on the M4; name each with --allow-shape <name> to send them (unverified).`,
+          notAllowed.includes("outside-apk")
+            ? "a body (the change or its undo) holds keys or values the Deco app never sends; it is never sent."
+            : `shape(s) ${notAllowed.join(", ")} never ran on the M4; name each with --allow-shape <name> to send them (unverified).`,
         ),
         bodies,
       };
@@ -448,7 +469,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
         points.push({ label, ...v });
         print(`IPv4 ${label}: ${JSON.stringify(v)}`);
         if (v.dial_status !== "connected" || v.inet_status !== "online") {
-          stop(`IPv4 is not connected and online ${label} (${JSON.stringify(v)})`);
+          stop(ipv4Down(label, v));
           return false;
         }
         return true;
@@ -462,7 +483,14 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
     const send = async (target: Ipv6Settings, base: unknown, label: string) => {
       const started = await saveSettings(
         { reads, gate },
-        { settings: target, version: versionOf(base), confirm: deps.confirm! },
+        // The step's shape is named on the command line, with the user present: the same
+        // acceptance the panel's "Send untested settings" box gives.
+        {
+          settings: target,
+          version: versionOf(base),
+          confirm: deps.confirm!,
+          acceptUnverified: true,
+        },
       );
       if (!started.ok) {
         stop(`${label} refused (${started.reason ?? started.kind}): ${started.error}`);
@@ -558,7 +586,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
           const a = ipv4.after as { dial_status?: unknown; inet_status?: unknown };
           print(`IPv4 after the step ${ipv4.changed ? "CHANGED (re-dial?)" : "unchanged"}`);
           if (a.dial_status !== "connected" || a.inet_status !== "online") {
-            stop(`IPv4 is not connected and online after the step (${JSON.stringify(a)})`);
+            stop(ipv4Down("after the step", a));
           }
         } catch (err) {
           stop(`the reads after the step failed (${redact(err)}); check the Deco by hand`);
