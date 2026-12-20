@@ -87,7 +87,9 @@ export function Ipv6Screen() {
                 view={{ ...view, settings: view.settings }}
                 writesOn={writesOn}
                 pending={busy}
-                onSave={(settings, confirm) => save.mutate({ settings, confirm })}
+                onSave={(settings, confirm, acceptUnverified) =>
+                  save.mutate({ settings, confirm, acceptUnverified })
+                }
               />
             ) : (
               <p className="px-1 text-sm text-ink-muted">{view.settingsNote}</p>

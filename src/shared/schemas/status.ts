@@ -30,7 +30,9 @@ export const statusSchema = z.object({
   decoMode: z.enum(["fake", "live"]),
   // Areas with writes enabled; empty means writes are off.
   writes: z.array(z.string()),
-  // Set when a disruptive write failed verification or a restore failed.
+  // Set when the gate or a live script stopped writes (a write that did not verify, a
+  // failed or unchecked revert, a line that is down, ...): `reason` says which, in words;
+  // `jobId` is the last job before the stop, not necessarily a failed one.
   writesStopped: z
     .object({ reason: z.string(), jobId: z.number().int(), at: z.number().int() })
     .nullable(),

@@ -59,11 +59,15 @@ function useStart<V extends { confirm: string }>(path: string, body: (v: V) => u
 }
 
 export const useSaveIpv6 = (view: Ipv6View) =>
-  useStart<WithConfirm<{ settings: Ipv6Settings }>>("/api/ipv6/settings", (v) => ({
-    settings: v.settings,
-    version: view.version,
-    confirm: v.confirm,
-  }));
+  useStart<WithConfirm<{ settings: Ipv6Settings; acceptUnverified: boolean }>>(
+    "/api/ipv6/settings",
+    (v) => ({
+      settings: v.settings,
+      version: view.version,
+      confirm: v.confirm,
+      ...(v.acceptUnverified && { acceptUnverified: true }),
+    }),
+  );
 
 export const useAddRule = (view: FirewallView) =>
   useStart<WithConfirm<{ rule: FirewallRule }>>("/api/ipv6/firewall/add", (v) => ({

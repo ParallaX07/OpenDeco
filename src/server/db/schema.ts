@@ -100,6 +100,9 @@ export const writeJobs = sqliteTable(
     // Shown ahead of the error when this job fails (plain text),
     // kept on the row so a restart between two linked jobs still shows it.
     failureNote: text("failure_note"),
+    // The user accepted untested IPV6_SET shapes for this change (and the gate set it on
+    // the job's undo): kept on the row so an undo after a restart still passes the gate.
+    acceptUnverified: integer("accept_unverified", { mode: "boolean" }).notNull().default(false),
     // Apply-with-rollback (registry `rollback` writes): set once the job is
     // done. The change is reverted at the deadline unless kept. A restart keeps
     // the deadline (UTC epoch ms), so the watch survives it.

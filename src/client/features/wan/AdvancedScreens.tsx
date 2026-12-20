@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { AUTO_REVERT_NOTE } from "@shared/cadence";
 import { IPTV_CONFIRM } from "@shared/schemas/iptv";
 import {
   MAC_CLONE_CONFIRM,
@@ -89,8 +90,7 @@ function Shell(p: {
   );
 }
 
-const DISRUPTIVE =
-  "The Deco re-applies its network settings, which can drop the internet connection. Stay on Ethernet and keep the Deco app ready on a phone. The panel offers to revert if the connection check fails.";
+const DISRUPTIVE = `The Deco re-applies its network settings, which can drop the internet connection. Stay on Ethernet and keep the Deco app ready on a phone. ${AUTO_REVERT_NOTE}`;
 
 // --- MAC Clone ---
 

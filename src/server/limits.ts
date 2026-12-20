@@ -3,7 +3,16 @@
 // name says otherwise. Feature code imports from here and never hard-codes a
 // number. See docs/safety.md for why the router-facing values are what they are.
 
-import { FAST_POLL_MS, SLOW_POLL_MS } from "../shared/cadence.ts";
+import {
+  FAST_POLL_MS,
+  IPV6_ROLLBACK_CONFIRM_MS,
+  IPV6_ROLLBACK_SETTLE_MS,
+  LOCK_NEVER_CLOSED_CUTOFF_MS,
+  POST_WRITE_HOLD_MAX_MS,
+  ROLLBACK_CONFIRM_MS,
+  ROLLBACK_SETTLE_MS,
+  SLOW_POLL_MS,
+} from "../shared/cadence.ts";
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -34,7 +43,7 @@ const values = {
   // headroom. M4 LED canary 2026-12-08: the port never closed within 155 s
   // after a write. Keep 150 s as the cap until a write on the M4 actually
   // closes it.
-  postWriteLockoutMs: 150 * SECOND,
+  postWriteLockoutMs: POST_WRITE_HOLD_MAX_MS, // 150 s, in src/shared/cadence.ts
 
   // A Wi-Fi write restarts the radios: the first read-back right after it can
   // still show the old value. If it does, the gate waits this long and reads
@@ -61,7 +70,7 @@ const values = {
   // after the write. ceiling: 25 s. M4 LED canary: never closed within 155 s
   // (over Wi-Fi), so 25 s only bounds cached reads. Revisit if a disruptive
   // write measured over Ethernet closes the port.
-  lockNeverClosedCutoffMs: 25 * SECOND,
+  lockNeverClosedCutoffMs: LOCK_NEVER_CLOSED_CUTOFF_MS, // 25 s, in src/shared/cadence.ts
 
   // --- Write gate ---
   // Rows `GET /api/audit` returns at most (newest first).
@@ -73,15 +82,24 @@ const values = {
 
   // --- Automatic rollback (Keep Changes / Revert) ---
   // After a watched write (registry `rollback`) is done, the user has this long
-  // to press Keep Changes; no answer sends the snapshot back. ceiling: 90 s,
-  // long enough to see the new connection work and tap, short enough that a
-  // dead link is back soon. Raise it if slow ISPs need longer to re-dial.
-  rollbackConfirmMs: 90 * SECOND,
+  // to press Keep Changes; no answer sends the snapshot back. Defined in
+  // src/shared/cadence.ts (the confirm texts quote it); the ceiling is there.
+  rollbackConfirmMs: ROLLBACK_CONFIRM_MS,
   // A failed connectivity check is retried this far apart for up to the settle
   // window (a re-dial takes a while) before it reverts at once. ceiling: 30 s
   // of grace, then revert.
   rollbackCheckRetryMs: 5 * SECOND,
-  rollbackCheckSettleMs: 30 * SECOND,
+  // Keep Changes needs a passing check that started less than this long ago (its Deco
+  // read is as old as its start). ceiling: 25 s = one retry
+  // gap plus a slow check (Deco reads take ~5 s, a full check up to ~15 s) with margin,
+  // so a slow Deco doesn't refuse Keep, yet a pass from before a drop is never kept.
+  // Must stay below the generic settle window.
+  rollbackKeepFreshMs: 25 * SECOND,
+  rollbackCheckSettleMs: ROLLBACK_SETTLE_MS,
+  // The same two windows for IPV6_SET jobs (and their reverts); defined and
+  // bounded in src/shared/cadence.ts, which the IPv6 confirm text quotes.
+  ipv6RollbackConfirmMs: IPV6_ROLLBACK_CONFIRM_MS,
+  ipv6RollbackCheckSettleMs: IPV6_ROLLBACK_SETTLE_MS,
   // After a restart, a pending rollback past its deadline is still reverted if
   // it expired no longer ago than this; older ones are dropped (the user has
   // long since moved on and the snapshot may be stale). ceiling: 10 min.

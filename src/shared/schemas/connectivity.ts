@@ -20,6 +20,8 @@ export type ConnectivityStep = z.infer<typeof connectivityStepSchema>;
 export const connectivityResultSchema = z.object({
   // UTC epoch ms.
   checkedAt: z.number().int(),
+  // When the check began (a rollback watch stamps it): its Deco read can be that old.
+  startedAt: z.number().int().optional(),
   // No step failed (warnings, skips and unknowns do not count).
   ok: z.boolean(),
   steps: z.array(connectivityStepSchema),

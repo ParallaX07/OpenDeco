@@ -7,7 +7,7 @@ import { ENABLED_GUARDED, isGuardedOpcode } from "../deco/denylist.ts";
 import { getEntry, type RegistryEntry } from "../deco/registry.ts";
 import { settingsRepo } from "../repos/settingsRepo.ts";
 import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
-import { weakIpv6Shapes } from "./ipv6Body.ts";
+import { ipv6ApkProblem, weakIpv6Shapes } from "./ipv6Body.ts";
 import {
   ADVANCED_SHAPE_GRADES,
   classifyMacCloneParams,
@@ -68,6 +68,10 @@ export type PolicyInput = {
   enabledAreas: readonly string[];
   // Gate-wide capability, set only by scripts/live/ when it builds a gate.
   allowUnverified: boolean;
+  // Per request, from the panel (amendment 2026-12-20): lets IPV6_SET's body shapes below
+  // m4-verified through, with the typed word. Nothing else: any other write or area that
+  // carries it is refused, and the entry grade, the guarded tier and the word still apply.
+  acceptUnverifiedShapes?: boolean;
   // The typed confirmation word the caller collected (guarded writes only).
   confirm?: string;
   // The write's params: WIRELESS_SET is sorted (guest / main / refused) by its body.
@@ -93,6 +97,12 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
   const entry = getEntry(input.write);
   if (entry?.kind !== "write") {
     throw new GateRefusedError("unknown_write", `"${input.write}" is not a registry write`);
+  }
+  if (input.acceptUnverifiedShapes && (entry.name !== "IPV6_SET" || input.area !== "ipv6")) {
+    throw new GateRefusedError(
+      "bad_spec",
+      `accepting untested shapes is only for IPV6_SET, not "${entry.name}"`,
+    );
   }
   if (getEntry(input.read)?.kind !== "read") {
     throw new GateRefusedError("unknown_read", `"${input.read}" is not a registry read`);
@@ -176,8 +186,15 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
   }
   // IPV6_SET is m4-verified for some shapes only (gate/ipv6Body.ts).
   if (entry.name === "IPV6_SET") {
+    // A body the app could never send is refused whatever the caller allows.
+    const outside = ipv6ApkProblem(input.params);
+    if (outside) {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${outside}`);
+    }
     const weak = weakIpv6Shapes(input.params);
-    if (weak.length > 0 && !input.allowUnverified) {
+    // The user accepted untested settings for this change, and typed the word.
+    const accepted = input.acceptUnverifiedShapes === true && input.confirm === entry.confirmWord;
+    if (weak.length > 0 && !input.allowUnverified && !accepted) {
       throw new GateRefusedError(
         "unverified",
         `IPV6_SET shape ${weak.join(", ")} is below m4-verified`,

@@ -4,7 +4,12 @@
 // (ip_info.ip, lan.ip, lan.prefix, wan_version).
 
 import type { WriteBody } from "../../deco/port.ts";
-import { VERIFIED_ASSIGNED_TYPES, type Ipv6Settings } from "../../../shared/schemas/ipv6.ts";
+import { decodeText } from "../decode.ts";
+import {
+  ownLoginFields,
+  VERIFIED_ASSIGNED_TYPES,
+  type Ipv6Settings,
+} from "../../../shared/schemas/ipv6.ts";
 
 export type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj =>
@@ -116,10 +121,20 @@ export type SetResult =
   | { ok: false; why: string };
 
 // The bodies for a change made in the form, in the app's shape
-// (docs/protocol/wan.md section 5.2). Same strictness as buildWritebackBody:
-// only the keys the app sends for the type, never read-only keys, never
-// credentials. Every option has a body here; whether the gate sends it is the
-// shape's grade (gate/ipv6Body.ts). Send the bodies IN ORDER, each as its own gate job.
+// (docs/protocol/wan.md section 5.2; the app's the app A2/x2/y2/z2, Deco
+// app 3.10.795). Same strictness as buildWritebackBody: only the keys the app sends for the
+// type, never read-only keys, and credentials only the user typed. Every option has a body
+// here; whether the gate sends it is the shape's grade (gate/ipv6Body.ts) and whether the user
+// accepted untested settings. The bodies go IN ORDER inside ONE gate job.
+//   dynamic_ipv6 (x2): get_addr_type, enable_auto_dns, ip_info{dns1,dns2} when manual,
+//         enable_prefix_delegation, lan.assigned_type.
+//   6to4 (y2): enable_auto_dns, ip_info when manual, lan.assigned_type.
+//   pppoev6 (z2): as dynamic_ipv6 plus enable_share_ipv4; with it off, user_info with the
+//         username and password base64 (z2's UserInfo goes through wq.a.z to the legacy
+//         the app, whose Base64TypeAdapter encodes both; docs/protocol/ipv6.md): only the fields
+//         that changed while the Deco already runs PPPoE with its own account (none: no
+//         user_info), both when it comes from another type.
+//   bridge (A2): nothing beyond dial_type.
 //   off:  one {enable_ipv6:false}
 //   on:   fw 1.8.2 on our M4 (on-read 2026-12-08, docs/capabilities.md) reports `lan` and no wan_version, which the app treats as
 //         "older + lan" (PedroGrilo network.ts:251-252): first
@@ -134,11 +149,12 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
   const no = (why: string): SetResult => ({ ok: false, why });
   const body = (params: Obj): WriteBody => ({ operation: "set", params });
   if (!d.enabled) return { ok: true, kind: "off", bodies: [body({ enable_ipv6: false })] };
-  // ceiling: PPPoE with its own account (Sync IPv4 Account off) needs credentials whose
-  // encoding on the M4 is unresolved (docs/protocol/wan.md 5.2): read-only until an
-  // app-made read shows it. Static IPv6 has no body source and is not a type here.
+  // Static IPv6 is not a type here: the app offers none (wan.md 5.1).
+  let userInfo: Obj | undefined;
   if (d.connectionType === "pppoev6" && !d.syncIpv4Account) {
-    return no("PPPoE without Sync IPv4 Account needs credentials; not supported yet");
+    const account = ownAccount(d, base);
+    if (!account.ok) return no(account.why);
+    userInfo = account.userInfo;
   }
   const v = isObj(base) ? base.wan_version : undefined;
   if (typeof v !== "undefined" && typeof v !== "number") return no("wan_version is not a number");
@@ -159,11 +175,47 @@ export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {
     wan.enable_prefix_delegation = d.prefixDelegation;
   }
   if (!d.autoDns) wan.ip_info = { dns1: d.dns1, dns2: d.dns2 };
-  if (d.connectionType === "pppoev6") wan.enable_share_ipv4 = true;
+  if (d.connectionType === "pppoev6") {
+    wan.enable_share_ipv4 = d.syncIpv4Account;
+    if (userInfo) wan.user_info = userInfo;
+  }
   const full = body({ enable_ipv6: true, wan, lan: { assigned_type: d.assignedType } });
   return {
     ok: true,
     kind: "on",
     bodies: older ? [body({ enable_ipv6: true, wan }), full] : [full],
   };
+}
+
+const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+// Whether `base` is the Deco running PPPoE IPv6 with its own account (Sync IPv4 Account off).
+export function runsOwnAccount(base: unknown): boolean {
+  if (!isObj(base) || base.enable_ipv6 !== true || !isObj(base.wan)) return false;
+  return base.wan.dial_type === "pppoev6" && base.wan.enable_share_ipv4 === false;
+}
+
+// The user_info of a PPPoE IPv6 change with its own account, the way the app's z2 builds it:
+// from that same state only what changed (undefined: nothing), from any other state both
+// fields, which the user must have typed. The password is never read, so it counts as
+// changed only when typed.
+function ownAccount(
+  d: Ipv6Settings,
+  base: unknown,
+): { ok: true; userInfo: Obj | undefined } | { ok: false; why: string } {
+  if (d.username === "") return { ok: false, why: "Enter the PPPoE Username" };
+  if (runsOwnAccount(base)) {
+    const was = decodeText(
+      (base as { wan: { user_info?: { username?: string } } }).wan.user_info?.username,
+    );
+    const send = ownLoginFields(d, { username: was });
+    const info: Obj = {};
+    if (send.username) info.username = b64(d.username);
+    if (send.password) info.password = b64(d.password);
+    return { ok: true, userInfo: Object.keys(info).length > 0 ? info : undefined };
+  }
+  if (d.password === "") {
+    return { ok: false, why: "Enter the PPPoE Password: the Deco has none for IPv6 yet" };
+  }
+  return { ok: true, userInfo: { username: b64(d.username), password: b64(d.password) } };
 }

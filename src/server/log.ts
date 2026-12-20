@@ -23,6 +23,16 @@ export function registerSecrets(env: Partial<Pick<Env, (typeof SECRET_KEYS)[numb
   }
 }
 
+// A secret typed in the panel (the PPPoE IPv6 password): masked from then on, as typed and
+// as the base64 the router body carries. Kept for the process's life; a handful at most.
+export function registerSecretValue(value: string): void {
+  if (!value) return;
+  secrets.add(value);
+  const escaped = JSON.stringify(value).slice(1, -1);
+  if (escaped !== value) secrets.add(escaped);
+  secrets.add(Buffer.from(value, "utf8").toString("base64"));
+}
+
 // ceiling: five causes deep is more than any error chain here; a longer or
 // cyclic chain is cut off instead of looping.
 const MAX_CAUSE_DEPTH = 5;

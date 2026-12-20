@@ -306,3 +306,165 @@ describe("live-only capabilities stay in scripts/live/", () => {
     expect(text).toMatch(/dbFileFor\("live"\)/);
   });
 });
+
+// Amendment 2026-12-20: the panel may send IPV6_SET's untested shapes when the user accepts
+// them. Only that write, only in the ipv6 area, only with the typed word.
+describe("acceptUnverified (IPV6_SET only)", () => {
+  const weakBody = {
+    operation: "set",
+    params: {
+      enable_ipv6: true,
+      wan: {
+        dial_type: "dynamic_ipv6",
+        enable_auto_dns: true,
+        get_addr_type: "auto",
+        enable_prefix_delegation: true,
+      },
+      lan: { assigned_type: "slaac" },
+    },
+  };
+  const ipv6 = (over: Partial<WriteSpec> = {}) =>
+    spec({
+      area: "ipv6",
+      write: "IPV6_SET",
+      read: "IPV6_GET",
+      body: weakBody,
+      paths: ["enable_ipv6"],
+      disruptive: true,
+      restore: undefined,
+      confirm: "ipv6",
+      ...over,
+    });
+
+  it("refuses an IPV6_SET body outside the app's template whatever is allowed", () => {
+    const outside = {
+      operation: "set",
+      params: { enable_ipv6: true, wan: { dial_type: "6to4", get_addr_type: "auto" } },
+    };
+    const accepted = gateWith({ enabledAreas: ["ipv6"] });
+    expect(refusal(() => accepted.check(ipv6({ body: outside, acceptUnverified: true })))).toBe(
+      "bad_spec",
+    );
+    const scripts = gateWith({ enabledAreas: ["ipv6"], allowUnverified: true });
+    expect(refusal(() => scripts.check(ipv6({ body: outside })))).toBe("bad_spec");
+    // a lead request outside the template is refused the same way
+    expect(
+      refusal(() => accepted.check(ipv6({ acceptUnverified: true, leadRequests: [outside] }))),
+    ).toBe("bad_spec");
+    expect(touched).toEqual([]);
+  });
+
+  it("refuses an IPV6_SET body missing a key the app always sends, or with plain-text credentials", () => {
+    const pppoe = {
+      dial_type: "pppoev6",
+      get_addr_type: "auto",
+      enable_auto_dns: true,
+      enable_share_ipv4: false,
+      user_info: { username: "dXNlcg==", password: "cGFzcw==" },
+    };
+    const accepted = gateWith({ enabledAreas: ["ipv6"] });
+    const body = (wan: Record<string, unknown>) => ({
+      operation: "set",
+      params: { enable_ipv6: true, wan },
+    });
+    // the complete body passes the template (and stops only at the word check)
+    expect(refusal(() => accepted.check(ipv6({ body: body(pppoe), acceptUnverified: true })))).toBe(
+      "not refused",
+    );
+    const without = (k: string) => {
+      const { [k]: _gone, ...rest } = pppoe as Record<string, unknown>;
+      return rest;
+    };
+    for (const wan of [
+      without("enable_auto_dns"),
+      without("get_addr_type"),
+      without("enable_share_ipv4"),
+      without("dial_type"),
+      { ...pppoe, enable_auto_dns: false }, // manual DNS with no ip_info
+      { ...pppoe, user_info: { username: "isp-user", password: "cGFzcw==" } }, // not base64
+    ]) {
+      expect(refusal(() => accepted.check(ipv6({ body: body(wan), acceptUnverified: true })))).toBe(
+        "bad_spec",
+      );
+    }
+    expect(touched).toEqual([]);
+  });
+
+  it("lets an untested IPV6_SET shape through only with the flag and the word", () => {
+    const g = () => gateWith({ enabledAreas: ["ipv6"] });
+    expect(refusal(() => g().check(ipv6()))).toBe("unverified");
+    expect(refusal(() => g().check(ipv6({ acceptUnverified: true, confirm: "nope" })))).toBe(
+      "unverified",
+    );
+    expect(refusal(() => g().check(ipv6({ acceptUnverified: true })))).toBe("not refused");
+    // the lead requests are checked the same way
+    expect(
+      refusal(() =>
+        g().check(ipv6({ acceptUnverified: true, leadRequests: [weakBody], confirm: "nope" })),
+      ),
+    ).toBe("unverified");
+    expect(touched).toEqual([]);
+  });
+
+  it("no other write or area accepts the flag, whatever its grade", () => {
+    const writes = REGISTRY.filter((e) => e.kind === "write" && e.name !== "IPV6_SET");
+    expect(writes.length).toBeGreaterThan(5);
+    for (const e of writes) {
+      const read = REGISTRY.find((r) => r.kind === "read")!.name;
+      const area = e.area ?? "";
+      const g = gateWith({ enabledAreas: [area], allowUnverified: true });
+      expect(
+        refusal(() =>
+          g.check(
+            spec({
+              area,
+              write: e.name,
+              read,
+              confirm: e.confirmWord,
+              acceptUnverified: true,
+            }),
+          ),
+        ),
+        e.name,
+      ).toBe("bad_spec");
+    }
+    // IPV6_SET named under another area is refused as well
+    const g = gateWith({ enabledAreas: ["ipv6", "wan"] });
+    expect(refusal(() => g.check(ipv6({ area: "wan", acceptUnverified: true })))).toBe("bad_spec");
+    expect(touched).toEqual([]);
+  });
+});
+
+// The flag reaches the gate from one place only: the IPv6 settings service. A scan so
+// no other feature or route can start passing it.
+describe("acceptUnverified is only set by the IPv6 settings path", () => {
+  it("appears in no other non-test source file", () => {
+    const root = join(import.meta.dirname, "../../..");
+    const allowed = new Set([
+      "src/shared/schemas/ipv6.ts", // the request field
+      "src/server/features/ipv6/ipv6.ts", // the one caller that sets it
+      "src/server/gate/jobs.ts", // carries it to the policy and the port
+      "src/server/db/schema.ts", // the job row keeps it, so an undo after a restart has it
+      "src/server/gate/policy.ts",
+      "src/server/deco/port.ts",
+      "src/client/features/ipv6/SettingsForm.tsx",
+      "src/client/features/ipv6/Ipv6Screen.tsx",
+      "src/client/features/ipv6/useIpv6.ts",
+      "scripts/live/ipv6-change.ts", // the user-present IPv6 cycle
+    ]);
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, name.name);
+        if (name.isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(name.name) && !/\.test\.tsx?$/.test(name.name)) files.push(p);
+      }
+    };
+    walk(join(root, "src"));
+    walk(join(root, "scripts"));
+    const using = files
+      .filter((f) => /acceptUnverified/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(root, f));
+    expect(using.filter((f) => !allowed.has(f))).toEqual([]);
+  });
+});

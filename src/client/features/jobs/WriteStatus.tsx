@@ -11,6 +11,7 @@ import { useStatus } from "@/hooks/useStatus";
 import { api } from "@/lib/api";
 import { isSettled, useJobsStore } from "@/stores/jobs";
 import { showJobToast } from "./jobToast";
+import { JOB_END_REFRESH_KEYS } from "./refreshKeys";
 
 // Keeps the jobs store in step with the server: tracks the active job from
 // /api/status, polls /api/jobs/:id until it ends, clears a done job after a
@@ -48,13 +49,7 @@ export function useJobSync() {
   const endedKey = current && isSettled(current) ? `${current.id}:${current.state}` : null;
   useEffect(() => {
     if (!endedKey) return;
-    for (const queryKey of [
-      queryKeys.status,
-      queryKeys.overview,
-      queryKeys.clients,
-      queryKeys.ipv6,
-      queryKeys.wifi,
-    ]) {
+    for (const queryKey of JOB_END_REFRESH_KEYS) {
       void qc.invalidateQueries({ queryKey });
     }
   }, [endedKey, qc]);

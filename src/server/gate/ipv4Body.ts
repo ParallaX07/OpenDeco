@@ -19,7 +19,7 @@
 // A change of connection type is detected against the Deco's own read in
 // checkIpv4State (the body alone cannot show it). Pure.
 
-import { dnsProblem, staticWanProblem } from "../../shared/schemas/ipv4.ts";
+import { MTU_MIN, dnsProblem, mtuMax, staticWanProblem } from "../../shared/schemas/ipv4.ts";
 import type { Grade } from "../deco/registry.ts";
 
 // Promote a shape here only with the evidence in docs/capabilities.md. The registry
@@ -103,10 +103,10 @@ export function classifyIpv4Params(params: unknown): Ipv4Class {
   if ("support_mtu_size" in wan && typeof wan.support_mtu_size !== "boolean") {
     return unknown("support_mtu_size is a boolean");
   }
-  const max = dial === "pppoe" ? 1492 : 1500;
+  const max = mtuMax(dial);
   const m = wan.mtu_size;
-  if (typeof m !== "number" || !Number.isInteger(m) || m < 576 || m > max) {
-    return refused(`mtu_size is an integer from 576 to ${max}`);
+  if (typeof m !== "number" || !Number.isInteger(m) || m < MTU_MIN || m > max) {
+    return refused(`mtu_size is an integer from ${MTU_MIN} to ${max}`);
   }
   const shapes = new Set<Ipv4Shape>([
     dial === "dynamic_ip" ? "type-dynamic" : dial === "pppoe" ? "type-pppoe" : "type-static",

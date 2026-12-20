@@ -4,8 +4,8 @@
 // (Keep Changes / Revert). The PPPoE password is never read into a view and
 // never sent: the field is write-only and its change is refused (planSettings).
 
+import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
 import {
-  NOT_VERIFIED_HINT,
   ipv4ReadSchema,
   type Ipv4SaveRequest,
   type Ipv4View,
@@ -18,7 +18,7 @@ import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import { IPV4_SHAPE_GRADES, type Ipv4Shape } from "../../gate/ipv4Body.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
-import { refuse, versionOf, type Started } from "../ipv6/ipv6.ts";
+import { refuse, registerReadSecrets, versionOf, type Started } from "../ipv6/ipv6.ts";
 import { pingBody, planSettings, restorePing, settingsFromRead } from "./body.ts";
 
 const nonEmpty = (v: string | undefined) => (v ? v : null);
@@ -58,6 +58,7 @@ export async function loadIpv4(reads: Reads): Promise<Ipv4View> {
   const wan = read.wan;
   const { settings, note } = settingsFromRead(read);
   const ignorePing = typeof wan?.enable_ping === "boolean" ? wan.enable_ping : null;
+  if (v6) registerReadSecrets(v6.value);
   const v6read = v6 ? ipv6ReadSchema.safeParse(v6.value) : undefined;
   return {
     ...readMeta([r, v6]),

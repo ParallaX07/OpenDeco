@@ -8,7 +8,7 @@ import {
   weakIpv4Shapes,
   type Ipv4Shape,
 } from "./ipv4Body.ts";
-import { weakIpv6Shapes } from "./ipv6Body.ts";
+import { ipv6ApkProblem, weakIpv6Shapes } from "./ipv6Body.ts";
 
 const wan = (w: object) => ({ wan: w });
 const dyn = {
@@ -190,13 +190,68 @@ describe("rollback precondition skips ISP-assigned ip_info", () => {
   });
 });
 
-describe("IPV6_SET bodies that match no verified template are unknown", () => {
-  it("flags {enable_ipv6:true} and partial wan keys", () => {
-    expect(weakIpv6Shapes({ enable_ipv6: true })).toContain("unknown");
-    expect(weakIpv6Shapes({ enable_ipv6: true, wan: { enable_auto_dns: true } })).toContain(
-      "unknown",
+describe("IPV6_SET bodies split into not-template and outside-apk", () => {
+  it("flags app bodies that are not a verified whole body as not-template", () => {
+    const own = {
+      dial_type: "pppoev6",
+      get_addr_type: "auto",
+      enable_auto_dns: true,
+      enable_prefix_delegation: true,
+      enable_share_ipv4: true,
+    };
+    // the app's lead request without lan is fine; one without PD is not the verified body
+    const { enable_prefix_delegation: _pd, ...noPd } = own;
+    expect(weakIpv6Shapes({ enable_ipv6: true, wan: noPd })).toEqual(["not-template"]);
+    expect(ipv6ApkProblem({ enable_ipv6: true, wan: noPd })).toBeNull();
+    expect(weakIpv6Shapes({ enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} })).toEqual(
+      expect.arrayContaining(["not-template", "bridge"]),
     );
-    expect(weakIpv6Shapes({ enable_ipv6: false, wan: {} })).toContain("unknown");
+  });
+  it("grades anything the app never sends as outside-apk only", () => {
+    const outside = (p: unknown) => {
+      expect(ipv6ApkProblem(p)).not.toBeNull();
+      expect(weakIpv6Shapes(p)).toEqual(["outside-apk"]);
+    };
+    outside({ enable_ipv6: true });
+    outside({ enable_ipv6: true, wan: { enable_auto_dns: true } }); // no dial_type
+    outside({ enable_ipv6: false, wan: {} });
+    outside({ enable_ipv6: "yes" });
+    outside({ enable_ipv6: true, wan: { dial_type: "static" } });
+    outside({ enable_ipv6: true, wan: { dial_type: "6to4", get_addr_type: "auto" } });
+    outside({ enable_ipv6: true, wan: { dial_type: "bridge", enable_auto_dns: true } });
+    outside({ enable_ipv6: true, wan: { dial_type: "dynamic_ipv6", get_addr_type: "dhcp" } });
+    outside({ enable_ipv6: true, wan: { dial_type: "dynamic_ipv6", enable_auto_dns: "no" } });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "dynamic_ipv6", enable_auto_dns: false, ip_info: { ip: "2001:db8::1" } },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "dynamic_ipv6", enable_auto_dns: true, ip_info: { dns1: "2001:db8::1" } },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "dynamic_ipv6", user_info: { username: "a" } },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "pppoev6", enable_share_ipv4: true, user_info: { username: "a" } },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "pppoev6", enable_share_ipv4: false, user_info: {} },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "pppoev6", enable_share_ipv4: false, user_info: { username: 1 } },
+    });
+    outside({
+      enable_ipv6: true,
+      wan: { dial_type: "pppoev6", enable_share_ipv4: false, user_info: { auto_config: false } },
+    });
+    outside({ enable_ipv6: true, wan: { dial_type: "bridge" }, lan: { ip: "2001:db8::1" } });
+    outside({ enable_ipv6: true, wan: { dial_type: "bridge" }, lan: { assigned_type: "dhcp" } });
+    outside({ enable_ipv6: true, wan: { dial_type: "bridge" }, wan_version: 1 });
   });
   it("passes the verified bodies", () => {
     const w = {

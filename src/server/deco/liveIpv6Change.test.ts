@@ -6,6 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { outageText, runIpv6Change } from "../../../scripts/live/ipv6-change.ts";
+import {
+  IPV6_ROLLBACK_CONFIRM_MS,
+  IPV6_ROLLBACK_SETTLE_MS,
+  ipv6AutoRevertNote,
+  LOCK_NEVER_CLOSED_CUTOFF_MS,
+  POST_WRITE_HOLD_MAX_MS,
+  ROLLBACK_CONFIRM_MS,
+  ROLLBACK_SETTLE_MS,
+} from "../../shared/cadence.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { policyRepo } from "../gate/policy.ts";
@@ -40,8 +49,10 @@ beforeEach(() => {
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
     rollbackConfirmMs: 400,
+    ipv6RollbackConfirmMs: 400,
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 30,
+    ipv6RollbackCheckSettleMs: 30,
     rollbackBootGraceMs: 60_000,
     liveKeepPollMs: 20,
   });
@@ -202,11 +213,42 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     const restore = overrideLimits({
       lockNeverClosedCutoffMs: 25_000,
       rollbackCheckSettleMs: 30_000,
+      ipv6RollbackCheckSettleMs: 30_000,
       rollbackConfirmMs: 90_000,
+      ipv6RollbackConfirmMs: 90_000,
       postWriteLockoutMs: 150_000,
     });
     try {
       expect(outageText()).toContain("about 55-115 s after the write (up to about 240 s");
+    } finally {
+      restore();
+    }
+  });
+
+  it("the panel's IPv6 note and the script's outage text give the same times, worst case included", () => {
+    // the shipped values (this file shrinks them for the fake)
+    const restore = overrideLimits({
+      lockNeverClosedCutoffMs: LOCK_NEVER_CLOSED_CUTOFF_MS,
+      postWriteLockoutMs: POST_WRITE_HOLD_MAX_MS,
+      rollbackCheckSettleMs: ROLLBACK_SETTLE_MS,
+      rollbackConfirmMs: ROLLBACK_CONFIRM_MS,
+      ipv6RollbackCheckSettleMs: IPV6_ROLLBACK_SETTLE_MS,
+      ipv6RollbackConfirmMs: IPV6_ROLLBACK_CONFIRM_MS,
+    });
+    try {
+      for (const own of [false, true]) {
+        const [, a, b, worst] = /about (\d+)-(\d+) s after the write \(up to about (\d+) s/.exec(
+          outageText(own),
+        )!;
+        expect(ipv6AutoRevertNote(own)).toContain(
+          `usually ${a}-${b} seconds after the write, and up to about ${worst} seconds`,
+        );
+      }
+      // several minutes from the write, not the 2.5 a window alone suggests
+      expect(ipv6AutoRevertNote()).toContain("usually 145-205 seconds");
+      expect(ipv6AutoRevertNote()).toContain("up to about 330 seconds (5.5 min)");
+      expect(ipv6AutoRevertNote(true)).toContain("usually 55-115 seconds");
+      expect(ipv6AutoRevertNote(true)).toContain("up to about 240 seconds (4 min)");
     } finally {
       restore();
     }
@@ -278,7 +320,7 @@ describe("live:ipv6-change (against the fake Deco)", () => {
 
   it("a write that does not stick leaves writes stopped in the panel", async () => {
     await start(ON, { behavior: { writesStick: false } });
-    const r = await run({ step: "pd-off", allowShapes: ["pd-off", "unknown"] });
+    const r = await run({ step: "pd-off", allowShapes: ["pd-off", "not-template"] });
     expect(r.exitCode).toBe(1);
     expect(policyRepo.stopped(t.db)).toMatchObject({ jobId: expect.any(Number) });
   });
@@ -297,7 +339,28 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     });
     const no = await run({ step: "on", dryRun: true });
     expect(no.exitCode).toBe(2);
-    const ok = await run({ step: "on", dryRun: true, allowShapes: ["dynamic-ipv6", "unknown"] });
+    const ok = await run({
+      step: "on",
+      dryRun: true,
+      allowShapes: ["dynamic-ipv6", "not-template"],
+    });
+    expect(ok.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("checks the gate's own undo bodies too, and never allows outside-apk", async () => {
+    // IPv6 runs an untested Assigned Type: turning it off is tested, but the undo the gate
+    // would send (restoreBodies of this read) puts rdnss back.
+    const on = ON as { lan: object };
+    await start({ ...on, lan: { ...on.lan, assigned_type: "rdnss" } });
+    const no = await run({ step: "off", dryRun: true });
+    expect(no.exitCode).toBe(2);
+    expect(lines.join("\n")).toMatch(/assigned-nd-proxy-rdnss/);
+    const ok = await run({
+      step: "off",
+      dryRun: true,
+      allowShapes: ["assigned-nd-proxy-rdnss", "not-template"],
+    });
     expect(ok.exitCode).toBe(0);
     expect(fake!.stats.writes).toBe(0);
   });
@@ -354,7 +417,7 @@ describe("live:ipv6-change (against the fake Deco)", () => {
   });
 
   describe("the cycle steps: change, read back, restore, read back (one run)", () => {
-    const allow = (shape: string) => ({ allowShapes: [shape, "unknown"] });
+    const allow = (shape: string) => ({ allowShapes: [shape, "not-template"] });
     const cases = [
       {
         step: "pd-off",
@@ -483,7 +546,10 @@ describe("live:ipv6-change (against the fake Deco)", () => {
         { step: "dns-manual", dns1: "not-an-address" },
         { step: "pd-off", dns1: "2001:db8::1" },
       ]) {
-        const r = await run({ ...over, allowShapes: ["get-addr-other", "dns-manual", "unknown"] });
+        const r = await run({
+          ...over,
+          allowShapes: ["get-addr-other", "dns-manual", "not-template"],
+        });
         expect(r.exitCode, JSON.stringify(over)).not.toBe(0);
       }
       expect(fake!.stats.writes).toBe(0);
@@ -507,7 +573,9 @@ describe("live:ipv6-change (against the fake Deco)", () => {
       const r = await run({ step: "pd-off", ...allow("pd-off") });
       expect(r.exitCode).toBe(1);
       expect(fake!.stats.writes).toBe(0);
-      expect(lines.join("\n")).toMatch(/STOPPED: IPv4 is not connected and online before/);
+      expect(lines.join("\n")).toMatch(
+        /STOPPED: IPv4 was offline before the change \(link disconnected, internet online\)/,
+      );
     });
   });
 });

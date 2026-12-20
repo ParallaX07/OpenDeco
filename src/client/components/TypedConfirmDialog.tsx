@@ -20,6 +20,9 @@ export type TypedConfirmDialogProps = {
   expected: string;
   confirmLabel: string;
   pending?: boolean;
+  // Set while something in `description` must be done first (a box to tick): the word
+  // cannot be typed or confirmed until it clears.
+  blocked?: boolean;
   // Gets the text the user typed (the confirmation word, as the server checks it).
   onConfirm: (typed: string) => void;
 };
@@ -51,6 +54,7 @@ export function TypedConfirmDialog(p: TypedConfirmDialogProps) {
             id="typed-confirm"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
+            disabled={p.blocked}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -61,7 +65,7 @@ export function TypedConfirmDialog(p: TypedConfirmDialogProps) {
           <Button
             size="pill"
             className="bg-danger text-brand-fg hover:bg-danger/90"
-            disabled={!matches || p.pending}
+            disabled={!matches || p.pending || p.blocked}
             onClick={() => p.onConfirm(typed)}
           >
             {p.confirmLabel}

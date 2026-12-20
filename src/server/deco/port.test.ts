@@ -199,3 +199,97 @@ describe("per-shape grades at the port", () => {
     expect(s.write).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("acceptUnverifiedShapes at the port (IPV6_SET only)", () => {
+  const weak: WriteBody = {
+    operation: "set",
+    params: { enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} },
+  };
+  it("sends an untested IPV6_SET shape only with the flag", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s, new Set([0x4007]));
+    const t = mintGateTicket({ area: "ipv6", jobId: 1 });
+    expect((await refusal(port.write("IPV6_SET", weak, { ticket: t }))).reason).toBe("unverified");
+    expect(s.write).not.toHaveBeenCalled();
+    await port.write("IPV6_SET", weak, { ticket: t, acceptUnverifiedShapes: true });
+    expect(s.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends an IPV6_SET body outside the app's template, whatever the caller allows", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s, new Set([0x4007]));
+    const t = mintGateTicket({ area: "ipv6", jobId: 1 });
+    const outside: WriteBody[] = [
+      { operation: "set", params: { enable_ipv6: true, wan: { dial_type: "bridge", x: 1 } } },
+      {
+        operation: "set",
+        params: {
+          enable_ipv6: true,
+          wan: { dial_type: "pppoev6", enable_share_ipv4: false, user_info: { vpn_server: "a" } },
+        },
+      },
+      {
+        operation: "set",
+        params: { enable_ipv6: true, wan: { dial_type: "bridge" }, lan: { ip: "x" } },
+      },
+      // keys the app always sends are missing
+      { operation: "set", params: { enable_ipv6: true, wan: { dial_type: "dynamic_ipv6" } } },
+      {
+        operation: "set",
+        params: {
+          enable_ipv6: true,
+          wan: { dial_type: "pppoev6", get_addr_type: "auto", enable_auto_dns: true },
+        },
+      },
+      // manual DNS without ip_info
+      {
+        operation: "set",
+        params: {
+          enable_ipv6: true,
+          wan: { dial_type: "dynamic_ipv6", get_addr_type: "auto", enable_auto_dns: false },
+        },
+      },
+      // credentials in plain text, not base64 as the app's adapter writes them
+      {
+        operation: "set",
+        params: {
+          enable_ipv6: true,
+          wan: {
+            dial_type: "pppoev6",
+            get_addr_type: "auto",
+            enable_auto_dns: true,
+            enable_share_ipv4: false,
+            user_info: { username: "isp-user", password: "secret!" },
+          },
+        },
+      },
+    ];
+    for (const body of outside) {
+      for (const opts of [{ acceptUnverifiedShapes: true }, { allowUnverified: true }]) {
+        const err = await refusal(port.write("IPV6_SET", body, { ticket: t, ...opts }));
+        expect(err.reason).toBe("bad_body");
+      }
+    }
+    expect(s.write).not.toHaveBeenCalled();
+  });
+
+  it("refuses the flag on any other write, nothing sent", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s, ENABLED_GUARDED);
+    for (const e of REGISTRY.filter((x) => x.kind === "write" && x.name !== "IPV6_SET")) {
+      const t = mintGateTicket({ area: e.area ?? "", jobId: 1 });
+      const err = await refusal(
+        port.write(
+          e.name,
+          { operation: "set", params: {} },
+          {
+            ticket: t,
+            acceptUnverifiedShapes: true,
+          },
+        ),
+      );
+      expect(err).toBeInstanceOf(PortRefusedError);
+    }
+    expect(s.write).not.toHaveBeenCalled();
+  });
+});

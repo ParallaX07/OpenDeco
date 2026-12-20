@@ -17,6 +17,9 @@ import { discover } from "../../deco/tdp.ts";
 import { createGate } from "../../gate/jobs.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { policyRepo } from "../../gate/policy.ts";
+import { PPPOE_LOGIN_EXPIRED } from "../../gate/rollback.ts";
+import { limits } from "../../limits.ts";
+import { auditRepo } from "../../repos/auditRepo.ts";
 import { writeJobsRepo, type WriteJobRow } from "../../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { runConnectivityCheck } from "../connectivity/connectivity.ts";
@@ -34,6 +37,7 @@ let restoreLimits: () => void;
 const sessions: DecoSession[] = [];
 
 beforeEach(() => {
+  panelGate = false;
   t = makeTempDb();
   restoreLimits = overrideLimits({
     minRequestGapMs: 0,
@@ -43,8 +47,10 @@ beforeEach(() => {
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
     rollbackConfirmMs: 400,
+    ipv6RollbackConfirmMs: 400,
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 30,
+    ipv6RollbackCheckSettleMs: 30,
     rollbackBootGraceMs: 60_000,
   });
 });
@@ -58,6 +64,9 @@ afterEach(async () => {
 
 // DNS from this host, per check: the test flips it to take the line down or bring it back.
 const line = { dns: true };
+// Set: the gate is the panel's own (no allowUnverified); only acceptUnverified lets an
+// untested shape through.
+let panelGate = false;
 
 async function setup(
   ipv6: unknown,
@@ -86,7 +95,7 @@ async function setup(
       session,
       lockout,
       enabledAreas: ["ipv6"],
-      allowUnverified: true, // the pd-off shape is below m4-verified; tests only
+      allowUnverified: !panelGate, // the pd-off shape is below m4-verified; tests only
       holdFullWhenNeverClosed: true,
       connectivityCheck: () =>
         runConnectivityCheck({
@@ -105,7 +114,12 @@ async function setup(
     const from = here.settings!;
     const started = await saveSettings(
       { reads: reads2, gate },
-      { settings: to(from), version: versionOf(raw), confirm: IPV6_CONFIRM },
+      {
+        settings: to(from),
+        version: versionOf(raw),
+        confirm: IPV6_CONFIRM,
+        acceptUnverified: true,
+      },
     );
     if (!started.ok) throw new Error(`refused: ${started.error}`);
     expect(started.jobIds).toHaveLength(1); // one job per change
@@ -160,6 +174,65 @@ describe("IPv6 changes are watched and undone towards off", () => {
     expect(job(id).rollbackJobId).toBeNull();
     expect(policyRepo.stopped(t.db)!.reason).toMatch(
       /an automatic revert never turns IPv6 back on .*19 Dec 2026.*Deco app/,
+    );
+  });
+
+  it("panel gate: an accepted untested change that passes the check and is kept is recorded for promotion", async () => {
+    panelGate = true;
+    const { gate, change } = await setup(ON);
+    const id = await change((s) => ({ ...s, prefixDelegation: false }));
+    await settle(gate, () => job(id).state === "done");
+    // Keep needs a fresh pass: retried until one lands between checks.
+    await vi.waitFor(() => gate.keepChanges(id), { timeout: 8_000, interval: 5 });
+    expect(job(id).rollbackState).toBe("kept");
+    const rows = auditRepo.list(t.db, { limit: 20 }).filter((r) => r.jobId === id);
+    expect(rows.map((r) => r.result)).toContainEqual(
+      expect.stringMatching(
+        /^rollback: kept; untested IPV6_SET shapes ran: .*pd-off.*read back equal, connectivity check passed/,
+      ),
+    );
+    expect(fake!.stats.writes).toBe(2);
+  });
+
+  it("panel gate: an accepted untested change whose check fails is undone by its own job", async () => {
+    panelGate = true;
+    const { gate, port, change } = await setup(ON);
+    const id = await change((s) => ({ ...s, assignedType: "rdnss" }));
+    await settle(gate, () => job(id).state === "done");
+    line.dns = false;
+    await vi.waitFor(() => expect(job(id).rollbackJobId).not.toBeNull(), { timeout: 8_000 });
+    line.dns = true;
+    await settle(gate, () => rollbackOf(job(id))!.state === "done");
+    expect(
+      ((await port.read("IPV6_GET")) as { lan: { assigned_type: string } }).lan.assigned_type,
+    ).toBe("slaac");
+    expect(policyRepo.stopped(t.db)).toBeUndefined();
+  });
+
+  it("panel gate: a PPPoE password is held in memory only until its job ends, whatever the outcome", async () => {
+    panelGate = true;
+    const own = (s: Ipv6Settings): Ipv6Settings => ({
+      ...s,
+      enabled: true,
+      connectionType: "pppoev6",
+      syncIpv4Account: false,
+      username: "isp-user",
+      password: "pw-held-only-while-sent",
+    });
+    // Refused by the Deco on request 1: the job fails, the body is dropped.
+    const { gate, change } = await setup(OFF, { rejectWriteNumber: { [OP_IPV6_SET]: 1 } });
+    const id = await change(own);
+    expect(gate.heldSecretBodies()).toBe(1);
+    await settle(gate, () => job(id).state === "failed");
+    expect(gate.heldSecretBodies()).toBe(0);
+    // Refused by the gate before sending (writes stopped after it was queued): dropped too.
+    policyRepo.clear(t.db);
+    const id2 = await change(own);
+    policyRepo.stop(t.db, { reason: "test", jobId: id2, at: Date.now() });
+    await settle(gate, () => job(id2).state === "failed");
+    expect(gate.heldSecretBodies()).toBe(0);
+    expect(JSON.stringify(job(id2))).not.toContain(
+      Buffer.from("pw-held-only-while-sent").toString("base64"),
     );
   });
 
@@ -226,6 +299,46 @@ describe("IPv6 changes are watched and undone towards off", () => {
       expect(job(id)).toMatchObject({ state: "failed", rollbackReason: "partial" });
       expect(job(id).error).toMatch(/a restart interrupted it between its requests/);
       expect(((await port.read("IPV6_GET")) as { enable_ipv6: boolean }).enable_ipv6).toBe(false);
+    });
+
+    it("panel gate: an accepted change whose undo is itself untested is still undone after a restart", async () => {
+      panelGate = true;
+      // The Deco runs an untested Assigned Type: the change to SLAAC is tested, its undo is not.
+      const lan = (ON as { lan: Record<string, unknown> }).lan;
+      const { mkGate, port, change } = await setup(
+        { ...ON, lan: { ...lan, assigned_type: "rdnss" } },
+        {},
+        hangSecond,
+      );
+      const id = await change((s) => ({ ...s, assignedType: "slaac" }));
+      await vi.waitFor(() => expect(job(id).requestsSent).toBe(1), { timeout: 5_000 });
+      expect(job(id).acceptUnverified).toBe(true); // on the row, not only in memory
+      const restarted = mkGate();
+      await restarted.resume();
+      await settle(restarted, () => rollbackOf(job(id))?.state === "done");
+      expect(job(id)).toMatchObject({ state: "failed", rollbackReason: "partial" });
+      expect(rollbackOf(job(id))).toMatchObject({ acceptUnverified: true, state: "done" });
+      expect(
+        ((await port.read("IPV6_GET")) as { lan: { assigned_type: string } }).lan.assigned_type,
+      ).toBe("rdnss");
+      expect(restarted.heldSecretBodies()).toBe(0);
+    });
+
+    it("panel gate: a restarted undo of an accepted change that fails still stops writes", async () => {
+      panelGate = true;
+      const lan = (ON as { lan: Record<string, unknown> }).lan;
+      const { mkGate, change } = await setup(
+        { ...ON, lan: { ...lan, assigned_type: "rdnss" } },
+        { rejectWriteNumber: { [OP_IPV6_SET]: 2 } },
+        hangSecond,
+      );
+      const id = await change((s) => ({ ...s, assignedType: "slaac" }));
+      await vi.waitFor(() => expect(job(id).requestsSent).toBe(1), { timeout: 5_000 });
+      const restarted = mkGate();
+      await restarted.resume();
+      await settle(restarted, () => !!policyRepo.stopped(t.db));
+      expect(rollbackOf(job(id))?.state).toBe("failed");
+      expect(policyRepo.stopped(t.db)).toBeDefined();
     });
 
     it("stops writes when the job has no restore", async () => {
@@ -360,7 +473,7 @@ describe("IPv6 changes are watched and undone towards off", () => {
   });
 
   it("(n) a Revert without the word is held to IPv6 on by the undo's own read, not by the snapshot", async () => {
-    const restore = overrideLimits({ rollbackConfirmMs: 60_000 });
+    const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
     try {
       let off = false;
       const { gate, change } = await setup(ON, {}, (p) => ({
@@ -420,7 +533,7 @@ describe("IPv6 changes are watched and undone towards off", () => {
 
   it("an explicit Revert of a turn-off needs the word, then turns IPv6 back on in the M4 order", async () => {
     const { gate, port, change } = await setup(ON);
-    const restore = overrideLimits({ rollbackConfirmMs: 60_000 });
+    const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
     try {
       const id = await change((s) => ({ ...s, enabled: false }));
       await settle(gate, () => job(id).state === "done" && job(id).rollbackState === "pending");
@@ -434,11 +547,134 @@ describe("IPv6 changes are watched and undone towards off", () => {
       restore();
     }
   });
+
+  describe("an IPv6 PPPoE login of its own that is not kept stops writes, whatever the end", () => {
+    const own = (s: Ipv6Settings): Ipv6Settings => ({
+      ...s,
+      enabled: true,
+      connectionType: "pppoev6",
+      syncIpv4Account: false,
+      username: "isp-user",
+      password: "isp-pass",
+    });
+    const stoppedForLogin = () =>
+      expect(policyRepo.stopped(t.db)?.reason).toMatch(
+        /^an IPv6 PPPoE login was sent and not kept; confirm the credentials with the ISP before trying again/,
+      );
+
+    it("check_failed", async () => {
+      const { gate, change } = await setup(OFF);
+      const id = await change(own);
+      await settle(gate, () => job(id).state === "done");
+      line.dns = false;
+      await vi.waitFor(() => expect(job(id).rollbackJobId).not.toBeNull(), { timeout: 8_000 });
+      line.dns = true;
+      await settle(gate, () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db));
+      expect(job(id).rollbackReason).toBe("check_failed");
+      stoppedForLogin();
+    });
+
+    it("timeout", async () => {
+      const { gate, change } = await setup(OFF);
+      const id = await change(own);
+      await settle(gate, () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db));
+      expect(job(id).rollbackReason).toBe("timeout");
+      stoppedForLogin();
+    });
+
+    it("user", async () => {
+      const { gate, change } = await setup(OFF);
+      const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
+      try {
+        const id = await change(own);
+        await settle(gate, () => job(id).state === "done" && job(id).rollbackState === "pending");
+        await gate.revertChanges(id);
+        await settle(
+          gate,
+          () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db),
+        );
+        expect(job(id).rollbackReason).toBe("user");
+        stoppedForLogin();
+      } finally {
+        restore();
+      }
+    });
+
+    it("partial", async () => {
+      const { gate, change } = await setup(OFF, { rejectWriteNumber: { [OP_IPV6_SET]: 2 } });
+      const id = await change(own);
+      await settle(gate, () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db));
+      expect(job(id).rollbackReason).toBe("partial");
+      stoppedForLogin();
+    });
+
+    it("verify_failed", async () => {
+      const { gate, change } = await setup(OFF, {}, mangleDialType("write2"));
+      const id = await change(own);
+      await settle(gate, () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db));
+      expect(job(id).rollbackReason).toBe("verify_failed");
+      stoppedForLogin();
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(new RegExp(`job ${id} did not verify`));
+    });
+
+    // The watch was pending when the panel went down; the restarted panel finds it past
+    // its deadline: within the boot grace it is reverted, past it dropped as expired.
+    const restartPast = async (pastMs: number) => {
+      const { gate, mkGate, change } = await setup(OFF);
+      const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
+      try {
+        const id = await change(own);
+        await settle(gate, () => job(id).rollbackDeadline !== null);
+        t.db.$client
+          .prepare("UPDATE write_jobs SET rollback_deadline = ? WHERE id = ?")
+          .run(Date.now() - pastMs, id);
+        const writes = fake!.stats.writes;
+        const restarted = mkGate();
+        await restarted.resume();
+        return { id, restarted, writes };
+      } finally {
+        restore();
+      }
+    };
+    it("boot: reverted on resume within the grace, then writes stop", async () => {
+      const { id, restarted } = await restartPast(1_000);
+      await settle(
+        restarted,
+        () => rollbackOf(job(id))?.state === "done" && !!policyRepo.stopped(t.db),
+      );
+      expect(job(id).rollbackReason).toBe("boot");
+      stoppedForLogin();
+    });
+
+    it("expired at boot: nothing sent back, writes stop naming the login", async () => {
+      const { id, restarted, writes } = await restartPast(limits.rollbackBootGraceMs + 1_000);
+      await restarted.settled();
+      expect(job(id)).toMatchObject({ rollbackState: "expired", rollbackJobId: null });
+      expect(fake!.stats.writes).toBe(writes);
+      expect(policyRepo.stopped(t.db)?.reason).toBe(PPPOE_LOGIN_EXPIRED);
+      expect(policyRepo.stopped(t.db)?.jobId).toBe(id);
+    });
+
+    it("kept: no stop", async () => {
+      const { gate, change } = await setup(OFF);
+      const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
+      try {
+        const id = await change(own);
+        await settle(gate, () => job(id).state === "done");
+        // Keep needs a fresh pass: retried until one lands between checks.
+        await vi.waitFor(() => gate.keepChanges(id), { timeout: 8_000, interval: 5 });
+        expect(job(id).rollbackState).toBe("kept");
+        expect(policyRepo.stopped(t.db)).toBeUndefined();
+      } finally {
+        restore();
+      }
+    });
+  });
 });
 
 describe("the live scripts' stop helper with a real gate", () => {
   it("(g) an interrupt while a watched job is in flight reverts it, then stops writes", async () => {
-    const restore = overrideLimits({ rollbackConfirmMs: 60_000 });
+    const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
     try {
       const { gate, port, change } = await setup(ON);
       const halt = stopAfterSend(t.db);

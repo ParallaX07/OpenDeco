@@ -256,7 +256,10 @@ describe("live:snapshot (against the fake Deco)", () => {
           if (++calls === 4) {
             fake.dropConnections();
             await expect.poll(() => fake.openConnections()).toBe(0);
-            await new Promise((r) => setTimeout(r, 100));
+            // Wait until the session itself has seen the close, not a fixed delay: under
+            // load the client's close event can lag the server's, and a read sent on the
+            // half-dead link fails another way (that was the flake).
+            await expect.poll(() => made.status().state, { timeout: 5_000 }).not.toBe("connected");
           }
           return original(opcode);
         };

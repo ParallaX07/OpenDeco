@@ -9,6 +9,7 @@
 // and when its opcode is guarded and not enabled. The session then re-checks
 // all of that and refuses while the firmware is unverified or changed.
 
+import { ipv6ApkProblem } from "../gate/ipv6Body.ts";
 import { weakShapeProblem } from "../gate/shapeGrades.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
@@ -42,6 +43,10 @@ export type WriteOptions = {
   // Lets a write below m4-verified through. Only scripts/live/ may pass it,
   // with the user present. It never lifts the denylist or the guarded tier.
   allowUnverified?: boolean;
+  // IPV6_SET only (the gate passes it for a job whose user accepted untested settings,
+  // amendment 2026-12-20): lifts the per-shape grade, never the entry grade. Refused on
+  // any other write.
+  acceptUnverifiedShapes?: boolean;
 } & LinkOptions;
 
 export interface RouterPort {
@@ -92,7 +97,14 @@ export function createLivePort(
       const params: unknown = body?.params;
       // Opcodes whose grade is per body shape: a weak shape is refused whatever
       // the entry's grade, unless the caller passes allowUnverified.
-      const weak = opts.allowUnverified ? null : weakShapeProblem(name, params);
+      if (opts.acceptUnverifiedShapes && name !== "IPV6_SET") {
+        throw new PortRefusedError("unverified", `accepting untested shapes is not for "${name}"`);
+      }
+      // An IPV6_SET body the app could never send: refused whatever the caller allows.
+      const outside = name === "IPV6_SET" ? ipv6ApkProblem(params) : null;
+      if (outside) throw new PortRefusedError("bad_body", `${name} body refused: ${outside}`);
+      const lifted = opts.allowUnverified || opts.acceptUnverifiedShapes === true;
+      const weak = lifted ? null : weakShapeProblem(name, params);
       if (weak) throw new PortRefusedError("unverified", weak);
       if (
         typeof body?.operation !== "string" ||

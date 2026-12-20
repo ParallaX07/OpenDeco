@@ -111,6 +111,8 @@ const form = (over: Partial<Ipv6Settings> = {}): Ipv6Settings => ({
   enabled: true,
   connectionType: "pppoev6",
   syncIpv4Account: true,
+  username: "",
+  password: "",
   getAddrType: "auto",
   prefixDelegation: true,
   autoDns: true,
@@ -192,8 +194,10 @@ describe("GET /api/ipv6", () => {
       enabled: true,
       connectionType: "pppoev6",
       syncIpv4Account: true,
+      username: "",
       assignedType: "slaac",
     });
+    expect(v.seed).not.toHaveProperty("password");
   });
 
   it("an on-read missing a key the type sends shows no form and no defaults", async () => {
@@ -260,30 +264,146 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
-  // Every option has a body, but only the shapes that ran on the M4 are m4-verified:
-  // the gate refuses the rest unless it allows unverified (live scripts only).
+  // Every option has a body, but only the shapes that ran on the M4 are m4-verified. The
+  // panel sends the rest only with acceptUnverified (amendment 2026-12-20); the gate here
+  // is the panel's own (no allowUnverified).
+  const UNTESTED = [
+    ["dynamic_ipv6", { connectionType: "dynamic_ipv6" }, /Internet Connection Type: Dynamic IP/],
+    ["a non-Auto address type", { getAddrType: "stateful" }, /Get IPv6 Address: Stateful/],
+    ["prefix delegation off", { prefixDelegation: false }, /Prefix Delegation: Off/],
+    ["Assigned Type nd_proxy", { assignedType: "nd_proxy" }, /Assigned Type: ND proxy/],
+    ["Assigned Type rdnss", { assignedType: "rdnss" }, /Assigned Type: SLAAC\+RDNSS/],
+    ["6to4", { connectionType: "6to4" }, /6to4 Tunnel/],
+    ["bridge", { connectionType: "bridge" }, /Internet Connection Type: Bridge/],
+    ["manual DNS", { autoDns: false, dns1: "2001:db8::53" }, /DNS Address: Manual/],
+    [
+      "PPPoE with its own account",
+      { syncIpv4Account: false, username: "isp-user", password: "pppoe-pass-zz" },
+      /Sync IPv4 Account: Off/,
+    ],
+  ] as const;
+
+  it.each(UNTESTED)(
+    "refuses %s without acceptUnverified, names it, nothing sent",
+    async (_n, over, named) => {
+      const { api, deco } = await mk({ IPV6_GET: OFF }, undefined, false);
+      const v = await view(api);
+      const res = await save(api, {
+        settings: form(over),
+        version: v.version,
+        confirm: IPV6_CONFIRM,
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { reason: string; error: string };
+      expect(body.reason).toBe("unverified");
+      expect(body.error).toMatch(/^Untested on your Deco: /);
+      expect(body.error).toMatch(named);
+      expect(deco.sent).toHaveLength(0);
+    },
+  );
+
+  // The body each untested option sends from IPv6 off on the M4 ("older + lan": two
+  // requests, the second with lan), per the app's the app x2/y2/z2/A2.
+  const WAN_PPPOE = {
+    dial_type: "pppoev6",
+    enable_auto_dns: true,
+    get_addr_type: "auto",
+    enable_prefix_delegation: true,
+    enable_share_ipv4: true,
+  };
   it.each([
-    ["dynamic_ipv6", { connectionType: "dynamic_ipv6", syncIpv4Account: false }],
-    ["a non-Auto address type", { getAddrType: "stateful" }],
-    ["prefix delegation off", { prefixDelegation: false }],
-    ["Assigned Type nd_proxy", { assignedType: "nd_proxy" }],
-    ["Assigned Type rdnss", { assignedType: "rdnss" }],
-    ["6to4", { connectionType: "6to4" }],
-    ["bridge", { connectionType: "bridge" }],
-    ["manual DNS", { autoDns: false, dns1: "2001:db8::53" }],
-  ] as const)("refuses %s as unverified, nothing sent", async (_n, over) => {
+    [
+      "dynamic_ipv6",
+      { connectionType: "dynamic_ipv6" },
+      {
+        dial_type: "dynamic_ipv6",
+        enable_auto_dns: true,
+        get_addr_type: "auto",
+        enable_prefix_delegation: true,
+      },
+      { assigned_type: "slaac" },
+    ],
+    [
+      "stateful",
+      { getAddrType: "stateful" },
+      { ...WAN_PPPOE, get_addr_type: "stateful" },
+      { assigned_type: "slaac" },
+    ],
+    [
+      "PD off",
+      { prefixDelegation: false },
+      { ...WAN_PPPOE, enable_prefix_delegation: false },
+      { assigned_type: "slaac" },
+    ],
+    ["nd_proxy", { assignedType: "nd_proxy" }, WAN_PPPOE, { assigned_type: "nd_proxy" }],
+    [
+      "6to4 with manual DNS",
+      { connectionType: "6to4", autoDns: false, dns1: "2001:db8::53", dns2: "" },
+      { dial_type: "6to4", enable_auto_dns: false, ip_info: { dns1: "2001:db8::53", dns2: "" } },
+      { assigned_type: "slaac" },
+    ],
+    ["bridge", { connectionType: "bridge" }, { dial_type: "bridge" }, {}],
+    [
+      "PPPoE with its own account (switching in: both fields, base64)",
+      { syncIpv4Account: false, username: "isp-user", password: "pppoe-pass-zz" },
+      {
+        ...WAN_PPPOE,
+        enable_share_ipv4: false,
+        user_info: {
+          username: Buffer.from("isp-user").toString("base64"),
+          password: Buffer.from("pppoe-pass-zz").toString("base64"),
+        },
+      },
+      { assigned_type: "slaac" },
+    ],
+  ] as const)(
+    "with acceptUnverified, %s is sent as the app's body in one job",
+    async (_n, over, wan, lan) => {
+      const { api, deco, gate } = await mk({ IPV6_GET: OFF }, undefined, false);
+      const v = await view(api);
+      const res = await save(api, {
+        settings: form(over as Partial<Ipv6Settings>),
+        version: v.version,
+        confirm: IPV6_CONFIRM,
+        acceptUnverified: true,
+      });
+      expect(res.status).toBe(202);
+      await gate.settled();
+      expect(deco.sent.map((x) => x.body.params)).toEqual([
+        { enable_ipv6: true, wan },
+        { enable_ipv6: true, wan, lan },
+      ]);
+    },
+  );
+
+  it("a tested change from an untested state needs acceptance too: its undo sends that state", async () => {
+    const rdnss = structuredClone(fixtures.reads.get(0x4006)) as any;
+    rdnss.lan.assigned_type = "rdnss";
+    const { api, deco, gate } = await mk({ IPV6_GET: rdnss }, undefined, false);
+    const v = await view(api);
+    const req = { settings: form(), version: v.version, confirm: IPV6_CONFIRM };
+    const res = await save(api, req);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(
+      /Assigned Type: SLAAC\+RDNSS \(to put back if it fails\)/,
+    );
+    expect(deco.sent).toHaveLength(0);
+    expect((await save(api, { ...req, acceptUnverified: true })).status).toBe(202);
+    await gate.settled();
+    expect(deco.sent).toHaveLength(2);
+  });
+
+  it("acceptUnverified still needs the typed word: nothing sent", async () => {
     const { api, deco } = await mk({ IPV6_GET: OFF }, undefined, false);
     const v = await view(api);
     const res = await save(api, {
-      settings: form(over),
+      settings: form({ connectionType: "dynamic_ipv6" }),
       version: v.version,
-      confirm: IPV6_CONFIRM,
+      confirm: "nope",
+      acceptUnverified: true,
     });
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      reason: "unverified",
-      error: expect.stringMatching(/IPV6_SET shape .* below m4-verified/),
-    });
+    expect(await res.json()).toMatchObject({ reason: "unverified" });
     expect(deco.sent).toHaveLength(0);
   });
 
@@ -296,35 +416,194 @@ describe("POST /api/ipv6/settings", () => {
     expect(deco.sent).toHaveLength(2);
   });
 
-  it("bridge is two requests, the second with lan {}; 6to4 and manual DNS carry their keys (unverified gate allowed)", async () => {
-    const { api, deco, gate } = await mk({ IPV6_GET: OFF });
-    const v = await view(api);
-    expect(
-      (
-        await save(api, {
-          settings: form({ connectionType: "bridge" }),
-          version: v.version,
-          confirm: IPV6_CONFIRM,
-        })
-      ).status,
-    ).toBe(202);
-    await gate.settled();
-    expect(deco.sent.map((s) => s.body.params)).toEqual([
-      { enable_ipv6: true, wan: { dial_type: "bridge" } },
-      { enable_ipv6: true, wan: { dial_type: "bridge" }, lan: {} },
-    ]);
-  });
-
-  it("refuses PPPoE with its own account (Sync IPv4 Account off): no body source", async () => {
-    const { api, deco } = await mk({ IPV6_GET: OFF });
+  it("PPPoE with its own account needs the password when the Deco has none for IPv6", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OFF }, undefined, false);
     const v = await view(api);
     const res = await save(api, {
-      settings: form({ syncIpv4Account: false }),
+      settings: form({ syncIpv4Account: false, username: "isp-user", password: "" }),
       version: v.version,
       confirm: IPV6_CONFIRM,
+      acceptUnverified: true,
     });
     expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/Password/);
     expect(deco.sent).toHaveLength(0);
+  });
+
+  // The Deco already runs PPPoE IPv6 with its own account (the username as the read has it).
+  const OWN = {
+    enable_ipv6: true,
+    wan: {
+      dial_type: "pppoev6",
+      get_addr_type: "auto",
+      enable_prefix_delegation: true,
+      enable_auto_dns: true,
+      enable_share_ipv4: false,
+      user_info: { username: Buffer.from("isp-user").toString("base64") },
+      ip_info: { ip: "2001:db8::1", dns1: "", dns2: "" },
+    },
+    lan: { assigned_type: "slaac", ip: "2001:db8::2", prefix: "" },
+  };
+
+  it("serves the own-account username, never a password key", async () => {
+    const { api } = await mk({ IPV6_GET: OWN });
+    const res = await api("/api/ipv6");
+    const text = await res.text();
+    expect(text).not.toMatch(/password/);
+    expect(ipv6ViewSchema.parse(JSON.parse(text)).settings).toMatchObject({
+      syncIpv4Account: false,
+      username: "isp-user",
+    });
+  });
+
+  it("from the same own account, sends only what changed (the app's z2), and the undo sends none", async () => {
+    const { api, deco, gate } = await mk({ IPV6_GET: OWN }, undefined, false);
+    const v = await view(api);
+    const same = { syncIpv4Account: false, username: "isp-user", password: "" };
+    const res = await save(api, {
+      settings: form({ ...same, prefixDelegation: false }),
+      version: v.version,
+      confirm: IPV6_CONFIRM,
+      acceptUnverified: true,
+    });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    const wan = { ...WAN_PPPOE, enable_prefix_delegation: false, enable_share_ipv4: false };
+    expect(deco.sent.map((x) => x.body.params)).toEqual([
+      { enable_ipv6: true, wan },
+      { enable_ipv6: true, wan, lan: { assigned_type: "slaac" } },
+    ]);
+    // A new password alone: only the password.
+    const { jobId } = (await res.json()) as { jobId: number };
+    await api(`/api/jobs/${jobId}/revert`, { method: "POST" });
+    await gate.settled();
+    expect(JSON.stringify(deco.sent.slice(2))).not.toMatch(/user_info/);
+  });
+
+  it("from the same own account, a new username or password is refused: the old one could not be put back", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OWN }, undefined, false);
+    const v = await view(api);
+    for (const over of [
+      { username: "isp-user", password: "new-pass-zz" },
+      { username: "other-user", password: "" },
+    ]) {
+      const res = await save(api, {
+        settings: form({ syncIpv4Account: false, ...over }),
+        version: v.version,
+        confirm: IPV6_CONFIRM,
+        acceptUnverified: true,
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ reason: "no_undo" });
+    }
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("refuses to leave an own account it could not put back (the password is never read)", async () => {
+    const { api, deco } = await mk({ IPV6_GET: OWN }, undefined, false);
+    const v = await view(api);
+    const res = await save(api, {
+      settings: form({ connectionType: "dynamic_ipv6" }),
+      version: v.version,
+      confirm: IPV6_CONFIRM,
+      acceptUnverified: true,
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "no_undo" });
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("a password the IPV6_GET read carries never reaches a view, the version token, SQLite or the logs", async () => {
+    const logs: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((k) => {
+      const orig = console[k];
+      console[k] = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
+      return () => void (console[k] = orig);
+    });
+    try {
+      // The app reads cachePassword from IPV6_GET (i3): plain on the M4's IPv4, base64 here.
+      const withPw = (pw: string) => ({
+        ...OWN,
+        wan: { ...OWN.wan, user_info: { ...OWN.wan.user_info, password: pw } },
+      });
+      const b64 = Buffer.from("read-pass-qq").toString("base64");
+      const { api, deco, gate } = await mk({ IPV6_GET: withPw(b64) }, undefined, false);
+      const text = await (await api("/api/ipv6")).text();
+      expect(text).not.toMatch(/password|read-pass-qq/);
+      expect(text).not.toContain(b64);
+      const v = ipv6ViewSchema.parse(JSON.parse(text));
+      // The token does not depend on the password (a hash of it could be guessed).
+      deco.get("IPV6_GET").wan.user_info.password = "other";
+      expect((await view(api)).version).toBe(v.version);
+      // A change runs (snapshot saved); then the password is logged by a failing path.
+      const res = await save(api, {
+        settings: form({ syncIpv4Account: false, username: "isp-user", prefixDelegation: false }),
+        version: v.version,
+        confirm: IPV6_CONFIRM,
+        acceptUnverified: true,
+      });
+      expect(res.status).toBe(202);
+      await gate.settled();
+      const { log } = await import("../../log.ts");
+      log.error(`a read that failed: ${JSON.stringify(withPw(b64))}`);
+      const dump = JSON.stringify(
+        t.db.$client
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
+          .all()
+          .map((r) =>
+            t.db.$client.prepare(`SELECT * FROM "${(r as { name: string }).name}"`).all(),
+          ),
+      );
+      for (const secret of ["read-pass-qq", b64]) {
+        expect(dump).not.toContain(secret);
+        expect(logs.join("\n")).not.toContain(secret);
+      }
+    } finally {
+      for (const undo of spies) undo();
+    }
+  });
+
+  it("a typed PPPoE password never reaches SQLite, the job API or the logs", async () => {
+    const logs: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((k) => {
+      const orig = console[k];
+      console[k] = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
+      return () => void (console[k] = orig);
+    });
+    try {
+      const { api, deco, gate } = await mk({ IPV6_GET: OFF }, undefined, false);
+      deco.flags.refuseWrite = 1; // the router refuses: an error path that logs
+      const v = await view(api);
+      const res = await save(api, {
+        settings: form({ syncIpv4Account: false, username: "isp-user", password: "pppoe-pass-zz" }),
+        version: v.version,
+        confirm: IPV6_CONFIRM,
+        acceptUnverified: true,
+      });
+      expect(res.status).toBe(202);
+      const { jobId } = (await res.json()) as { jobId: number };
+      await gate.settled();
+      // It was sent (base64), and refused by the router.
+      expect(JSON.stringify(deco.sent)).toContain(Buffer.from("pppoe-pass-zz").toString("base64"));
+      const secret = /pppoe-pass-zz|cHBwb2UtcGFzcy16eg/;
+      const dump = JSON.stringify(
+        t.db.$client
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
+          .all()
+          .map((r) =>
+            t.db.$client.prepare(`SELECT * FROM "${(r as { name: string }).name}"`).all(),
+          ),
+      );
+      expect(dump).not.toMatch(secret);
+      expect(await (await api(`/api/jobs/${jobId}`)).text()).not.toMatch(secret);
+      expect(logs.join("\n")).not.toMatch(secret);
+    } finally {
+      for (const undo of spies) undo();
+    }
   });
 
   it("turning IPv6 on sends the app's two requests as one job, verified after the last, then watched", async () => {

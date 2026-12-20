@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { jobStartedSchema } from "./ipv6.ts";
+import { PPPOE_FIELD_MAX } from "./pppoe.ts";
 
 // IPv4 (Internet Connection -> IPv4): the IPV4_GET read, the status view, the
 // Internet Settings form and the Ignore Ping toggle. Wire values, bodies and
@@ -24,12 +25,10 @@ export const IPV4_TYPE_LABELS: Record<string, string> = {
 };
 // Offered by the M4's app, shown read-only. Wire strings are inferred.
 export const IPV4_READONLY_TYPES = ["l2tp", "pptp", "dslite", "v6_plus", "ocn"] as const;
-export const UNSUPPORTED_HINT = "Not supported yet";
-export const NOT_VERIFIED_HINT = "Not verified on this Deco yet";
 
 export const MTU_MIN = 576;
 export const mtuMax = (t: Ipv4Type) => (t === "pppoe" ? 1492 : 1500);
-export const PPPOE_FIELD_MAX = 128;
+export { PPPOE_FIELD_MAX } from "./pppoe.ts";
 
 const ipInfo = z.looseObject({
   ip: z.string().optional(),

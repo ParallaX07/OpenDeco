@@ -162,8 +162,10 @@ beforeEach(() => {
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
     rollbackConfirmMs: 400,
+    ipv6RollbackConfirmMs: 400,
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 30,
+    ipv6RollbackCheckSettleMs: 30,
     rollbackBootGraceMs: 60_000,
     liveKeepPollMs: 20,
   });

@@ -49,10 +49,18 @@ import { log, redact } from "../log.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
 import { writeJobsRepo, type WriteJobPatch, type WriteJobRow } from "../repos/writeJobsRepo.ts";
 import { writeAudit } from "./audit.ts";
-import { createRollback, type RollbackReason } from "./rollback.ts";
+import {
+  createRollback,
+  PPPOE_LOGIN_EXPIRED,
+  PPPOE_LOGIN_REVERTED,
+  rollbackWindows,
+  sentPppoeLogin,
+  type RollbackReason,
+} from "./rollback.ts";
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody, isEnvelope } from "./restore.ts";
+import { stripSnapshotSecrets } from "./snapshotSecrets.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
@@ -145,6 +153,11 @@ export type WriteSpec = {
   // The job that sends a rollback restore: names the job it undoes. Set by the
   // gate only; a restore is never watched itself.
   rollbackOf?: number;
+  // The user accepted untested settings for this change (amendment 2026-12-20): its
+  // IPV6_SET body shapes below m4-verified are let through, with the typed word. Only
+  // IPV6_SET in the "ipv6" area may carry it (the policy refuses it anywhere else); the
+  // job's own undo carries it too. Never the entry grade, the guarded tier or the word.
+  acceptUnverified?: boolean;
 };
 
 export type GateDeps = {
@@ -211,6 +224,9 @@ export type Gate = {
   revertChanges(jobId: number, opts?: { confirm?: string }): Promise<WriteJobRow | undefined>;
   // Whether reverting this job would turn IPv6 on (the UI asks for the confirm first).
   revertTurnsIpv6On(job: WriteJobRow): boolean;
+  // How many jobs still hold an unstripped body (a PPPoE password) in memory. Zero once
+  // every job has ended, whatever its outcome (tests check it).
+  heldSecretBodies(): number;
 };
 
 const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
@@ -275,6 +291,10 @@ export function createGate(deps: GateDeps): Gate {
   const created = new Set<number>();
   // Jobs whose Revert the user confirmed with the IPV6_SET word (while it is sent).
   const confirmedOn = new Set<number>();
+  // The bodies to send for a job whose stored copy had a PPPoE password taken out
+  // (user_info.password never reaches SQLite). Memory only, dropped once sent; a
+  // restart never sends a job again, it only verifies it.
+  const sendBodies = new Map<number, WriteBody[]>();
   // Set by drain(): only internal (undo) jobs are accepted from then on.
   let draining = false;
   // Undo jobs queued and not finished: no other write is sent before them.
@@ -291,8 +311,15 @@ export function createGate(deps: GateDeps): Gate {
     job: WriteJobRow,
     reason: RollbackReason,
     // Set: writes stop with this reason once the undo has run (whatever its outcome).
-    stopAfter?: string,
+    stopAfterIn?: string,
   ): Promise<void> {
+    // An IPV6_SET that sent its own PPPoE login and was not kept: whatever the reason
+    // (failed check, timeout, Revert, part-way, no verify, boot), writes stop once its undo
+    // has run, so the same credentials are never resent before the user checks them.
+    const login = sentPppoeLogin(job);
+    const stopAfter = login
+      ? `${PPPOE_LOGIN_REVERTED}${stopAfterIn ? ` (${stopAfterIn})` : ""}`
+      : stopAfterIn;
     const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
     // Firmware and host key are compared in execute(), after the undo job's own
     // fresh reads have logged in (the session has no firmware before that).
@@ -349,7 +376,9 @@ export function createGate(deps: GateDeps): Gate {
     if (reason === "partial") {
       set = {};
       for (const r of requestsOf(job).slice(0, Math.max(1, job.requestsSent))) {
-        Object.assign(set, pickPaths(r.params, leafPaths(r.params)));
+        // PPPoE credentials are never compared (the read may hide or re-encode them).
+        const sent = leafPaths(r.params).filter((p) => !p.includes("user_info."));
+        Object.assign(set, pickPaths(r.params, sent));
       }
       for (const p of written) if (!(p in set)) delete held[p];
     } else if (reason === "verify_failed") {
@@ -388,6 +417,7 @@ export function createGate(deps: GateDeps): Gate {
         expectedPaths: { read: job.readName, values, ifReported },
         stopOnFailure: true,
         rollbackOf: job.id,
+        ...(job.acceptUnverified && { acceptUnverified: true }),
         failureNote: `The revert (${reason}) failed; the Deco may still hold the changed settings`,
       },
       true,
@@ -402,12 +432,17 @@ export function createGate(deps: GateDeps): Gate {
       .then(async () => {
         const row = await finished.catch(() => undefined);
         if (row?.state === "done") {
-          const bad = await lineStillDown();
+          const bad = await lineStillDown(rollbackWindows(row.name, login).settleMs);
           if (bad && !policyRepo.stopped(db)) {
             stopWrites(row, `the line is not back after the revert of job ${job.id} (${bad})`);
           }
         } // else a failed revert has stopped writes already
-        if (stopAfter && !policyRepo.stopped(db)) stopWrites(row ?? job, stopAfter);
+        const stopped = policyRepo.stopped(db);
+        if (stopAfter && !stopped) stopWrites(row ?? job, stopAfter);
+        // A reverted PPPoE login always names itself, whatever else stopped writes first.
+        else if (login && stopped && !stopped.reason.startsWith(PPPOE_LOGIN_REVERTED)) {
+          stopWrites(row ?? job, `${PPPOE_LOGIN_REVERTED}; ${stopped.reason}`);
+        }
       })
       .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`));
   }
@@ -416,7 +451,7 @@ export function createGate(deps: GateDeps): Gate {
   // No check wired: the revert cannot be confirmed, which counts as not back (so a
   // gate with no check stops writes after every revert). A check that could only not
   // read the Deco gets one more try with one fresh, guarded login before it counts.
-  async function lineStillDown(): Promise<string | null> {
+  async function lineStillDown(settleMs: number): Promise<string | null> {
     const check = deps.connectivityCheck;
     if (!check) return "no connectivity check is wired";
     const passed = (r: ConnectivityResult | null) =>
@@ -430,7 +465,7 @@ export function createGate(deps: GateDeps): Gate {
         // could not ask: counts as not verified once the window is over
       }
       if (passed(result)) return null;
-      if (now() - t0 >= limits.rollbackCheckSettleMs) {
+      if (now() - t0 >= settleMs) {
         if (result && !result.ok) return "the connectivity check fails";
         try {
           const fresh = await check({ freshLogin: true });
@@ -454,7 +489,7 @@ export function createGate(deps: GateDeps): Gate {
   async function revertPartway(job: WriteJobRow, reason: UndoReason): Promise<WriteJobRow> {
     const what = reason === "partial" ? "a write was left part-way" : "a write did not verify";
     if (!job.restoreJson || job.rollbackOf !== null) {
-      stopWrites(job, job.error ?? `${what} and has no restore`);
+      stopWrites(job, withLogin(job, job.error ?? `${what} and has no restore`));
       return job;
     }
     let row = update(job.id, { rollbackState: "reverted", rollbackReason: reason });
@@ -476,7 +511,7 @@ export function createGate(deps: GateDeps): Gate {
           limits.jobErrorMaxChars,
         ),
       });
-      if (!policyRepo.stopped(db)) stopWrites(row, `${what}: ${why}`);
+      if (!policyRepo.stopped(db)) stopWrites(row, withLogin(row, `${what}: ${why}`));
     }
     return writeJobsRepo.get(db, row.id)!;
   }
@@ -488,7 +523,18 @@ export function createGate(deps: GateDeps): Gate {
     revert: sendRollback,
     mine: (j) => j.mode === deps.mode,
     onRevertFailed: (j, why) => {
-      if (!policyRepo.stopped(db)) stopWrites(j, `the automatic revert could not be sent: ${why}`);
+      if (!policyRepo.stopped(db)) {
+        stopWrites(j, withLogin(j, `the automatic revert could not be sent: ${why}`));
+      }
+    },
+    // An own PPPoE login left on the Deco with no watch: writes stop until the user checks it.
+    onExpired: (j) => {
+      if (!sentPppoeLogin(j)) return;
+      const stopped = policyRepo.stopped(db);
+      if (!stopped) stopWrites(j, PPPOE_LOGIN_EXPIRED);
+      else if (!stopped.reason.startsWith("an IPv6 PPPoE login")) {
+        stopWrites(j, `${PPPOE_LOGIN_EXPIRED}; ${stopped.reason}`);
+      }
     },
   });
 
@@ -497,6 +543,14 @@ export function createGate(deps: GateDeps): Gate {
     const snap = snapshotsRepo.get(db, job.snapshotId);
     return ipv6RevertTurnsOn((JSON.parse(job.requestJson) as WriteBody).params, snap?.json);
   }
+
+  // The stop reason for a job that sent its own IPv6 PPPoE login (or the undo of one) names
+  // that login first.
+  const withLogin = (job: WriteJobRow, reason: string) => {
+    if (reason.startsWith(PPPOE_LOGIN_REVERTED)) return reason;
+    const forward = job.rollbackOf === null ? job : writeJobsRepo.get(db, job.rollbackOf);
+    return sentPppoeLogin(forward ?? job) ? `${PPPOE_LOGIN_REVERTED}; ${reason}` : reason;
+  };
 
   const stopWrites = (job: WriteJobRow, reason: string) => {
     policyRepo.stop(db, { reason, jobId: job.id, at: now() });
@@ -524,7 +578,7 @@ export function createGate(deps: GateDeps): Gate {
     const error = errorText(err);
     const done = update(job.id, { state: "failed", error, busyUntil: null });
     audit(done, "failed", snapshotValues(done), opts.current ?? {});
-    if (opts.stop) stopWrites(done, error);
+    if (opts.stop) stopWrites(done, withLogin(done, error));
     return done;
   }
 
@@ -544,6 +598,7 @@ export function createGate(deps: GateDeps): Gate {
       await port.write(write, body, {
         ticket,
         allowUnverified: deps.allowUnverified,
+        ...(job.acceptUnverified && { acceptUnverifiedShapes: true }),
         existingLinkOnly,
       });
       return true;
@@ -972,6 +1027,7 @@ export function createGate(deps: GateDeps): Gate {
             read: job.readName,
             enabledAreas: deps.enabledAreas,
             allowUnverified: deps.allowUnverified ?? false,
+            acceptUnverifiedShapes: job.acceptUnverified,
             confirm: getEntry(r.write ?? job.name)?.confirmWord,
             params: b.params,
             enabledGuarded: deps.enabledGuarded,
@@ -990,7 +1046,8 @@ export function createGate(deps: GateDeps): Gate {
     job = update(id, { state: "sending", restoreJson });
     // Request 1 on the gate's link; any later one only on the same link, right after the
     // previous ACK (the app's order). Only the last may end ambiguously (read back).
-    const requests = requestsOf(job);
+    const requests = sendBodies.get(id) ?? requestsOf(job);
+    sendBodies.delete(id);
     for (let i = 0; i < requests.length; i++) {
       const last = i === requests.length - 1;
       let acked: boolean;
@@ -1019,6 +1076,8 @@ export function createGate(deps: GateDeps): Gate {
       job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
+      // A refused or failed job never keeps a PPPoE password in memory.
+      sendBodies.delete(id);
     }
     if (job.name === "IPV6_SET" && !NEVER_SENT.includes(job.state)) ipv6JustSent = true;
     const undo = undoAfterFail.get(id);
@@ -1034,7 +1093,7 @@ export function createGate(deps: GateDeps): Gate {
       });
     }
     if (spec?.stopOnFailure && job.state === "failed" && !policyRepo.stopped(db)) {
-      stopWrites(job, job.error ?? "a job that must not fail failed");
+      stopWrites(job, withLogin(job, job.error ?? "a job that must not fail failed"));
     }
     // Its countdown starts once the post-write lockout has cleared (enqueue).
     if (job.state === "done" && job.rollbackState === "pending") toBegin.add(job.id);
@@ -1077,6 +1136,7 @@ export function createGate(deps: GateDeps): Gate {
     read: spec.read,
     enabledAreas: deps.enabledAreas,
     allowUnverified: deps.allowUnverified ?? false,
+    acceptUnverifiedShapes: spec.acceptUnverified === true,
     confirm: spec.confirm,
     params: spec.body?.params as unknown,
     enabledGuarded: deps.enabledGuarded,
@@ -1123,6 +1183,10 @@ export function createGate(deps: GateDeps): Gate {
     if (!disruptive && !spec.restore) {
       throw new GateRefusedError("bad_spec", "a non-disruptive write needs a restore");
     }
+    // A PPPoE password is sent, never stored or compared: no path may name it.
+    if (spec.paths.some((p) => /(^|\.)user_info\.password$/.test(p))) {
+      throw new GateRefusedError("bad_spec", "a password is never a verified path");
+    }
     const expected = spec.expected ?? pickPaths(params, spec.paths);
     if (spec.paths.some((p) => expected[p] === undefined)) {
       throw new GateRefusedError("bad_spec", "a changed field has no expected value");
@@ -1136,13 +1200,16 @@ export function createGate(deps: GateDeps): Gate {
         opcode: entry.opcode,
         disruptive,
         mode: deps.mode,
-        requestJson: JSON.stringify(spec.body),
-        leadJson: spec.leadRequests?.length ? JSON.stringify(spec.leadRequests) : null,
+        requestJson: JSON.stringify(stripSnapshotSecrets(spec.body)),
+        leadJson: spec.leadRequests?.length
+          ? JSON.stringify(stripSnapshotSecrets(spec.leadRequests))
+          : null,
         readName: spec.read,
         pathsJson: JSON.stringify(spec.paths),
         expectedJson: JSON.stringify(expected),
         failureNote: spec.failureNote ?? null,
         rollbackOf: spec.rollbackOf ?? null,
+        acceptUnverified: spec.acceptUnverified === true,
         createdAt: at,
         updatedAt: at,
       },
@@ -1153,6 +1220,8 @@ export function createGate(deps: GateDeps): Gate {
     }
     owned.add(id);
     created.add(id);
+    const requests = [...(spec.leadRequests ?? []), spec.body];
+    if (!sameValue(stripSnapshotSecrets(requests), requests)) sendBodies.set(id, requests);
     return { jobId: id, finished: enqueue(() => run(id, spec)) };
   }
 
@@ -1163,6 +1232,7 @@ export function createGate(deps: GateDeps): Gate {
     drain: () => void (draining = true),
     createdIds: () => created,
     revertTurnsIpv6On,
+    heldSecretBodies: () => sendBodies.size,
     async revertChanges(id, opts = {}) {
       const job = writeJobsRepo.get(db, id);
       // Turning IPv6 back on needs the user's word, given after the outage warning.

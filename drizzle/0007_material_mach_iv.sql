@@ -1,0 +1,1 @@
+ALTER TABLE `write_jobs` ADD `accept_unverified` integer DEFAULT false NOT NULL;

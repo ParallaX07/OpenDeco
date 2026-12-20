@@ -4,7 +4,7 @@
 // (docs/protocol/wan.md sections 2-4: app-derived (3.10.795), never run on any
 // Deco). Only values the Deco reports are shown; bodies come from advancedBody.ts.
 
-import { NOT_VERIFIED_HINT } from "../../../shared/schemas/ipv4.ts";
+import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
 import {
   iptvReadSchema,
   vlanReadSchema,

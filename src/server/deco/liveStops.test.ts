@@ -431,7 +431,9 @@ describe("keepOrRevert: REVERTED is a claim only when the revert job is done and
     }));
     t.cleanup();
     expect(r.reverted).toBe(false);
-    expect(r.problem).toMatch(/not connected and online after the revert/);
+    expect(r.problem).toMatch(
+      /IPv4 was offline after the revert \(link disconnected, internet offline\)/,
+    );
   });
 
   it("a done revert with IPv4 connected and online is a revert", async () => {

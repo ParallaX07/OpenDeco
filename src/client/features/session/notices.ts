@@ -32,7 +32,8 @@ export function buildNotices(status: Status, dismissed: readonly string[] = []):
       key: "writes-stopped",
       severity: "danger",
       text: `Writes stopped: ${status.writesStopped.reason}`,
-      detail: `Job ${status.writesStopped.jobId} failed verification. Check the Deco, then clear the stop.`,
+      // The reason says why; the job may be a revert that went fine, so the detail stays generic.
+      detail: `Writes were stopped after job ${status.writesStopped.jobId}. Check the Deco app, then clear the stop.`,
       action: "clear-writes",
     });
   }

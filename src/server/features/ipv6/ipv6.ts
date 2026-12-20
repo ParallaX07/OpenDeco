@@ -13,6 +13,7 @@ import {
   type Ipv6Read,
   type Ipv6Settings,
   type Ipv6View,
+  untestedChange,
 } from "../../../shared/schemas/ipv6.ts";
 import { internetResultSchema } from "../../../shared/schemas/routerReads.ts";
 import { createHash } from "node:crypto";
@@ -20,15 +21,18 @@ import type { z } from "zod";
 import type { WriteBody } from "../../deco/port.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import type { WriteJobRow } from "../../repos/writeJobsRepo.ts";
+import { weakIpv6Shapes } from "../../gate/ipv6Body.ts";
+import { stripSnapshotSecrets } from "../../gate/snapshotSecrets.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
+import { registerSecretValue } from "../../log.ts";
 import { leafPaths, sameValue } from "../../gate/verify.ts";
 import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
-import { buildSetBody } from "./body.ts";
+import { buildSetBody, runsOwnAccount } from "./body.ts";
 
-// A version token for a raw IPV6_GET value: a hash over the key-sorted JSON.
-// The client echoes it back; the raw read (which can carry PPPoE credentials)
-// is never served.
+// A version token for a raw IPV6_GET value: a hash over the key-sorted JSON, with any
+// PPPoE password taken out first (the token is served; a hash of a short password could
+// be guessed). The client echoes it back; the raw read is never served.
 const canonical = (v: unknown): unknown =>
   Array.isArray(v)
     ? v.map(canonical)
@@ -41,7 +45,7 @@ const canonical = (v: unknown): unknown =>
       : v;
 export const versionOf = (raw: unknown): string =>
   createHash("sha256")
-    .update(JSON.stringify(canonical(raw)) ?? "")
+    .update(JSON.stringify(canonical(stripSnapshotSecrets(raw))) ?? "")
     .digest("hex");
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
@@ -51,10 +55,21 @@ const nonEmpty = (v: string | undefined) => (v ? v : null);
 // The form's state while IPv6 is off: the one shape verified on the M4 (PPPoE
 // + Sync IPv4 Account, Auto, PD on, auto DNS, SLAAC). IPv6 off has no other
 // settings, so these only fill the form.
-export const OFF_DEFAULTS: Ipv6Settings = {
+// The form values a read gives. The password is never read: always "" here, and the view
+// drops the key (forView).
+type ViewSettings = Ipv6Settings;
+const forView = (s: Ipv6Settings | null): Omit<Ipv6Settings, "password"> | null => {
+  if (!s) return null;
+  const { password: _never, ...rest } = s;
+  return rest;
+};
+
+export const OFF_DEFAULTS: ViewSettings = {
   enabled: false,
   connectionType: "pppoev6",
   syncIpv4Account: true,
+  username: "",
+  password: "",
   getAddrType: "auto",
   prefixDelegation: true,
   autoDns: true,
@@ -63,7 +78,7 @@ export const OFF_DEFAULTS: Ipv6Settings = {
   assignedType: "slaac",
 };
 
-type FromRead = { settings: Ipv6Settings; note: null } | { settings: null; note: string };
+type FromRead = { settings: ViewSettings; note: null } | { settings: null; note: string };
 
 // The form values for a read, or why the form cannot show it. An on-read that
 // lacks a key the type sends gives null: nothing is filled in.
@@ -96,6 +111,12 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
       enabled: true,
       connectionType: dial,
       syncIpv4Account: dial === "pppoev6" && wan.enable_share_ipv4 === true,
+      // The app shows the username it reads (the app decodes base64); never the password.
+      username:
+        dial === "pppoev6" && wan.enable_share_ipv4 === false
+          ? decodeText(wan.user_info?.username)
+          : "",
+      password: "",
       getAddrType: full ? (wan.get_addr_type as Ipv6Settings["getAddrType"]) : defaults.getAddrType,
       prefixDelegation: full ? wan.enable_prefix_delegation === true : defaults.prefixDelegation,
       autoDns: wan.enable_auto_dns,
@@ -109,13 +130,27 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
 
 // `lastOn`: the newest saved IPV6_GET with IPv6 on (from SQLite, never a new
 // router read), used to seed the form while IPv6 is off.
+// The app reads a PPPoE IPv6 password from IPV6_GET (the app i3
+// :1173-1175, cachePassword), so a read may carry it in clear text or base64: masked in
+// every log line from the first read on, as read and decoded. It is never put in a view,
+// and snapshots drop it (stripSnapshotSecrets).
+export function registerReadSecrets(raw: unknown): void {
+  const wan = (raw as { wan?: { user_info?: { password?: unknown } } } | null)?.wan;
+  const pw = wan?.user_info?.password;
+  if (typeof pw !== "string" || pw === "") return;
+  registerSecretValue(pw);
+  const plain = decodeText(pw);
+  if (plain !== pw) registerSecretValue(plain);
+}
+
 export async function loadIpv6(reads: Reads, lastOn?: () => unknown): Promise<Ipv6View> {
   const [r, net] = await Promise.all([reads.get("IPV6_GET"), tryGet(reads, "INTERNET_GET")]);
+  registerReadSecrets(r.value);
   const read = ipv6ReadSchema.parse(r.value);
   const status = net ? internetResultSchema.parse(net.value).ipv6 : undefined;
   const info = read.wan?.ip_info;
   const { settings, note } = settingsFromRead(read);
-  let seed: Ipv6Settings | null = null;
+  let seed: ViewSettings | null = null;
   if (!read.enable_ipv6) {
     const saved = ipv6ReadSchema.safeParse(lastOn?.());
     seed = saved.success && saved.data.enable_ipv6 ? settingsFromRead(saved.data).settings : null;
@@ -134,9 +169,9 @@ export async function loadIpv6(reads: Reads, lastOn?: () => unknown): Promise<Ip
       prefix: read.lan?.prefix === undefined ? null : nonEmpty(String(read.lan.prefix)),
       address: nonEmpty(read.lan?.ip),
     },
-    settings,
+    settings: forView(settings),
     settingsNote: note,
-    seed,
+    seed: forView(seed),
     version: versionOf(r.value),
   };
 }
@@ -146,6 +181,7 @@ export async function loadFirewall(reads: Reads): Promise<FirewallView> {
     reads.get("IPV6_FIREWALL_LIST_GET"),
     reads.get("IPV6_GET"),
   ]);
+  registerReadSecrets(v6.value);
   const read = firewallReadSchema.parse(list.value);
   return {
     ...readMeta([list, v6]),
@@ -201,8 +237,10 @@ const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {
   write: "IPV6_SET",
   read: "IPV6_GET",
   body,
-  // Only the keys sent: the read-back carries read-only keys too.
-  paths: leafPaths(body.params),
+  // Only the keys sent: the read-back carries read-only keys too. The PPPoE account is not
+  // compared (the read never has the password and may re-encode the username): the
+  // connectivity check after the change is what proves it.
+  paths: leafPaths(body.params).filter((p) => !p.startsWith("wan.user_info.")),
   disruptive: true,
   confirm,
   ...over,
@@ -229,10 +267,13 @@ export function restoreBodies(snapshot: unknown): WriteBody[] {
 // token of the read the form was built from: the gate refuses if the Deco's read differs.
 export async function saveSettings(
   { reads, gate }: Deps,
-  req: { settings: Ipv6Settings; version: string; confirm: string },
+  req: { settings: Ipv6Settings; version: string; confirm: string; acceptUnverified?: boolean },
 ): Promise<Started> {
+  // A typed password is masked in every log line from here on.
+  registerSecretValue(req.settings.password);
   // The server's own raw read is the base, never anything the client sent.
   const current = (await reads.get("IPV6_GET")).value;
+  registerReadSecrets(current);
   if (versionOf(current) !== req.version) {
     return refuse(
       "conflict",
@@ -243,6 +284,19 @@ export async function saveSettings(
   const basedOn = ipv6ReadSchema.parse(current);
   const built = buildSetBody(req.settings, basedOn);
   if (!built.ok) return refuse("invalid", built.why, "unsupported");
+  // The PPPoE IPv6 password is never read, so an own-account state can only be put back
+  // by a change that keeps that same account as it is (the undo then sends no user_info).
+  const keepsAccount =
+    req.settings.connectionType === "pppoev6" &&
+    !req.settings.syncIpv4Account &&
+    built.bodies.every((b) => !JSON.stringify(b.params).includes('"user_info"'));
+  if (built.kind === "on" && runsOwnAccount(current) && !keepsAccount) {
+    return refuse(
+      "conflict",
+      "IPv6 runs PPPoE with its own account, and the Deco never shows its password, so the panel could not put it back if this change fails. Turn IPv6 off first (then set it up again here), or use the Deco app.",
+      "no_undo",
+    );
+  }
   // The undo is the current state. Turning IPv6 off never needs one to be safe (its revert
   // is never automatic); any other change is refused when the current state cannot be put back.
   let restore: (() => WriteBody[]) | undefined;
@@ -258,6 +312,19 @@ export async function saveSettings(
       );
     }
   }
+  // Settings below m4-verified go out only when the user accepted them (amendment
+  // 2026-12-20), in the change or in its undo; the gate and the port check the shapes again.
+  const weak = (bodies: WriteBody[]) => bodies.some((b) => weakIpv6Shapes(b.params).length > 0);
+  const untested = weak(built.bodies) || (built.kind === "on" && !!restore && weak(restore()));
+  if (untested && req.acceptUnverified !== true) {
+    const from = basedOn.enable_ipv6 ? settingsFromRead(basedOn).settings : null;
+    const names = untestedChange(req.settings, from);
+    return refuse(
+      "invalid",
+      `Untested on your Deco: ${names.length > 0 ? names.join("; ") : "this combination"}. Tick "Send untested settings" to send them.`,
+      "unverified",
+    );
+  }
   const body = built.bodies.at(-1)!;
   const spec = ipv6Spec(body, req.confirm, {
     leadRequests: built.bodies.slice(0, -1),
@@ -265,6 +332,7 @@ export async function saveSettings(
     allowNewKeys: !basedOn.enable_ipv6 && req.settings.enabled,
     expectedBefore: { read: "IPV6_GET", value: current },
     restore,
+    ...(untested && { acceptUnverified: true }),
   });
   let started: ReturnType<Gate["submit"]>;
   try {

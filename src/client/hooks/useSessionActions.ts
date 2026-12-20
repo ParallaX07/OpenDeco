@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@shared/query-keys";
 import {
   CLEAR_WRITES_CONFIRM,
   okSchema,
@@ -7,6 +6,7 @@ import {
 } from "@shared/schemas/status";
 import { toast } from "sonner";
 import type { z } from "zod";
+import { SESSION_REFRESH_KEYS } from "@/features/jobs/refreshKeys";
 import { api } from "@/lib/api";
 import { useUiStore } from "@/stores/ui";
 
@@ -20,11 +20,7 @@ export function useSessionActions() {
   const refresh = (message: string) => () => {
     toast.success(message);
     // The data views may have been served stale while the session was unusable.
-    return Promise.all(
-      [queryKeys.status, queryKeys.overview, queryKeys.clients, queryKeys.ipv6].map((queryKey) =>
-        qc.invalidateQueries({ queryKey }),
-      ),
-    );
+    return Promise.all(SESSION_REFRESH_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
   };
   const post = (path: string, body?: unknown) => api(path, okSchema, { method: "POST", body });
 

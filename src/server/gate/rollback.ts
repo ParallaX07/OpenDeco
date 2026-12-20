@@ -23,12 +23,54 @@ import { limits } from "../limits.ts";
 import { log } from "../log.ts";
 import { writeJobsRepo, type WriteJobRow } from "../repos/writeJobsRepo.ts";
 import { writeAudit } from "./audit.ts";
+import { weakIpv6Shapes } from "./ipv6Body.ts";
 import { GateRefusedError } from "./policy.ts";
 
 // partial: the job was left part-way (a later request failed or a restart came in between).
 // partial: a later request of a multi-request job failed after request 1 went through.
 // verify_failed: every request went through but the read-back (or the PPPoE check)
 // failed; the snapshot is sent back and writes stop after it.
+// How long a watched job gets: IPV6_SET (and its reverts) has longer windows,
+// because a new IPv6 session can take the ISP a minute or more to come up. An IPV6_SET
+// that sends a PPPoE login of its own (`ownAccount`) gets the generic, shorter windows:
+// a wrong login retried at the ISP for minutes risks the account being blocked.
+export function rollbackWindows(
+  name: string | undefined,
+  ownAccount = false,
+): { confirmMs: number; settleMs: number } {
+  return name === "IPV6_SET" && !ownAccount
+    ? { confirmMs: limits.ipv6RollbackConfirmMs, settleMs: limits.ipv6RollbackCheckSettleMs }
+    : { confirmMs: limits.rollbackConfirmMs, settleMs: limits.rollbackCheckSettleMs };
+}
+
+// Whether an IPV6_SET job sent a PPPoE login of its own: any request with wan.user_info
+// (the stored copy keeps the key, with the password taken out).
+export function sentPppoeLogin(job: Pick<WriteJobRow, "name" | "requestJson" | "leadJson">) {
+  if (job.name !== "IPV6_SET") return false;
+  const requests: unknown[] = [
+    ...(job.leadJson ? (JSON.parse(job.leadJson) as unknown[]) : []),
+    JSON.parse(job.requestJson),
+  ];
+  return requests.some((r) => {
+    const wan = (r as { params?: { wan?: unknown } } | null)?.params?.wan;
+    return wan !== null && typeof wan === "object" && "user_info" in wan;
+  });
+}
+
+// The windows a job row gets.
+export const jobWindows = (job: Pick<WriteJobRow, "name" | "requestJson" | "leadJson">) =>
+  rollbackWindows(job.name, sentPppoeLogin(job));
+
+// Why writes stop after any revert of an IPV6_SET that sent its own PPPoE login: the same
+// (maybe wrong) credentials must not be resent at once.
+export const PPPOE_LOGIN_REVERTED =
+  "an IPv6 PPPoE login was sent and not kept; confirm the credentials with the ISP before trying again";
+
+// Why writes stop when an IPV6_SET that sent its own PPPoE login was neither kept nor reverted:
+// its watch expired past the boot grace while the panel was down (nothing is sent back).
+export const PPPOE_LOGIN_EXPIRED =
+  "an IPv6 PPPoE login was neither kept nor reverted (the panel was down past its watch, nothing was sent back); confirm the credentials with the ISP and check the Deco before trying again";
+
 export type RollbackReason =
   | "user"
   | "timeout"
@@ -48,6 +90,8 @@ export type RollbackDeps = {
   revert(job: WriteJobRow, reason: RollbackReason): Promise<void>;
   // The revert could not even be queued: the Deco keeps the changed settings.
   onRevertFailed(job: WriteJobRow, why: string): void;
+  // Resume dropped a pending rollback as expired (nothing sent): the Deco keeps the change.
+  onExpired?(job: WriteJobRow): void;
 };
 
 export type Rollback = {
@@ -107,14 +151,20 @@ export function createRollback(deps: RollbackDeps): Rollback {
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
   const isPending = (id: number) => writeJobsRepo.get(db, id)?.rollbackState === "pending";
 
-  // Retried through the settle window (a re-dial takes a while). Only a step
-  // that failed counts against the change; "unknown" (the Deco could not be
-  // asked) never reverts, it is retried until the deadline decides.
+  // Checked every rollbackCheckRetryMs until Keep, Revert or the deadline, so Keep always
+  // sees a fresh result. A failure reverts once it has lasted the settle window (counted
+  // from the start, or from the last full pass when the line drops later). Only a step
+  // that failed counts against the change; "unknown" (the Deco could not be asked) never
+  // reverts, it is retried until the deadline decides.
   async function runChecks(id: number) {
     if (!deps.check) return;
-    const t0 = now();
+    const row = writeJobsRepo.get(db, id);
+    if (!row) return;
+    const { settleMs } = jobWindows(row);
+    let failingSince: number | null = now();
     for (;;) {
       let result: ConnectivityResult;
+      const startedAt = now();
       try {
         result = await deps.check();
       } catch (err) {
@@ -131,18 +181,24 @@ export function createRollback(deps: RollbackDeps): Rollback {
         };
       }
       if (!isPending(id)) return;
+      // Stamped with the rollback's own clock. Keep judges its age from startedAt: what the
+      // check read from the Deco can be as old as its start, not its end.
       writeJobsRepo.moveRollback(
         db,
         id,
         "pending",
-        { rollbackCheckJson: JSON.stringify(result) },
+        { rollbackCheckJson: JSON.stringify({ ...result, startedAt, checkedAt: now() }) },
         now(),
       );
-      if (!result.ok && now() - t0 >= limits.rollbackCheckSettleMs) {
-        await revert(id, "check_failed");
-        return;
+      const passed = result.ok && result.steps.every((s) => s.status !== "unknown");
+      if (passed) failingSince = null;
+      else if (!result.ok) {
+        failingSince ??= now();
+        if (now() - failingSince >= settleMs) {
+          await revert(id, "check_failed");
+          return;
+        }
       }
-      if (result.ok && result.steps.every((s) => s.status !== "unknown")) return;
       await sleep(limits.rollbackCheckRetryMs);
       if (!isPending(id)) return;
     }
@@ -162,7 +218,7 @@ export function createRollback(deps: RollbackDeps): Rollback {
   function begin(id: number) {
     const job = writeJobsRepo.get(db, id);
     if (!job || job.rollbackState !== "pending" || job.rollbackDeadline !== null) return;
-    const deadline = now() + limits.rollbackConfirmMs;
+    const deadline = now() + jobWindows(job).confirmMs;
     writeJobsRepo.moveRollback(db, id, "pending", { rollbackDeadline: deadline }, now());
     arm(id, deadline);
   }
@@ -175,12 +231,12 @@ export function createRollback(deps: RollbackDeps): Rollback {
       // unknown line is never kept (the panel and the scripts ask again).
       const now0 = writeJobsRepo.get(db, id);
       if (deps.check && now0?.rollbackState === "pending") {
-        const why = keepBlocked(now0);
+        const why = keepBlocked(now0, now());
         if (why) throw new GateRefusedError("check_not_passed", why);
       }
       clearTimer(id);
       const job = writeJobsRepo.moveRollback(db, id, "pending", { rollbackState: "kept" }, now());
-      if (job) audit(job, "rollback: kept");
+      if (job) audit(job, `rollback: kept${deps.check ? keptUntested(job) : ""}`);
       return job;
     },
 
@@ -204,18 +260,46 @@ export function createRollback(deps: RollbackDeps): Rollback {
             { rollbackState: "expired", rollbackReason: "stale" },
             now(),
           );
-          if (row) audit(row, "rollback: expired while the panel was down, nothing sent");
+          if (row) {
+            audit(row, "rollback: expired while the panel was down, nothing sent");
+            deps.onExpired?.(row);
+          }
         }
       }
     },
   };
 }
 
+// For the audit row of a Keep: an IPV6_SET whose body shapes are below m4-verified (the user
+// accepted them) read back equal, passed the connectivity check and was kept. That is the
+// evidence a shape needs to be promoted; the grade is never raised in code, only by hand with
+// the evidence in docs/capabilities.md. Empty for any other job.
+export function keptUntested(job: WriteJobRow): string {
+  if (job.name !== "IPV6_SET" || job.state !== "done") return "";
+  const requests: unknown[] = [
+    ...(job.leadJson ? (JSON.parse(job.leadJson) as unknown[]) : []),
+    JSON.parse(job.requestJson),
+  ];
+  const weak = new Set(
+    requests.flatMap((r) =>
+      weakIpv6Shapes(r !== null && typeof r === "object" ? (r as { params?: unknown }).params : r),
+    ),
+  );
+  return weak.size === 0
+    ? ""
+    : `; untested IPV6_SET shapes ran: ${[...weak].join(", ")} (read back equal, connectivity check passed, kept by the user)`;
+}
+
 // Why Keep Changes is refused for a pending job, or null when its latest connectivity
-// check passed (every step known, none failed).
-export function keepBlocked(job: WriteJobRow): string | null {
+// check passed (every step known, none failed) and is fresh: it started less than
+// rollbackKeepFreshMs ago (a slow check's Deco read is as old as its start, not its end), so
+// a pass from before the line dropped is never kept. A check with no start time is never fresh.
+export function keepBlocked(job: WriteJobRow, at: number = Date.now()): string | null {
   const c = parseCheck(job.rollbackCheckJson);
   if (!c) return "the connectivity check has not run yet; wait for it, or Revert";
+  if (c.startedAt === undefined || at - c.startedAt >= limits.rollbackKeepFreshMs) {
+    return "the last connectivity check is too old; wait for the next one, or Revert";
+  }
   if (!c.ok) return "the connectivity check fails; Revert, or wait for the automatic revert";
   if (c.steps.some((s) => s.status === "unknown")) {
     return "the connectivity check could not reach the Deco yet; wait for it, or Revert";

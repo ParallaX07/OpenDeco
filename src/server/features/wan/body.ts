@@ -2,12 +2,8 @@
 // docs/protocol/wan.md section 1.5-1.6 (app-derived (3.10.795): the app's per-type bodies). Never echo the whole IPV4_GET, never
 // `lan`, `service_info` or `ip_info.mac`, never a credential the user did not type.
 
-import {
-  IPV4_TYPES,
-  NOT_VERIFIED_HINT,
-  type Ipv4Read,
-  type Ipv4Settings,
-} from "../../../shared/schemas/ipv4.ts";
+import { IPV4_TYPES, type Ipv4Read, type Ipv4Settings } from "../../../shared/schemas/ipv4.ts";
+import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
 import type { WriteBody } from "../../deco/port.ts";
 import { IPV4_SHAPE_GRADES, classifyIpv4Params } from "../../gate/ipv4Body.ts";
 import { getPath, leafPaths, sameValue } from "../../gate/verify.ts";

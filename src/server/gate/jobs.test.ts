@@ -557,12 +557,17 @@ describe("write gate with a scripted port", () => {
     const on = {
       enable_ipv6: true,
       wan_version: 1,
-      wan: { dial_type: "dynamic_ipv6", ip_info: { ip: "2001:db8::1" } },
+      wan: {
+        dial_type: "dynamic_ipv6",
+        get_addr_type: "auto",
+        enable_auto_dns: true,
+        ip_info: { ip: "2001:db8::1" },
+      },
       lan: { assigned_type: "slaac", ip: "2001:db8::2", prefix: "64" },
     };
     const params = {
       enable_ipv6: true,
-      wan: { dial_type: "dynamic_ipv6" },
+      wan: { dial_type: "dynamic_ipv6", get_addr_type: "auto", enable_auto_dns: true },
       lan: { assigned_type: "slaac" },
     };
     const ipv6Spec = (): WriteSpec => ({
@@ -573,7 +578,13 @@ describe("write gate with a scripted port", () => {
       paths: leafPaths(params),
       confirm: "ipv6",
     });
-    expect(leafPaths(params)).toEqual(["enable_ipv6", "wan.dial_type", "lan.assigned_type"]);
+    expect(leafPaths(params)).toEqual([
+      "enable_ipv6",
+      "wan.dial_type",
+      "wan.get_addr_type",
+      "wan.enable_auto_dns",
+      "lan.assigned_type",
+    ]);
 
     const ok = scripted({ reads: () => on }, "ipv6");
     const job = await ok.gate.submit(ipv6Spec()).finished;
@@ -593,7 +604,9 @@ describe("write gate with a scripted port", () => {
     const bad = scripted(
       {
         reads: (name) =>
-          name === "IPV6_GET" && ++ipv6Reads > 1 ? { ...on, wan: { dial_type: "pppoev6" } } : on,
+          name === "IPV6_GET" && ++ipv6Reads > 1
+            ? { ...on, wan: { ...on.wan, dial_type: "pppoev6" } }
+            : on,
       },
       "ipv6",
     );
@@ -605,7 +618,10 @@ describe("write gate with a scripted port", () => {
   });
 
   it("a changed key missing from the snapshot is refused unless the spec allowNewKeys", async () => {
-    const params = { enable_ipv6: true, wan: { dial_type: "dynamic_ipv6" } };
+    const params = {
+      enable_ipv6: true,
+      wan: { dial_type: "dynamic_ipv6", get_addr_type: "auto", enable_auto_dns: true },
+    };
     const spec = (over: Partial<WriteSpec> = {}): WriteSpec => ({
       area: "ipv6",
       write: "IPV6_SET",

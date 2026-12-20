@@ -1,15 +1,16 @@
+import { UNSUPPORTED_HINT } from "@shared/schemas/hints";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   IPV4_CONFIRM,
   IPV4_READONLY_TYPES,
   IPV4_TYPES,
   IPV4_TYPE_LABELS,
-  UNSUPPORTED_HINT,
   ipv4Summary,
   ipv4SettingsSchema,
   type Ipv4Settings,
   type Ipv4View,
 } from "@shared/schemas/ipv4";
+import { AUTO_REVERT_NOTE } from "@shared/cadence";
 import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Freshness } from "@/components/Freshness";
@@ -199,9 +200,14 @@ function Form({
           <div className="flex flex-col gap-3">
             <p>
               The Deco re-applies its WAN settings, which can drop the internet connection. Stay on
-              Ethernet and keep the Deco app ready on a phone. The panel offers to revert if the
-              connection check fails.
+              Ethernet and keep the Deco app ready on a phone. {AUTO_REVERT_NOTE}
             </p>
+            {view.ipv6FollowsAccount && (
+              <p data-testid="ipv6-follows">
+                IPv6 shares this PPPoE account (Sync IPv4 Account is on), so the change also
+                re-dials the IPv6 connection.
+              </p>
+            )}
             <dl
               className="divide-y divide-line rounded-xl bg-surface-2 px-3"
               aria-label="To be sent"
