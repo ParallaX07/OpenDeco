@@ -215,15 +215,16 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
         description={
           <div className="flex flex-col gap-3">
             <p>
-              The Deco re-applies its DHCP server. Devices outside the new range get a new address
-              when their lease renews, and the internet can drop for a moment. Stay on Ethernet and
-              keep the Deco app ready on a phone.
+              The Deco re-applies its DHCP server with the new DNS servers. Devices pick up the new
+              DNS when their lease renews or they reconnect, and the internet can drop for a moment.
+              Stay on Ethernet and keep the Deco app ready on a phone.
             </p>
             <p>{LAN_AUTO_REVERT_NOTE}</p>
             <p>
-              The check cannot see a bad range or a bad DNS server: devices only pick them up when
-              their lease renews. Before you choose Keep Changes, reconnect one test device (turn
-              its Wi-Fi off and on) and make sure it gets an address and can reach the internet.
+              The check cannot see a bad DNS server: devices only pick it up when their lease renews
+              or they reconnect. Before you choose Keep Changes, reconnect one test device (turn its
+              Wi-Fi off and on) and make sure it gets an address, shows the new DNS and can reach
+              the internet.
             </p>
           </div>
         }

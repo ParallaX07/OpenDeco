@@ -29,18 +29,21 @@ export function DdnsScreen() {
               <InfoRow label="Status" value={d.status} />
             </Card>
             <p className="px-1 text-[13px] text-ink-muted">
-              Setting up DDNS needs an account with a provider, so it stays in the Deco app. The
-              panel can only turn it off.
+              {d.writable.ok
+                ? "Setting up DDNS needs an account with a provider, so it stays in the Deco app. The panel can only turn it off."
+                : "Setting up or changing DDNS needs an account with a provider, so it stays in the Deco app. The panel only shows its status here."}
             </p>
-            <Button
-              variant="secondary"
-              size="pill"
-              className="w-full"
-              disabled={!writesOn || !d.enabled || off.isPending}
-              onClick={() => setAsking(true)}
-            >
-              Turn off DDNS
-            </Button>
+            {d.writable.ok && (
+              <Button
+                variant="secondary"
+                size="pill"
+                className="w-full"
+                disabled={!writesOn || !d.enabled || off.isPending}
+                onClick={() => setAsking(true)}
+              >
+                Turn off DDNS
+              </Button>
+            )}
             <ConfirmDialog
               open={asking}
               onOpenChange={setAsking}

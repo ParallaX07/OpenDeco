@@ -41,6 +41,8 @@ beforeEach(() => {
   restoreLimits = overrideLimits({
     minRequestGapMs: 0,
     lanReadbackSettleMs: 5,
+    lanLateApplyWaitMs: 200,
+    lanLateWatchGapMs: 20,
     lockedPortProbeGapMs: 10,
     postWriteLockoutMs: 100,
     lockNeverClosedCutoffMs: 30,

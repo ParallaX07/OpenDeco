@@ -28,6 +28,8 @@ async function run(o: Opts) {
     postWriteLockoutMs: 200,
     lanReadbackSettleMs: 5,
     lanReadbackTries: 3,
+    lanLateApplyWaitMs: 400,
+    lanLateWatchGapMs: 10,
   });
   const area = o.area ?? "nat";
   const sent: unknown[] = [];
@@ -85,8 +87,19 @@ describe("late-applying writes", () => {
     const r = await runWith(99);
     expect(r.job.state).toBe("failed");
     expect(r.job.error).toMatch(/not applied/);
-    expect(r.readsAfter).toBe(4); // the first read-back + lanReadbackTries
+    expect(r.readsAfter).toBeGreaterThanOrEqual(4); // the first read-back + lanReadbackTries, then the late watch
+    // the watch reads no faster than lanLateWatchGapMs and stops at lanLateApplyWaitMs
+    expect(r.readsAfter).toBeLessThanOrEqual(4 + Math.ceil(400 / 10) + 1);
     expect(r.stopped).not.toBeNull();
+  });
+
+  it("a UPnP flip that lands after the gate gave up stops writes naming the landing", async () => {
+    // reads 1-4 (the read-back and lanReadbackTries) still show on; later reads show off
+    const r = await run({ after: (n) => ({ enable: n <= 4 }) });
+    expect(r.job.state).toBe("failed");
+    expect(r.job.error).toMatch(/not applied/);
+    expect(r.stopped?.reason).toMatch(/landed after the gate called it not applied/);
+    expect(r.stopped?.reason).toMatch(/not applied/);
   });
 
   it("does not loop when the first read-back already matches", async () => {
@@ -111,7 +124,8 @@ describe("late-applying writes", () => {
     const r = await run({ after: (n) => (n === 1 ? { enable: true } : "throw") });
     expect(r.job.state).toBe("failed");
     expect(r.job.error).toMatch(/not applied/);
-    expect(r.readsAfter).toBe(2);
+    expect(r.readsAfter).toBeGreaterThanOrEqual(2); // the watch reads once more, fails, and ends
+    expect(r.readsAfter).toBeLessThanOrEqual(4 + Math.ceil(400 / 10) + 1);
     expect(r.stopped).not.toBeNull();
   });
 

@@ -106,7 +106,7 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
             </Field>
           </FieldGroup>
         </Card>
-        {writesOn && !view.writable.ok && (
+        {!view.writable.ok && (
           <Alert className="rounded-xl border-0 bg-surface-2" data-testid="lan-ip-unavailable">
             <Info aria-hidden />
             <AlertDescription>

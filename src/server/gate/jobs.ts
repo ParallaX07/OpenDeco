@@ -875,15 +875,22 @@ export function createGate(deps: GateDeps): Gate {
             ? `the setting could not be read; the Deco may have moved to ${moved ?? "its new address"} (${settleReadFailed})`
             : `not applied: ${why} (a read-back failed while waiting: ${settleReadFailed})`
           : `not applied: ${why}`;
-        if (job.area === "lan") {
-          lateWatch.set(job.id, { paths, expected });
-        }
+        lateWatch.set(job.id, { paths, expected, undone: true });
         return failThenUndo(job, why2, after, current);
       }
       // ceiling: every "not applied" stops writes. One sample only (LED): the
       // read-after-ACK delay measured 1.1 s on the M4. Relax to disruptive-only
       // after one more write type shows the same.
-      return fail(job, `not applied: ${why}`, { stop: true, current: after });
+      const stopped = fail(job, `not applied: ${why}`, { stop: true, current: after });
+      // A NAT, DDNS or routes write with no undo may still land (UPnP job 63 took up to 3 min):
+      // watch until lanLateApplyWaitMs after the send and name it in the stop if it does.
+      if (LATE_APPLY_AREAS.has(job.area) && job.rollbackOf === null && !job.restoreAttempted) {
+        lateWatch.set(job.id, { paths, expected, undone: false });
+        tail = tail
+          .then(() => watchLateLanding(job))
+          .catch((err) => log.error(`the late-landing watch failed: ${errorText(err)}`));
+      }
+      return stopped;
     }
     if (job.disruptive) {
       // A watched write that moved away from the snapshot but not to what it set:
@@ -921,14 +928,17 @@ export function createGate(deps: GateDeps): Gate {
     return confirm(job);
   }
 
-  // The lan jobs whose first change is still watched after an undo for "not applied" (never a
-  // second undo). When the first request went out is on the job row (firstSentAt).
-  const lateWatch = new Map<number, { paths: string[]; expected: Record<string, unknown> }>();
+  // The LAN, NAT, DDNS and routes jobs whose first change is still watched after an undo (or, with
+  // no undo to send, after the stop) for "not applied" (never a second undo). When the first request went out is on the job row (firstSentAt).
+  const lateWatch = new Map<
+    number,
+    { paths: string[]; expected: Record<string, unknown>; undone: boolean }
+  >();
 
   // After the undo of a lan write that never showed: read the setting on the existing link
   // (no faster than lanLateWatchGapMs) until lanLateApplyWaitMs after the first send. If the
   // first change's values show up, writes stop naming them. Best effort: a failed read ends it
-  // (logged); for a LAN IP change it also rewrites the stop, since the Deco may have moved.
+  // (logged); for a LAN IP change only it also rewrites the stop, since the Deco may have moved.
   async function watchLateLanding(job: WriteJobRow): Promise<void> {
     const w = lateWatch.get(job.id);
     lateWatch.delete(job.id);
@@ -944,7 +954,7 @@ export function createGate(deps: GateDeps): Gate {
           const row = writeJobsRepo.get(db, job.id) ?? job;
           stopWrites(
             row,
-            `the first change of job ${job.id} landed after its undo was sent: the Deco now reads ${JSON.stringify(seen)}; check the setting in the Deco app. ${policyRepo.stopped(db)?.reason ?? ""}`.trim(),
+            `the first change of job ${job.id} landed after ${w.undone ? "its undo was sent" : "the gate called it not applied"}: the Deco now reads ${JSON.stringify(seen)}; check the setting in the Deco app. ${policyRepo.stopped(db)?.reason ?? ""}`.trim(),
           );
           return;
         }
