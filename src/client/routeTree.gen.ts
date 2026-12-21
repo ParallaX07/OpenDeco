@@ -30,6 +30,7 @@ import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.inte
 import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vlan'
 import { Route as AppMoreLanIpRouteImport } from './routes/_app.more.lan-ip'
 import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
+import { Route as AppMoreNetworkDiagnosticsRouteImport } from './routes/_app.more.network-diagnostics'
 import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
 import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
 import { Route as AppMoreStaticRoutingRouteImport } from './routes/_app.more.static-routing'
@@ -143,6 +144,12 @@ const AppMoreMacCloneRoute = AppMoreMacCloneRouteImport.update({
   path: '/more/mac-clone',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreNetworkDiagnosticsRoute =
+  AppMoreNetworkDiagnosticsRouteImport.update({
+    id: '/more/network-diagnostics',
+    path: '/more/network-diagnostics',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppMorePortForwardingRoute = AppMorePortForwardingRouteImport.update({
   id: '/more/port-forwarding',
   path: '/more/port-forwarding',
@@ -194,6 +201,7 @@ export interface FileRoutesByFullPath {
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -222,6 +230,7 @@ export interface FileRoutesByTo {
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -252,6 +261,7 @@ export interface FileRoutesById {
   '/_app/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/_app/more/lan-ip': typeof AppMoreLanIpRoute
   '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/_app/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
   '/_app/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -282,6 +292,7 @@ export interface FileRouteTypes {
     | '/more/iptv-vlan'
     | '/more/lan-ip'
     | '/more/mac-clone'
+    | '/more/network-diagnostics'
     | '/more/port-forwarding'
     | '/more/sip-alg'
     | '/more/static-routing'
@@ -310,6 +321,7 @@ export interface FileRouteTypes {
     | '/more/iptv-vlan'
     | '/more/lan-ip'
     | '/more/mac-clone'
+    | '/more/network-diagnostics'
     | '/more/port-forwarding'
     | '/more/sip-alg'
     | '/more/static-routing'
@@ -339,6 +351,7 @@ export interface FileRouteTypes {
     | '/_app/more/iptv-vlan'
     | '/_app/more/lan-ip'
     | '/_app/more/mac-clone'
+    | '/_app/more/network-diagnostics'
     | '/_app/more/port-forwarding'
     | '/_app/more/sip-alg'
     | '/_app/more/static-routing'
@@ -502,6 +515,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreMacCloneRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/network-diagnostics': {
+      id: '/_app/more/network-diagnostics'
+      path: '/more/network-diagnostics'
+      fullPath: '/more/network-diagnostics'
+      preLoaderRoute: typeof AppMoreNetworkDiagnosticsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/port-forwarding': {
       id: '/_app/more/port-forwarding'
       path: '/more/port-forwarding'
@@ -566,6 +586,7 @@ interface AppRouteChildren {
   AppMoreIptvVlanRoute: typeof AppMoreIptvVlanRoute
   AppMoreLanIpRoute: typeof AppMoreLanIpRoute
   AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
+  AppMoreNetworkDiagnosticsRoute: typeof AppMoreNetworkDiagnosticsRoute
   AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
   AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
   AppMoreStaticRoutingRoute: typeof AppMoreStaticRoutingRoute
@@ -594,6 +615,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreIptvVlanRoute: AppMoreIptvVlanRoute,
   AppMoreLanIpRoute: AppMoreLanIpRoute,
   AppMoreMacCloneRoute: AppMoreMacCloneRoute,
+  AppMoreNetworkDiagnosticsRoute: AppMoreNetworkDiagnosticsRoute,
   AppMorePortForwardingRoute: AppMorePortForwardingRoute,
   AppMoreSipAlgRoute: AppMoreSipAlgRoute,
   AppMoreStaticRoutingRoute: AppMoreStaticRoutingRoute,

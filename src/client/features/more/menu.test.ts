@@ -16,6 +16,8 @@ describe("more menu", () => {
       "block-list",
       "device-isolation",
       "network-optimization",
+      "network-diagnostics",
+      "connection-history",
       "vpn",
       "advanced",
     ]);
@@ -56,6 +58,7 @@ describe("more menu", () => {
       "internet-ipv4",
       "internet-ipv6",
       "block-list",
+      "network-diagnostics",
       "advanced",
       "wan-port",
       "static-routing",

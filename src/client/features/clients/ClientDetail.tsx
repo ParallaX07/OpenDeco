@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { formatSpeed } from "@/lib/format";
 import { ClientActions } from "./ClientActions";
+import { ClientDiagnosis } from "./ClientDiagnosis";
 import { bandLabel, MeTag, showMac, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
 // Later features, shown as read-only rows so the screen matches the app.
@@ -99,6 +100,7 @@ export function ClientDetail({ client }: { client: ClientView }) {
         </p>
       ) : null}
       <ClientActions client={client} />
+      {client.online ? <ClientDiagnosis mac={client.mac} wired={client.band === "wired"} /> : null}
       <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface-2">
         {COMING.map((label) => (
           <Item key={label} size="row" className="min-h-12 text-ink-muted">
