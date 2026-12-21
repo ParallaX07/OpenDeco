@@ -37,3 +37,24 @@ describe("PORT", () => {
     expect(parseEnv({}).PORT).toBe(47780);
   });
 });
+
+describe("DIAG_* targets", () => {
+  it("default to public anycast resolvers and example.com", () => {
+    const e = parseEnv({});
+    expect(e.DIAG_PUBLIC_V4).toEqual(["1.1.1.1", "8.8.8.8"]);
+    expect(e.DIAG_PUBLIC_V6).toEqual(["2606:4700:4700::1111"]);
+    expect(e.DIAG_DNS_NAME).toBe("example.com");
+  });
+
+  it("take lists, and refuse options, junk and TP-Link hosts", () => {
+    expect(parseEnv({ DIAG_PUBLIC_V4: "9.9.9.9, 1.0.0.1" }).DIAG_PUBLIC_V4).toEqual([
+      "9.9.9.9",
+      "1.0.0.1",
+    ]);
+    for (const bad of ["-f", "1.1.1.1;ls", "example.com"]) {
+      expect(() => parseEnv({ DIAG_PUBLIC_V4: bad })).toThrow(/DIAG_PUBLIC_V4/);
+    }
+    expect(() => parseEnv({ DIAG_PUBLIC_V6: "1.1.1.1" })).toThrow(/DIAG_PUBLIC_V6/);
+    expect(() => parseEnv({ DIAG_DNS_NAME: "www.tp-link.com" })).toThrow(/DIAG_DNS_NAME/);
+  });
+});

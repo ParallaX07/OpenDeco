@@ -15,6 +15,10 @@ export const deviceListResultSchema = z.looseObject({
       bssid_5g: z.string().optional(),
       group_status: z.string().optional(), // "connected" | ...
       inet_status: z.string().optional(),
+      // The app's offline-cause enum ("well", "unplugged", "weak", ...; docs/protocol/diagnostics.md 1.3).
+      inet_error_msg: z.string().optional(),
+      // The WAN or backhaul port negotiated below expectations (diagnostics.md 1.4).
+      speed_diagnose: z.boolean().optional(),
       connection_type: z.array(z.string()).optional(), // satellite backhaul: ["wired"] | ["band5"] | ["band2_4"]
       signal_level: z
         .looseObject({ band5: z.string().optional(), band2_4: z.string().optional() })

@@ -10,6 +10,8 @@ import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountLanRoutes } from "./features/lan/routes.ts";
+import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
+import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
@@ -49,6 +51,8 @@ export type AppOptions = {
   // The shared read cache (createWiring). Without it the app makes its own,
   // which only suits a single long-lived app (tests).
   reads?: Reads;
+  // Network Diagnostics (createWiring). Its routes are mounted only when given.
+  diagnostics?: Diagnostics;
   // The panel host's own MACs and IPs for the block guard (the OS's by
   // default), and the request-address reader. Tests only.
   hostIdentity?: HostSource;
@@ -96,6 +100,7 @@ export function createApp(env: Env, options: AppOptions = {}) {
     // The ARP lookup only pairs with the real socket address; injected ones are fakes.
     const neighbourMac = options.neighbourMac ?? (options.requestIp ? undefined : arpNeighbourMac);
     mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
+    if (options.diagnostics) mountDiagnosticsRoutes(app, { diagnostics: options.diagnostics });
     const submit = options.gate?.submit?.bind(options.gate);
     mountClientRoutes(app, {
       reads,

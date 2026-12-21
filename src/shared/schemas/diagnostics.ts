@@ -1,0 +1,95 @@
+import { z } from "zod";
+import { clientBandSchema } from "./clients.ts";
+
+// Network Diagnostics (server/features/diagnostics): evidence from the Deco's own
+// reads and the panel host's probes, and the verdict a fixed decision table draws
+// from it. Used by the route and the screen; docs/protocol/diagnostics.md 6.
+
+// Layers in the order the decision table walks them: the first failing one wins.
+export const DIAG_LAYERS = [
+  "host_link",
+  "deco_lan",
+  "mesh",
+  "wan_port",
+  "pppoe",
+  "isp_gateway",
+  "beyond",
+  "dns",
+  "ipv6",
+  "path",
+] as const;
+export const diagLayerSchema = z.enum(DIAG_LAYERS);
+export type DiagLayer = z.infer<typeof diagLayerSchema>;
+
+// unknown: could not tell (the Deco was not readable, nothing to compare);
+// unavailable: this host cannot run the check (no ping binary or permission).
+// Neither is ever a failed link.
+export const checkStatusSchema = z.enum(["pass", "fail", "warn", "unknown", "unavailable"]);
+export type CheckStatus = z.infer<typeof checkStatusSchema>;
+
+export const diagCheckSchema = z.object({
+  // Stable key the verdict refers to ("wan_port", "node_2", "dns_deco", ...).
+  id: z.string(),
+  layer: diagLayerSchema,
+  status: checkStatusSchema,
+  title: z.string(),
+  // One plain-text line for the screen. Never a credential.
+  evidence: z.string(),
+  // The measured values behind it (latency, loss, codes), for the decision table and the screen.
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+});
+export type DiagCheck = z.infer<typeof diagCheckSchema>;
+
+export const verdictSchema = z.object({
+  // healthy: all fine; warning: works but something is off; problem: a layer failed;
+  // inconclusive: too little could be checked to say.
+  outcome: z.enum(["healthy", "warning", "problem", "inconclusive"]),
+  layer: diagLayerSchema.nullable(),
+  title: z.string(),
+  explanation: z.string(),
+  advice: z.array(z.string()),
+  // Ids of the checks the verdict rests on.
+  evidenceRefs: z.array(z.string()),
+});
+export type Verdict = z.infer<typeof verdictSchema>;
+
+export const diagnosticsResultSchema = z.object({
+  // UTC epoch ms.
+  startedAt: z.number().int(),
+  finishedAt: z.number().int(),
+  // How this host sends ICMP, best effort (checked once at startup).
+  icmp: z.enum(["raw", "datagram", "unavailable"]),
+  // Oldest router read behind the evidence (null: none could be read) and whether any was stale.
+  routerReadAt: z.number().int().nullable(),
+  routerStale: z.boolean(),
+  checks: z.array(diagCheckSchema),
+  verdict: verdictSchema,
+});
+export type DiagnosticsResult = z.infer<typeof diagnosticsResultSchema>;
+
+// Sent while a run is refused for coming too soon after the last one.
+export const diagnosticsBusySchema = z.object({ error: z.string(), retryAt: z.number().int() });
+
+export const clientDiagnosisSchema = z.object({
+  mac: z.string(),
+  // The app's levels (3 Strong, 2 Medium, else Weak); wired and offline clients have none.
+  level: z.enum(["strong", "medium", "weak", "wired", "offline", "unknown"]),
+  title: z.string(),
+  explanation: z.string(),
+  advice: z.array(z.string()),
+  signalLevel: z.number().nullable(),
+  signalDbm: z.number().nullable(),
+  band: clientBandSchema.nullable(),
+  nodeName: z.string().nullable(),
+  // The node's own link to the main Deco; null for the main Deco and when unknown.
+  nodeBackhaul: z
+    .object({
+      type: z.enum(["wired", "wireless"]),
+      level: z.number().nullable(),
+      weak: z.boolean(),
+    })
+    .nullable(),
+  readAt: z.number().int(),
+  stale: z.boolean(),
+});
+export type ClientDiagnosis = z.infer<typeof clientDiagnosisSchema>;

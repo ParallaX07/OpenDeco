@@ -71,9 +71,12 @@ export const internetResultSchema = z.looseObject({
     .looseObject({
       connect_type: z.string().optional(),
       inet_status: z.string().optional(),
+      dial_status: z.string().optional(),
+      error_code: z.number().optional(),
       ip_info: z.looseObject({ ip: z.string().optional() }).optional(),
     })
     .optional(),
+  speed_diagnose: z.boolean().optional(),
   ipv4: z
     .looseObject({
       connect_type: z.string().optional(),
@@ -86,7 +89,27 @@ export const internetResultSchema = z.looseObject({
 });
 
 export const ipv4ResultSchema = z.looseObject({
-  wan: z.looseObject({ dial_type: z.string().optional(), ip_info: ipInfo.optional() }).optional(),
+  wan: z
+    .looseObject({
+      dial_type: z.string().optional(),
+      mtu_size: z.number().optional(),
+      ip_info: ipInfo.optional(),
+    })
+    .optional(),
+  lan: z.looseObject({ ip_info: ipInfo.optional() }).optional(),
+});
+
+// 0x4094: wireless-backhaul satellites only (empty when every satellite is wired).
+export const deviceSignalLevelListResultSchema = z.looseObject({
+  device_list: z
+    .array(
+      z.looseObject({
+        device_id: z.string(),
+        signal_level: z.number().optional(),
+        signal_strength: z.number().optional(), // dBm
+      }),
+    )
+    .default([]),
 });
 
 // 0x4018. An empty list is {"client_list": [], ...} on TMP; some firmwares send

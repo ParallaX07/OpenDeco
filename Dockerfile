@@ -29,10 +29,10 @@ ENV NODE_ENV=production \
   MIGRATIONS_DIR=/app/drizzle \
   CLIENT_DIR=/app/dist/client
 WORKDIR /app
-# ping for the connectivity check (rollback, diagnostics). Under network_mode host
-# the default NET_RAW capability is enough; see compose.yaml.
+# ping and tracepath for the connectivity check and Network Diagnostics. ping needs
+# NET_RAW (Docker's default; see compose.yaml); tracepath needs no privilege.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends iputils-ping \
+  && apt-get install -y --no-install-recommends iputils-ping iputils-tracepath \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist/server ./dist/server

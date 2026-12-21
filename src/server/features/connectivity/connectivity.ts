@@ -9,12 +9,10 @@ import {
   type ConnectivityResult,
   type ConnectivityStep,
 } from "../../../shared/schemas/connectivity.ts";
+import { isIpv4 } from "../../../shared/probeTarget.ts";
 import { internetResultSchema } from "../../../shared/schemas/routerReads.ts";
 
-// A dotted-quad literal: all that may reach the ping command (no node:net here:
-// only the transport files import sockets).
-export const isIpv4 = (v: string): boolean =>
-  /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(v);
+export { isIpv4 };
 
 export type PingResult = "reply" | "no_reply" | "unavailable";
 
@@ -24,6 +22,53 @@ export type Probe = {
   ping(host: string): Promise<PingResult>;
   // True when `name` resolves to at least one address.
   resolve(name: string): Promise<boolean>;
+};
+
+// --- Network Diagnostics probes (docs/protocol/diagnostics.md 2) ---
+
+// "unavailable" in any of these: this host cannot run the tool (no binary, no
+// permission). It says nothing about the link and is never a failure.
+export type PingStats =
+  | { status: "unavailable" }
+  | {
+      status: "ok";
+      sent: number;
+      received: number;
+      lossPct: number;
+      rttMinMs: number | null;
+      rttAvgMs: number | null;
+      rttMaxMs: number | null;
+      // A don't-fragment echo was refused as too big; `mtu` is the size the
+      // router or kernel named, when it named one.
+      tooBig: boolean;
+      mtu: number | null;
+      // The host has no route to the target (no IPv6 on this LAN, say).
+      noRoute: boolean;
+    };
+
+export type TracepathHop = { ttl: number; address: string | null; rttMs: number | null };
+export type TracepathResult =
+  | { status: "unavailable" }
+  | { status: "ok"; hops: TracepathHop[]; reached: boolean; pmtu: number | null };
+
+export type DnsLookup =
+  | { status: "unavailable" }
+  | { status: "ok" | "fail"; ms: number | null; addresses: number; code: string | null };
+
+// How the panel host sends ICMP, best effort: a setuid or capable ping ("raw"),
+// the kernel's unprivileged ICMP sockets ("datagram"), or neither.
+export type IcmpMode = "raw" | "datagram" | "unavailable";
+
+export type PingOptions = { count?: number; payload?: number; dontFragment?: boolean };
+
+export type DiagnosticsProbe = Probe & {
+  // Echoes to an IPv4 or IPv6 literal or a strict hostname (anything else is "unavailable").
+  pingStats(host: string, opts?: PingOptions): Promise<PingStats>;
+  // `tracepath -n` to the target; hops and the discovered path MTU.
+  tracepath(host: string): Promise<TracepathResult>;
+  // An A lookup of `name` at `server` (an IP literal), or at the system's servers.
+  lookup(name: string, server?: string): Promise<DnsLookup>;
+  icmpMode(): Promise<IcmpMode>;
 };
 
 export type ConnectivityDeps = {
@@ -39,7 +84,7 @@ export type ConnectivityDeps = {
 // ceiling: a failed ping to a peer-type gateway is only a warning (the Deco's
 // status and DNS still decide); a failed ping to a plain gateway fails. Revisit
 // once the M4's own PPPoE peer has been pinged live.
-const PEER_TYPES = ["pppoe", "l2tp", "pptp"];
+export const PEER_TYPES = ["pppoe", "l2tp", "pptp"];
 
 const step = (
   name: ConnectivityStep["step"],

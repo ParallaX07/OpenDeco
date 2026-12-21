@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseEnv as parseDotEnv } from "node:util";
 import { z } from "zod";
+import { isHostname, isIpv4, isIpv6 } from "../shared/probeTarget.ts";
 
 // Empty strings in .env (e.g. `DECO_EMAIL=`) mean "not set".
 const optionalString = z
@@ -69,6 +70,21 @@ const writesAreas = z
   .pipe(z.array(z.enum(WRITE_AREAS)))
   .transform((areas): WriteArea[] => [...new Set(areas)]);
 
+// Network Diagnostics targets (panel-host checks, never TP-Link hosts): a comma list
+// of literals that must all pass `ok`. Empty or unset means the default.
+const targetList = (def: string, ok: (v: string) => boolean, what: string) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === "" ? def : v))
+    .transform((v) =>
+      v
+        .split(",")
+        .map((t) => t.trim())
+        .filter((t) => t !== ""),
+    )
+    .refine((list) => list.length > 0 && list.every(ok), `must be a comma list of ${what}`);
+
 export const envSchema = z.object({
   DECO_MODE: z.enum(["fake", "live"]).default("fake"),
   DECO_WRITES: writesAreas,
@@ -85,6 +101,15 @@ export const envSchema = z.object({
   DECO_PASSWORD: passwordString,
   PANEL_PASSWORD_HASH: optionalString,
   SESSION_SECRET: optionalString,
+  // Network Diagnostics public targets. The first IPv4 one is also the "direct" DNS resolver.
+  DIAG_PUBLIC_V4: targetList("1.1.1.1,8.8.8.8", isIpv4, "IPv4 addresses"),
+  DIAG_PUBLIC_V6: targetList("2606:4700:4700::1111", isIpv6, "IPv6 addresses"),
+  // Name looked up for the DNS layer (never a TP-Link host).
+  DIAG_DNS_NAME: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || "example.com")
+    .refine(isHostname, "must be a host name (not a TP-Link host)"),
 });
 
 export type Env = z.infer<typeof envSchema>;

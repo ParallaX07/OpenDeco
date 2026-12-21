@@ -8,7 +8,11 @@ import type { RouterPort } from "./deco/port.ts";
 import { createRouter, type Router } from "./deco/router.ts";
 import type { Env } from "./env.ts";
 import { createReads, type Reads } from "./features/reads.ts";
-import { runConnectivityCheck, type Probe } from "./features/connectivity/connectivity.ts";
+import {
+  runConnectivityCheck,
+  type DiagnosticsProbe,
+} from "./features/connectivity/connectivity.ts";
+import { createDiagnostics, type Diagnostics } from "./features/diagnostics/diagnostics.ts";
 import { createSystemProbe } from "./features/connectivity/probe.ts";
 import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
@@ -22,6 +26,7 @@ export type Wiring = {
   // The one shared read cache: every app instance (the dev server builds one
   // per request) must use it, or reads stop coalescing and pile up on the Deco.
   reads: Reads;
+  diagnostics: Diagnostics;
   close(): Promise<void>;
 };
 
@@ -50,6 +55,16 @@ export function createGatePort(
   };
 }
 
+// No panel-host probe says anything about the fake line: every tool is "unavailable".
+const fakeModeProbe: DiagnosticsProbe = {
+  ping: async () => "unavailable",
+  resolve: async () => true,
+  pingStats: async () => ({ status: "unavailable" }),
+  tracepath: async () => ({ status: "unavailable" }),
+  lookup: async () => ({ status: "unavailable" }),
+  icmpMode: async () => "unavailable",
+};
+
 export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const router = await createRouter(env, db);
   const lockout = createLockout();
@@ -57,10 +72,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const gatePort = createGatePort(router.port, port, lockout);
   // Fake mode: the check reads only the fake's INTERNET_GET (status, WAN address); no
   // ping or DNS from this host, which says nothing about the fake line.
-  const probe: Probe =
-    env.DECO_MODE === "fake"
-      ? { ping: async () => "unavailable", resolve: async () => true }
-      : createSystemProbe();
+  const probe: DiagnosticsProbe = env.DECO_MODE === "fake" ? fakeModeProbe : createSystemProbe();
   const gate = createGate({
     db,
     mode: env.DECO_MODE,
@@ -84,11 +96,25 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   });
   // A restart mid-job finishes at the verify step before anything new is written.
   void gate.resume().catch((err) => log.error("resuming write jobs failed", err));
+  const reads = createReads({ port, session: router.session, now: Date.now });
+  // Start the ICMP self-test now so the first run does not wait for it.
+  void probe.icmpMode();
   return {
     port,
     session: router.session,
     gate,
-    reads: createReads({ port, session: router.session, now: Date.now }),
+    reads,
+    diagnostics: createDiagnostics({
+      reads,
+      probe,
+      hostNets: localHostNets,
+      targets: {
+        publicV4: env.DIAG_PUBLIC_V4,
+        publicV6: env.DIAG_PUBLIC_V6,
+        dnsName: env.DIAG_DNS_NAME,
+      },
+      decoHost: env.DECO_HOST,
+    }),
     close: () => router.close(),
   };
 }

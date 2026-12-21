@@ -56,6 +56,7 @@ const app = createApp(env, {
   session: wiring.session,
   gate: wiring.gate,
   reads: wiring.reads,
+  diagnostics: wiring.diagnostics,
 });
 
 serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {

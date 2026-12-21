@@ -132,6 +132,38 @@ const values = {
   connectivityPingTimeoutMs: 3 * SECOND,
   connectivityDnsTimeoutMs: 3 * SECOND,
 
+  // --- Network Diagnostics probes (from the panel host; docs/protocol/diagnostics.md 2) ---
+  // Echoes per target. ceiling: 5 at 200 ms apart (the smallest gap a non-root ping
+  // allows) is ~1 s per target and enough to see loss; more would only slow a run.
+  diagPingCount: 5,
+  diagPingIntervalMs: 200,
+  // How long ping waits for each reply (-W).
+  diagPingWaitMs: 2 * SECOND,
+  // Headroom over the computed ping time before the process is killed.
+  diagExecMarginMs: 2 * SECOND,
+  // Path MTU test: a don't-fragment echo of (MTU - header) bytes. The M4's PPPoE WAN MTU is
+  // 1480, so 1452 payload + 8 ICMP + 20 IP; IPv6 adds 40 + 8.
+  diagDefaultWanMtu: 1480,
+  diagIpv4HeaderBytes: 28,
+  diagIpv6HeaderBytes: 48,
+  // tracepath: hops asked for and the time the whole trace may take.
+  // ceiling: 8 hops reach the ISP's edge from a home line; more only waits on silent hops.
+  diagTracepathMaxHops: 8,
+  diagTracepathTimeoutMs: 25 * SECOND,
+  diagDnsTimeoutMs: 3 * SECOND,
+  // Run limits: runs are serialized (a second caller joins the one in flight) and a new
+  // run waits this long after the last one finished.
+  diagMinRunGapMs: 10 * SECOND,
+  // Judging thresholds. Loss and latency are evidence-only warnings; a target that
+  // answers nothing fails. The signal levels are the Deco app's own (3 Strong, 2 Medium,
+  // else Weak; diagnostics.md 1.6).
+  diagLossWarnPct: 20,
+  diagRttWarnMs: 150,
+  diagSignalStrongLevel: 3,
+  diagSignalMediumLevel: 2,
+  // A WAN link below this on a gigabit port is "low WAN speed" (Mb/s).
+  diagWanFullSpeedMbps: 1000,
+
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).
