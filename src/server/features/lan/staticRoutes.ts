@@ -5,8 +5,8 @@
 // Live scripts call these services, never raw specs: the guards in guards.ts run here.
 //
 // ceiling: the add has no automatic undo, as for Port Forwarding (the id comes with the reply).
-// ceiling: the route name is not part of the edit's read-back path: its stored encoding (plain per
-// the app, base64 per deco-local) is unsettled on the M4, so it is only compared loosely.
+// The route name is sent and read back as plain text (M4, jobs 72-76); it is compared loosely only
+// because a rename's read-back path is the item, not the name.
 
 import {
   routeListReadSchema,

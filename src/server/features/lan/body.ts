@@ -76,9 +76,8 @@ export const ddnsOffBody = (): WriteBody => ({ operation: "set", params: { ddns_
 
 export type RouteBodyFields = { name: string; ip: string; mask: string; gateway: string };
 
-// ceiling: `name` is sent as plain text, as the app does (lan.md section 5). deco-local sent it
-// base64 on an X60. Not settled on the M4: the first live add reads back how it is stored; if it
-// comes back base64-decoded, switch routeParams() to b64(name) and re-check the read-back.
+// `name` is sent as plain text, as the app does (lan.md section 5): the M4 stores it plain (jobs 72-76,
+// 2026-12-21). deco-local's base64 is for the X60.
 const routeParams = (f: RouteBodyFields): Obj => ({
   name: f.name,
   ip: f.ip,

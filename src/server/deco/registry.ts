@@ -289,29 +289,43 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "inferred",
   ),
-  // NAT Forwarding, DDNS and Static Routing (docs/protocol/lan.md): reversible writes, none
-  // m4-verified yet, so the gate refuses them until a live run promotes them (the screens show the
-  // reads and say "not verified"). Each snapshots its own list read, and the read-back is that read.
+  // NAT Forwarding, DDNS and Static Routing (docs/protocol/lan.md): reversible writes,
+  // m4-verified by live:lan on 2026-12-21 (data/lan-verify/), except DDNS_SET. Each snapshots its own list read, and the read-back is that read.
   // Port Forwarding (area nat): add "add", modify "edit", delete "delete".
-  write("PORT_FORWARDING_ADD", 0x40b1, { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] }),
-  write("PORT_FORWARDING_MODIFY", 0x40b2, { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] }),
-  write("PORT_FORWARDING_DELETE", 0x40b3, { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] }),
+  write(
+    "PORT_FORWARDING_ADD",
+    0x40b1,
+    { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] },
+    "m4-verified",
+  ),
+  write(
+    "PORT_FORWARDING_MODIFY",
+    0x40b2,
+    { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] },
+    "m4-verified",
+  ),
+  write(
+    "PORT_FORWARDING_DELETE",
+    0x40b3,
+    { area: "nat", reads: ["PORT_FORWARDING_LIST_GET"] },
+    "m4-verified",
+  ),
   // UPnP and SIP ALG (area nat): one `enable` key, operation "set".
-  write("UPNP_SET", 0x424b, { area: "nat", reads: ["UPNP_GET"] }),
-  write("SIP_ALG_SET", 0x421e, { area: "nat", reads: ["SIP_ALG_GET"] }),
+  write("UPNP_SET", 0x424b, { area: "nat", reads: ["UPNP_GET"] }, "m4-verified"),
+  write("SIP_ALG_SET", 0x421e, { area: "nat", reads: ["SIP_ALG_GET"] }, "m4-verified"),
   // DDNS 0x40D1 (area ddns): the panel only turns it off, {ddns_status:false}. Setting a provider
   // makes the Deco call an outside service with the user's credentials (TP-Link mode: the
   // TP-Link cloud), so no such body is built, and the gate refuses any other body (policy.ts).
   // inferred: the off body is the app's and PedroGrilo's; no source ran it on a Deco.
   write("DDNS_SET", 0x40d1, { area: "ddns", reads: ["DDNS_GET"] }, "inferred"),
-  // Static Routing (area routes): add "add", modify "edit", remove "remove". The name's encoding
-  // (plain per the app, base64 per deco-local) is settled by the first live add.
+  // Static Routing (area routes): add "add", modify "edit", remove "remove". The name is plain text
+  // (read back so on the M4, jobs 72-76).
   // The route guards (features/lan/guards.ts) also read the system routes and the WAN addresses
   // (LAN_IP_GET, IPV4_GET), so a route write snapshots them too.
-  // ROUTE_STATIC_ADD is `inferred`: its plain-text name is only in the APK (deco-local verified base64).
-  write("ROUTE_STATIC_ADD", 0x4299, { area: "routes", reads: ROUTE_READS }, "inferred"),
-  write("ROUTE_STATIC_MODIFY", 0x4297, { area: "routes", reads: ROUTE_READS }),
-  write("ROUTE_STATIC_REMOVE", 0x4296, { area: "routes", reads: ROUTE_READS }),
+  // m4-verified 2026-12-21 (jobs 72-76, data/lan-verify/): the name is stored as plain text.
+  write("ROUTE_STATIC_ADD", 0x4299, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
+  write("ROUTE_STATIC_MODIFY", 0x4297, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
+  write("ROUTE_STATIC_REMOVE", 0x4296, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
   // IPv6 firewall (docs/protocol/ipv6.md). Own area, not enabled yet; usable only
   // while IPv6 is on. Opens inbound ports, so each call needs the typed word.
   write("IPV6_FIREWALL_LIST_ADD", 0x4231, {

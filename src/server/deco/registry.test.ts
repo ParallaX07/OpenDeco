@@ -109,6 +109,14 @@ describe("registry", () => {
           "FAST_ROAMING_SET",
           "BEAMFORMING_SET",
           "IPV4_SET", // per shape: only ping (gate/ipv4Body.ts)
+          "UPNP_SET",
+          "SIP_ALG_SET",
+          "PORT_FORWARDING_ADD",
+          "PORT_FORWARDING_MODIFY",
+          "PORT_FORWARDING_DELETE",
+          "ROUTE_STATIC_ADD",
+          "ROUTE_STATIC_MODIFY",
+          "ROUTE_STATIC_REMOVE",
         ].includes(w.name)
           ? "m4-verified"
           : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).
@@ -118,7 +126,6 @@ describe("registry", () => {
                 "VLAN_SET",
                 "IPV6_FIREWALL_LIST_MODIFY",
                 "DDNS_SET",
-                "ROUTE_STATIC_ADD",
                 "DHCP_SET",
                 "LAN_IP_SET",
               ].includes(w.name)

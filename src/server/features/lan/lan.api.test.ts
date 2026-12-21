@@ -120,32 +120,13 @@ const rule = {
 };
 
 describe("nothing is sent while the writes are below m4-verified", () => {
-  it.each([
-    ["/api/port-forwarding", { ...rule, externalPort: "41999", internalPort: "41999" }],
-    ["/api/port-forwarding/edit", { ...rule, id: "1", protocol: "udp" }],
-    ["/api/port-forwarding/remove", { id: "1" }],
-    ["/api/upnp/save", { enable: false }],
-    ["/api/sip-alg/save", { enable: false }],
-    ["/api/ddns/off", {}],
-    [
-      "/api/static-routes",
-      { name: "r", ip: "198.51.100.0", mask: "255.255.255.0", gateway: "192.168.68.2" },
-    ],
-    [
-      "/api/static-routes/edit",
-      { id: "1", name: "r", ip: "198.51.100.0", mask: "255.255.255.0", gateway: "192.168.68.2" },
-    ],
-    ["/api/static-routes/remove", { id: "1" }],
-  ])("%s", async (path, body) => {
+  // Only DDNS_SET is still inferred (never run on the M4).
+  it("/api/ddns/off", async () => {
     const { api, deco } = await mk({
       gate: "prod",
-      initial: {
-        PORT_FORWARDING_LIST_GET: PF_FULL,
-        ROUTE_STATIC_LIST_GET: ROUTES_FULL,
-        DDNS_GET: DDNS_ON,
-      },
+      initial: { DDNS_GET: DDNS_ON },
     });
-    const res = await post(api, path, body);
+    const res = await post(api, "/api/ddns/off", {});
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toMatch(
       /Not verified on this Deco yet/,
@@ -153,22 +134,27 @@ describe("nothing is sent while the writes are below m4-verified", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
-  it("the views show the read data and say they are not writable", async () => {
+  it("the views show the read data; only DDNS says it is not writable", async () => {
     const { api } = await mk({
       gate: "prod",
-      initial: { PORT_FORWARDING_LIST_GET: PF_FULL, ROUTE_STATIC_LIST_GET: ROUTES_FULL },
+      initial: {
+        PORT_FORWARDING_LIST_GET: PF_FULL,
+        ROUTE_STATIC_LIST_GET: ROUTES_FULL,
+        DDNS_GET: DDNS_ON,
+      },
     });
     const pf = await json(api, "/api/port-forwarding");
-    expect(pf.writable).toEqual({ ok: false, reason: "Not verified on this Deco yet" });
+    expect(pf.writable).toEqual({ ok: true, reason: null });
     expect(pf.rules).toHaveLength(2);
     expect(pf.rules[0]).toMatchObject({ id: "1", name: "panel-test", protocol: "tcp" });
     const routes = await json(api, "/api/static-routes");
-    expect(routes.writable.ok).toBe(false);
+    expect(routes.writable.ok).toBe(true);
     expect(routes.routes[0]).toMatchObject({ name: "Static Route 1", gateway: "192.168.68.2" });
     // the system routes (0x4298) are shown read-only
     expect(routes.system).toHaveLength(3);
     expect((await json(api, "/api/upnp")).enabled).toBe(true);
-    expect((await json(api, "/api/sip-alg")).writable.ok).toBe(false);
+    expect((await json(api, "/api/sip-alg")).writable.ok).toBe(true);
+    expect((await json(api, "/api/ddns")).writable.ok).toBe(false);
   });
 
   it("an area that is not enabled is refused too", async () => {
