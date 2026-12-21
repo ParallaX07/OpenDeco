@@ -169,7 +169,13 @@ export function checkStaticRoute(i: RouteGuardInput): Refusal | null {
     return no("overlaps_lan", "That network overlaps the home network.");
   }
   // The Deco's own routes (the WAN link and its gateway). The default route is not an overlap.
+  // The system list also mirrors every static route (seen on the M4, job 72, 2026-12-21): those
+  // are not the Deco's own, and an edit would otherwise overlap itself. Duplicates are checked
+  // against the static list below.
+  const isStatic = (r: { ip: string; mask: string }) =>
+    i.existing.some((e) => e.ip === r.ip && e.mask === r.mask);
   for (const r of i.system) {
+    if (isStatic(r)) continue;
     const rIp = ipv4ToInt(r.ip);
     const rMask = ipv4ToInt(r.mask);
     if (rIp === null || rMask === null || rMask === 0) continue;

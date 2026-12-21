@@ -174,6 +174,16 @@ describe("Static Routing guards", () => {
     ).toBe("overlaps_system");
   });
 
+  it("does not count the Deco's mirror of a static route as its own route (an edit keeps working)", () => {
+    const mirrored = { system: [...SYSTEM, { ip: route.ip, mask: route.mask }] };
+    const self = { id: "1797840576-38", name: "r1", ip: route.ip, mask: route.mask };
+    expect(rg({ name: "r2" }, { ...mirrored, existing: [self], selfId: self.id })).toBeNull();
+    // an add of the same network is still a duplicate
+    expect(rg({ name: "r2" }, { ...mirrored, existing: [self] })).toBe("duplicate");
+    // a mirror with no matching static route stays the Deco's own
+    expect(rg({}, mirrored)).toBe("overlaps_system");
+  });
+
   it("refuses routes broader than /8 and any that cover the WAN address, gateway or DNS", () => {
     expect(rg({ ip: "128.0.0.0", mask: "128.0.0.0" })).toBe("too_broad");
     expect(rg({ ip: "198.0.0.0", mask: "254.0.0.0" })).toBe("too_broad");
