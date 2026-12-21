@@ -66,7 +66,7 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
     resetOptions: { keepDirtyValues: true },
   });
   const [toConfirm, setToConfirm] = useState<LanIpFields | null>(null);
-  const locked = !writesOn;
+  const locked = !writesOn || !view.writable.ok;
   return (
     <>
       <form
@@ -106,6 +106,15 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
             </Field>
           </FieldGroup>
         </Card>
+        {writesOn && !view.writable.ok && (
+          <Alert className="rounded-xl border-0 bg-surface-2" data-testid="lan-ip-unavailable">
+            <Info aria-hidden />
+            <AlertDescription>
+              Changing the LAN IP is not available yet: {view.writable.reason}. Only a write-back of
+              the current address has been tested on this Deco, so the panel refuses a change.
+            </AlertDescription>
+          </Alert>
+        )}
         <LanIpWarning view={view} />
         {view.avoid === null && (
           <Alert className="rounded-xl border-0 bg-surface-2">

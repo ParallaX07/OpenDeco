@@ -130,16 +130,23 @@ export type Rollback = {
   // Startup: reverts, drops or re-arms every pending rollback.
   resume(): Promise<void>;
   pending(): WriteJobRow[];
+  dispose(): void;
 };
 
 export function createRollback(deps: RollbackDeps): Rollback {
   const { db, now } = deps;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
+  // The live check loop of each armed job: Keep, Revert and dispose() drop it, wake its
+  // sleep and stop it before it touches the database again.
+  const watches = new Map<number, { stop: () => void }>();
+
   const clearTimer = (id: number) => {
     const t = timers.get(id);
     if (t) clearTimeout(t);
     timers.delete(id);
+    watches.get(id)?.stop();
+    watches.delete(id);
   };
   const audit = (job: WriteJobRow, result: string) =>
     writeAudit(db, { jobId: job.id, opcode: job.opcode, before: {}, after: {}, result, at: now() });
@@ -175,7 +182,6 @@ export function createRollback(deps: RollbackDeps): Rollback {
     return writeJobsRepo.get(db, id);
   }
 
-  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
   const isPending = (id: number) => writeJobsRepo.get(db, id)?.rollbackState === "pending";
 
   // Checked every rollbackCheckRetryMs until Keep, Revert or the deadline, so Keep always
@@ -183,7 +189,7 @@ export function createRollback(deps: RollbackDeps): Rollback {
   // from the start, or from the last full pass when the line drops later). Only a step
   // that failed counts against the change; "unknown" (the Deco could not be asked) never
   // reverts, it is retried until the deadline decides.
-  async function runChecks(id: number) {
+  async function runChecks(id: number, watch: { stopped: boolean }) {
     if (!deps.check) return;
     const row = writeJobsRepo.get(db, id);
     if (!row) return;
@@ -207,7 +213,7 @@ export function createRollback(deps: RollbackDeps): Rollback {
           ],
         };
       }
-      if (!isPending(id)) return;
+      if (watch.stopped || !isPending(id)) return;
       // Stamped with the rollback's own clock. Keep judges its age from startedAt: what the
       // check read from the Deco can be as old as its start, not its end.
       writeJobsRepo.moveRollback(
@@ -226,9 +232,23 @@ export function createRollback(deps: RollbackDeps): Rollback {
           return;
         }
       }
-      await sleep(limits.rollbackCheckRetryMs);
-      if (!isPending(id)) return;
+      await sleepWatch(id, watch);
+      if (watch.stopped || !isPending(id)) return;
     }
+  }
+
+  function sleepWatch(id: number, watch: { stopped: boolean }) {
+    return new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, limits.rollbackCheckRetryMs);
+      t.unref?.();
+      watches.set(id, {
+        stop: () => {
+          watch.stopped = true;
+          clearTimeout(t);
+          resolve();
+        },
+      });
+    });
   }
 
   function arm(id: number, deadline: number) {
@@ -239,7 +259,9 @@ export function createRollback(deps: RollbackDeps): Rollback {
     );
     t.unref?.();
     timers.set(id, t);
-    void runChecks(id).catch((e) => log.error("rollback check failed", e));
+    const watch = { stopped: false };
+    watches.set(id, { stop: () => (watch.stopped = true) });
+    void runChecks(id, watch).catch((e) => log.error("rollback check failed", e));
   }
 
   function begin(id: number) {
@@ -283,6 +305,11 @@ export function createRollback(deps: RollbackDeps): Rollback {
     },
 
     revert: (id, reason = "user") => revert(id, reason),
+
+    // Stops every timer and check loop. Scripts call it before they close the database.
+    dispose() {
+      for (const id of [...timers.keys(), ...watches.keys()]) clearTimer(id);
+    },
 
     pending: () => writeJobsRepo.listRollbackPending(db).filter((j) => deps.mine(j)),
 

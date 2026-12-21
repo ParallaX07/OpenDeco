@@ -1,8 +1,8 @@
 // More -> Advanced -> DHCP Server: the pool, the DNS servers and the clients that hold a lease. The
 // write (0x4214, read-modify-write, docs/protocol/lan.md section 6) is disruptive and watched
-// (Keep Changes / Revert). It is app-derived and never run on any Deco: graded `inferred` and
-// guarded, so the gate refuses it ("Not verified on this Deco yet") until a live run and an
-// amendment. Every check below fails closed when a read it needs is missing.
+// (Keep Changes / Revert). Only DNS changes (and same-value write-backs) are m4-verified
+// (2026-12-21, jobs 77-80); a change to Start IP, End IP or gateway is the `dhcp-pool` shape,
+// still inferred, and the gate refuses it. Guarded, area `lan`. Every check below fails closed when a read it needs is missing.
 //
 // Live scripts call this service, never a raw spec: the range guard runs here and again in the gate.
 //

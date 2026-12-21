@@ -124,7 +124,7 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
     removeStaticRoute(plain, req),
   );
 
-  // LAN IP and DHCP Server: guarded, app-derived writes (the gate refuses them until verified).
+  // LAN IP and DHCP Server: guarded, watched writes (DHCP_SET m4-verified, jobs 77-80; LAN_IP_SET inferred, job 81 write-back only).
   app.get("/api/dhcp", (c) =>
     respond(c, async () => c.json(dhcpViewSchema.parse(await loadDhcp(reads, hostNets)))),
   );

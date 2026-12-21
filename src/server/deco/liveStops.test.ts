@@ -242,6 +242,32 @@ describe("settleRun", () => {
     }
   });
 
+  it("a failure while settling sets the stop before dispose runs, and rethrows", async () => {
+    const t = makeTempDb();
+    try {
+      const halt = stopAfterSend(t.db);
+      pendingJob(t.db);
+      let stoppedAtDispose: boolean | null = null;
+      await expect(
+        settleRun({
+          gate: {
+            revertChanges: async () => undefined,
+            settled: async () => {
+              throw new Error("queue broke");
+            },
+            dispose: () => void (stoppedAtDispose = Boolean(policyRepo.stopped(t.db))),
+          },
+          halt,
+          print: () => undefined,
+        }),
+      ).rejects.toThrow(/queue broke/);
+      expect(stoppedAtDispose).toBe(true);
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(/could not settle its jobs/);
+    } finally {
+      t.cleanup();
+    }
+  });
+
   it("a refused revert (turning IPv6 on needs the word) still stops writes and ends the change revert_failed", async () => {
     const t = makeTempDb();
     try {

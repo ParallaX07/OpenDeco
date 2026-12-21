@@ -38,6 +38,8 @@ const FIELDS: { name: keyof DhcpFields; label: string; placeholder: string; hint
   { name: "dns2", label: "Secondary DNS", placeholder: "Automatic" },
 ];
 
+const POOL_FIELDS: ReadonlySet<keyof DhcpFields> = new Set(["startIp", "endIp"]);
+
 // What the pool must keep and whether the range being typed still does. Always the same rows, so
 // typing never moves the layout.
 export function KeepList(p: { keep: NonNullable<DhcpView["keep"]>; start: string; end: string }) {
@@ -155,6 +157,9 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
                   inputMode="decimal"
                   placeholder={x.placeholder}
                   disabled={locked}
+                  // Pool changes are refused until verified (job 79 verified DNS only); readOnly
+                  // keeps the value in the form, unlike disabled.
+                  readOnly={POOL_FIELDS.has(x.name)}
                   {...f.register(x.name)}
                 />
                 {x.hint && <FieldDescription>{x.hint}</FieldDescription>}
@@ -171,6 +176,13 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
             value={view.smart.enabled === null ? null : view.smart.enabled ? "On" : "Off"}
           />
         </Card>
+        <Alert className="rounded-xl border-0 bg-surface-2" data-testid="dhcp-pool-locked">
+          <Info aria-hidden />
+          <AlertDescription>
+            Changing the pool (Start IP, End IP) is not available yet: only the DNS servers have
+            been verified on this Deco.
+          </AlertDescription>
+        </Alert>
         <Alert className="rounded-xl border-0 bg-surface-2">
           <Info aria-hidden />
           <AlertDescription>{view.smart.note}</AlertDescription>

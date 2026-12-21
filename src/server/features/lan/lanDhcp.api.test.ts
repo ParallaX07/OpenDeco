@@ -227,8 +227,7 @@ describe("DHCP Server", () => {
     expect(v.leases).toHaveLength(5);
     expect(v.leases[0]).not.toHaveProperty("expires");
     expect(v.smart.note).toMatch(/cannot be changed here/);
-    // the grade is below m4-verified: the screen says so before anything is typed
-    expect(v.writable).toEqual({ ok: false, reason: "Not verified on this Deco yet" });
+    expect(v.writable).toEqual({ ok: true, reason: null });
   });
 
   it("sends exactly the six keys of the read, edited, and nothing else", async () => {
@@ -265,12 +264,21 @@ describe("DHCP Server", () => {
     expect(deco.sent).toHaveLength(0);
   });
 
-  it("is refused by the production gate as not verified", async () => {
-    const { api, deco } = await mk({ gate: "prod" });
-    const res = await dhcp(api);
-    expect(res.status).toBe(409);
-    expect(await refusal(res)).toMatch(/Not verified on this Deco yet/);
+  it("the production gate refuses a pool change as unverified, before anything is sent, but sends a DNS-only change", async () => {
+    const { api, deco, gate } = await mk({ gate: "prod" });
+    const res = await dhcp(api); // start_ip .99: a pool change
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    expect(row(jobId).error).toMatch(/Changing the pool .* is not available yet/);
     expect(deco.sent).toHaveLength(0);
+    const dns = await dhcp(api, { startIp: "192.168.68.100", dns1: "1.1.1.1" });
+    expect(dns.status).toBe(202);
+    const next = ((await dns.json()) as { jobId: number }).jobId;
+    await until(() => row(next).state === "done");
+    expect(deco.sent).toHaveLength(1);
+    await until(() => row(next).rollbackCheckJson !== null);
+    await keepWhenOpen(gate, next);
   });
 
   it.each([

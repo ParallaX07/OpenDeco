@@ -152,10 +152,26 @@ async function revertAndSettle(o: {
 // still waits for Keep or Revert is reverted (the run is over, nobody answers it),
 // and then writes stop. Call before `haltIfSent.flush()` and `session.close()`.
 export async function settleRun(o: {
-  gate: Pick<Gate, "revertChanges" | "settled">;
+  gate: Pick<Gate, "revertChanges" | "settled"> & Partial<Pick<Gate, "dispose">>;
   halt: HaltIfSent;
   print: (line: string) => void;
 }): Promise<void> {
+  try {
+    await settleJobs(o);
+  } catch (err) {
+    // A failure here leaves a change unsettled: set the stop before the caller closes the DB.
+    const line = o.halt.force(
+      `the run could not settle its jobs (${redact(err instanceof Error ? err.message : err)})`,
+    );
+    if (line) o.print(line);
+    throw err;
+  } finally {
+    // No check timer may fire once the caller closes the database.
+    o.gate.dispose?.();
+  }
+}
+
+async function settleJobs(o: Parameters<typeof settleRun>[0]): Promise<void> {
   await o.gate.settled();
   const pending = o.halt.mine().filter((j) => j.mode === "live" && j.rollbackState === "pending");
   if (pending.length === 0) return;

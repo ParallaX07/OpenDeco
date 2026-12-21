@@ -207,6 +207,49 @@ describe("with a fake clock", () => {
   });
 });
 
+describe("a finished watch leaves no timer behind", () => {
+  beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
+  afterEach(() => vi.useRealTimers());
+
+  const make = () => {
+    let checks = 0;
+    const rollback = createRollback({
+      db: t.db,
+      now: () => Date.now(),
+      check: async () => (checks++, result(true)),
+      mine: () => true,
+      revert: async () => undefined,
+      onRevertFailed: () => undefined,
+    });
+    return { rollback, checks: () => checks };
+  };
+
+  it("Keep stops the check loop: no timer fires once the database is closed", async () => {
+    const { rollback, checks } = make();
+    const id = pendingJob("IPV4_SET", 0x4003);
+    rollback.begin(id);
+    await vi.advanceTimersByTimeAsync(1);
+    rollback.keep(id);
+    expect(vi.getTimerCount()).toBe(0);
+    const before = checks();
+    t.db.$client.close();
+    await vi.advanceTimersByTimeAsync(limits.rollbackCheckRetryMs * 3);
+    expect(checks()).toBe(before);
+  });
+
+  it("Revert and dispose() stop it too", async () => {
+    const { rollback } = make();
+    const a = pendingJob("IPV4_SET", 0x4003);
+    const b = pendingJob("IPV4_SET", 0x4003);
+    rollback.begin(a);
+    rollback.begin(b);
+    await vi.advanceTimersByTimeAsync(1);
+    await rollback.revert(a);
+    rollback.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("the watch windows stay sane", () => {
   it.each([
     [

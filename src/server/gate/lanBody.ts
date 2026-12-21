@@ -1,7 +1,7 @@
 // The bodies of the two LAN writes, checked by the gate as whole templates
-// (docs/protocol/lan.md sections 6 and 8). Both are app-derived (3.10.795) and have never run on any
-// Deco, so each shape is graded `inferred`; promote one only with the evidence written in
-// docs/capabilities.md. Pure.
+// (docs/protocol/lan.md sections 6 and 8). Both are app-derived (3.10.795). 2026-12-21 on our M4:
+// `dhcp` was written with a change (Primary DNS) and restored; a pool change (`dhcp-pool`) and
+// `lan-ip` have not been sent with a change (jobs 77-81, docs/capabilities.md). Pure.
 //   DHCP_SET 0x4214   {start_ip, end_ip, dns1, dns2, gateway, ip_amount_in_use}   (read-modify-write;
 //                     no lease_time on the M4: it is never added)
 //   LAN_IP_SET 0x4212 {lan_ip: {ip, mask}}
@@ -27,9 +27,16 @@ import {
 } from "../../shared/schemas/routerReads.ts";
 import type { Grade } from "../deco/registry.ts";
 
-export type LanShape = "dhcp" | "lan-ip";
+export type LanShape = "dhcp" | "dhcp-pool" | "lan-ip";
 export const LAN_SHAPE_GRADES: Readonly<Record<LanShape, Grade>> = {
-  dhcp: "inferred",
+  dhcp: "m4-verified",
+  // ceiling: no pool change (start_ip, end_ip or gateway) has been sent live; only Primary DNS was
+  // (job 79, 2026-12-21). The panel refuses one as unverified. Revisit after a live pool change
+  // with the user present and a read-back of the leases and reservations.
+  "dhcp-pool": "inferred",
+  // ceiling: only a same-value write-back was sent live (job 81, 2026-12-21); a changed LAN IP is
+  // unseen on any Deco, so the panel refuses it. Revisit after a live change
+  // with a read-back of the pool, reservations, forwards and routes.
   "lan-ip": "inferred",
 };
 
@@ -248,6 +255,23 @@ export function dhcpInNetworkProblem(lan: unknown, dhcp: unknown): string | null
   return outside.length > 0
     ? `the DHCP pool or gateway (${outside.join(", ")}) is not inside the new network ${l.data.lan_ip.ip}`
     : null;
+}
+
+export const DHCP_POOL_REFUSAL =
+  "Changing the pool (Start IP, End IP) is not available yet: only the DNS servers have been verified on this Deco";
+
+// The shapes of a DHCP_SET body against the Deco's fresh read: a body that moves start_ip, end_ip or
+// gateway away from the read is `dhcp-pool` (inferred); DNS-only changes and write-backs are `dhcp`.
+// Fails closed: an unreadable DHCP_GET counts as a pool change.
+export function dhcpShapesAgainst(params: unknown, current: unknown): LanShape[] {
+  const read = dhcpReadSchema.safeParse(current);
+  const p = isObj(params) ? params : {};
+  if (!read.success) return ["dhcp-pool"];
+  const same =
+    p.start_ip === read.data.start_ip &&
+    p.end_ip === read.data.end_ip &&
+    p.gateway === read.data.gateway;
+  return same ? ["dhcp"] : ["dhcp-pool"];
 }
 
 // Fields of a restore body that are not settings: they follow the Deco and are never compared.

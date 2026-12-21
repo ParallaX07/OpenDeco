@@ -66,7 +66,15 @@ import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
 import { lanIpResultSchema } from "../../shared/schemas/routerReads.ts";
-import { checkLanState, dhcpInNetworkProblem, isDerivedLanPath, type HostNet } from "./lanBody.ts";
+import {
+  DHCP_POOL_REFUSAL,
+  LAN_SHAPE_GRADES,
+  checkLanState,
+  dhcpInNetworkProblem,
+  dhcpShapesAgainst,
+  isDerivedLanPath,
+  type HostNet,
+} from "./lanBody.ts";
 import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
@@ -242,6 +250,8 @@ export type Gate = {
   // How many jobs still hold an unstripped body (a PPPoE password) in memory. Zero once
   // every job has ended, whatever its outcome (tests check it).
   heldSecretBodies(): number;
+  // Stops the rollback timers and check loops. A script calls it before it closes the database.
+  dispose(): void;
 };
 
 const RESUME_STATES: WriteJobState[] = ["sending", "router_busy", "verifying"];
@@ -1157,6 +1167,15 @@ export function createGate(deps: GateDeps): Gate {
         deps.hostNets?.() ?? null,
       );
       if (!state.ok) return fail(job, `${job.name} refused against the Deco's state: ${state.why}`);
+      if (
+        job.name === "DHCP_SET" &&
+        !deps.allowUnverified &&
+        dhcpShapesAgainst((JSON.parse(job.requestJson) as WriteBody).params, values.get("DHCP_GET"))
+          .map((x) => LAN_SHAPE_GRADES[x])
+          .some((g) => g !== "m4-verified")
+      ) {
+        return fail(job, `DHCP_SET refused: ${DHCP_POOL_REFUSAL}`);
+      }
     }
     if (job.name === "LAN_IP_SET") {
       // Before anything is sent: the session must be able to follow the Deco to its new address,
@@ -1476,6 +1495,7 @@ export function createGate(deps: GateDeps): Gate {
     createdIds: () => created,
     revertTurnsIpv6On,
     heldSecretBodies: () => sendBodies.size,
+    dispose: () => rollback.dispose(),
     async revertChanges(id, opts = {}) {
       const job = writeJobsRepo.get(db, id);
       // Turning IPv6 back on needs the user's word, given after the outage warning.

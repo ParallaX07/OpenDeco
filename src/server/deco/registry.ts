@@ -255,9 +255,11 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "inferred",
   ),
   // LAN IP and DHCP Server (docs/protocol/lan.md sections 6 and 8; area lan). Both guarded and in
-  // ENABLED_GUARDED since 2026-12-21 (commit bdf2636), but `inferred`: app-derived (3.10.795), never
-  // run on any Deco, and the gate refuses a body whose shape is below m4-verified (per-shape grades
-  // in gate/lanBody.ts), so the panel sends nothing until a live run promotes it (live scripts pass allowUnverified). Each re-addresses the LAN
+  // ENABLED_GUARDED since 2026-12-21 (commit bdf2636). DHCP_SET `m4-verified` on 2026-12-21 (jobs
+  // 77-80, data/dhcp-verify/): written with a change (Primary DNS) and restored. LAN_IP_SET stays
+  // `inferred`: only a same-value write-back was sent (job 81), a changed LAN IP is unseen on any
+  // Deco, and the user chose to keep real changes refused in the panel. Per-shape grades
+  // in gate/lanBody.ts. Each re-addresses the LAN
   // or re-applies the DHCP server, so each is disruptive and watched (Keep Changes / Revert) with a
   // restore built from the snapshot. Smart DHCP 0x4093 stays unregistered.
   write(
@@ -276,7 +278,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
       confirm: "dhcp",
       rollback: true,
     },
-    "inferred",
+    "m4-verified",
   ),
   write(
     "LAN_IP_SET",

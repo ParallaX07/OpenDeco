@@ -4,9 +4,11 @@ import {
   checkLanState,
   classifyDhcpParams,
   classifyLanIpParams,
+  dhcpShapesAgainst,
+  LAN_SHAPE_GRADES,
   isDerivedLanPath,
 } from "./lanBody.ts";
-import { checkPolicy, GateRefusedError } from "./policy.ts";
+import { checkPolicy } from "./policy.ts";
 
 const DHCP = {
   start_ip: "192.168.68.100",
@@ -26,6 +28,19 @@ const reads = (over: Record<string, unknown> = {}) => ({
 });
 const HOST = { name: "eth0", ip: "192.168.68.120", mask: "255.255.255.0" };
 const HOST_NEW = { name: "eth0", ip: "192.168.70.50", mask: "255.255.255.0" };
+
+describe("DHCP shapes against the current read", () => {
+  it("DNS-only and same-value bodies are `dhcp`; a moved pool or gateway is `dhcp-pool`", () => {
+    expect(dhcpShapesAgainst(DHCP, DHCP)).toEqual(["dhcp"]);
+    expect(dhcpShapesAgainst({ ...DHCP, dns1: "8.8.8.8" }, DHCP)).toEqual(["dhcp"]);
+    expect(dhcpShapesAgainst({ ...DHCP, start_ip: "192.168.68.20" }, DHCP)).toEqual(["dhcp-pool"]);
+    expect(dhcpShapesAgainst({ ...DHCP, end_ip: "192.168.68.240" }, DHCP)).toEqual(["dhcp-pool"]);
+    expect(dhcpShapesAgainst({ ...DHCP, gateway: "192.168.68.2" }, DHCP)).toEqual(["dhcp-pool"]);
+    expect(dhcpShapesAgainst(DHCP, undefined)).toEqual(["dhcp-pool"]);
+    expect(LAN_SHAPE_GRADES.dhcp).toBe("m4-verified");
+    expect(LAN_SHAPE_GRADES["dhcp-pool"]).toBe("inferred");
+  });
+});
 
 describe("DHCP_SET body", () => {
   it("is exactly the six keys of the read", () => {
@@ -138,18 +153,15 @@ describe("the gate policy", () => {
     stopped: undefined,
   } as const;
   const guarded = new Set([0x4214, 0x4212]);
-  it("refuses the grade, then a bad body, then the guarded tier", () => {
+  it("refuses a bad body, then the guarded tier; both shapes are m4-verified", () => {
     const run = (write: string, params: unknown, extra = {}) =>
       checkPolicy({ ...base, write, params, ...extra });
-    expect(() => run("DHCP_SET", DHCP)).toThrow(GateRefusedError);
-    expect(() => run("DHCP_SET", { ...DHCP, lease_time: 1 }, { allowUnverified: true })).toThrow(
+    expect(() => run("DHCP_SET", { ...DHCP, lease_time: 1 }, { enabledGuarded: guarded })).toThrow(
       /refused/,
     );
-    expect(() =>
-      run("DHCP_SET", DHCP, { allowUnverified: true, enabledGuarded: new Set<number>() }),
-    ).toThrow(/guarded|not enabled/i);
-    expect(() =>
-      run("DHCP_SET", DHCP, { allowUnverified: true, enabledGuarded: guarded }),
-    ).not.toThrow();
+    expect(() => run("DHCP_SET", DHCP, { enabledGuarded: new Set<number>() })).toThrow(
+      /guarded|not enabled/i,
+    );
+    expect(() => run("DHCP_SET", DHCP, { enabledGuarded: guarded })).not.toThrow();
   });
 });
