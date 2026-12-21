@@ -140,6 +140,12 @@ export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
   // (jobs 55-57, 2026-12-19). MTU changes and the other types stay refused per shape
   // unless scripts/live/ passes allowUnverified.
   0x4005,
+  // DHCP_SET and LAN_IP_SET: enabled for LAN IP and DHCP Server by amendment, 2026-12-21 (user,
+  // written approval). Every call needs the word `dhcp` / `lan-ip` and runs one watched job with
+  // automatic rollback; each body must match the app's whole template (gate/lanBody.ts) and stays
+  // refused below m4-verified unless scripts/live/ passes allowUnverified. A LAN IP change is
+  // refused unless this computer already holds an address in the new network.
+  0x4214, 0x4212,
 ]);
 
 export class DeniedOpcodeError extends Error {

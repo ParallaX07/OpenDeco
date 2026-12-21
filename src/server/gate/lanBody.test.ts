@@ -145,7 +145,9 @@ describe("the gate policy", () => {
     expect(() => run("DHCP_SET", { ...DHCP, lease_time: 1 }, { allowUnverified: true })).toThrow(
       /refused/,
     );
-    expect(() => run("DHCP_SET", DHCP, { allowUnverified: true })).toThrow(/guarded|not enabled/i);
+    expect(() =>
+      run("DHCP_SET", DHCP, { allowUnverified: true, enabledGuarded: new Set<number>() }),
+    ).toThrow(/guarded|not enabled/i);
     expect(() =>
       run("DHCP_SET", DHCP, { allowUnverified: true, enabledGuarded: guarded }),
     ).not.toThrow();

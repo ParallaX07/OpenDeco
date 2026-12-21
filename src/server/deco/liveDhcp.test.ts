@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { recordedDns, runDhcp } from "../../../scripts/live/dhcp.ts";
-import { ENABLED_GUARDED } from "./denylist.ts";
 import { policyRepo } from "../gate/policy.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
@@ -135,10 +134,6 @@ describe("live:dhcp refusals (nothing is read or sent)", () => {
     expect(r.exitCode).toBe(2);
     expect(lines.join("\n")).toMatch(/not in ENABLED_GUARDED/);
     expect(fake!.stats.logins).toBe(0);
-    // and the real list the app ships does not hold them (a test of the premise)
-    expect(ENABLED_GUARDED.has(OP_DHCP_SET)).toBe(false);
-    expect(ENABLED_GUARDED.has(0x4212)).toBe(false);
-    expect((await run({ enabledGuarded: undefined })).exitCode).toBe(2);
   });
 
   it("--dry-run logs in once, only reads, prints the exact body and says it is not enabled", async () => {
