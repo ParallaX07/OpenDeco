@@ -20,6 +20,9 @@ const SHOWN: Record<string, { label: string; unit?: string }> = {
   connectType: { label: "Connection type" },
   deco: { label: "Through the Deco" },
   direct: { label: "Directly" },
+  ponState: { label: "PON state" },
+  rxDbm: { label: "Rx power", unit: "dBm" },
+  txDbm: { label: "Tx power", unit: "dBm" },
   isp: { label: "ISP's server" },
 };
 

@@ -13,6 +13,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatClock, formatDate } from "@/lib/format";
 import { cn } from "cn";
 import { measuredValues } from "./formatValues";
+import { OnuCard } from "./OnuCard";
+import { SpeedTestCard } from "./SpeedTestCard";
 import { useLastDiagnostics, useRunDiagnostics } from "./useDiagnostics";
 
 export const LAYER_LABEL: Record<DiagLayer, string> = {
@@ -174,6 +176,8 @@ export function DiagnosticsScreen() {
             network settings, the fibre line or the ISP.
           </p>
         )}
+        <SpeedTestCard />
+        <OnuCard />
       </div>
     </div>
   );
