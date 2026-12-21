@@ -117,6 +117,8 @@ describe("registry", () => {
                 "FIXED_WAN_PORT_SET",
                 "VLAN_SET",
                 "IPV6_FIREWALL_LIST_MODIFY",
+                "DDNS_SET",
+                "ROUTE_STATIC_ADD",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",

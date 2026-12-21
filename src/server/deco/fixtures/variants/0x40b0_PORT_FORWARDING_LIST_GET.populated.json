@@ -1,0 +1,23 @@
+{
+  "port_forwarding_list_max_count": 64,
+  "port_forwarding_list": [
+    {
+      "port_forwarding_id": "1",
+      "service_type": "custom",
+      "service_name": "cGFuZWwtdGVzdA==",
+      "protocol": "tcp",
+      "external_port": "40999",
+      "internal_ip": "192.168.68.120",
+      "internal_port": "40999"
+    },
+    {
+      "port_forwarding_id": "2",
+      "service_type": "custom",
+      "service_name": "UGxleA==",
+      "protocol": "all",
+      "external_port": "40100-40110",
+      "internal_ip": "192.168.68.121",
+      "internal_port": "40100-40110"
+    }
+  ]
+}

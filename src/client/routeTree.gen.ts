@@ -20,6 +20,7 @@ import { Route as AppMoreAboutRouteImport } from './routes/_app.more.about'
 import { Route as AppMoreAddressReservationRouteImport } from './routes/_app.more.address-reservation'
 import { Route as AppMoreBeamformingRouteImport } from './routes/_app.more.beamforming'
 import { Route as AppMoreBlockListRouteImport } from './routes/_app.more.block-list'
+import { Route as AppMoreDdnsRouteImport } from './routes/_app.more.ddns'
 import { Route as AppMoreFastRoamingRouteImport } from './routes/_app.more.fast-roaming'
 import { Route as AppMoreGuestNetworkRouteImport } from './routes/_app.more.guest-network'
 import { Route as AppMoreInternetIpv4RouteImport } from './routes/_app.more.internet-ipv4'
@@ -27,6 +28,10 @@ import { Route as AppMoreInternetIpv4SettingsRouteImport } from './routes/_app.m
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
 import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vlan'
 import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
+import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
+import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
+import { Route as AppMoreStaticRoutingRouteImport } from './routes/_app.more.static-routing'
+import { Route as AppMoreUpnpRouteImport } from './routes/_app.more.upnp'
 import { Route as AppMoreWanPortRouteImport } from './routes/_app.more.wan-port'
 import { Route as AppMoreWifiSettingsRouteImport } from './routes/_app.more.wifi-settings'
 
@@ -85,6 +90,11 @@ const AppMoreBlockListRoute = AppMoreBlockListRouteImport.update({
   path: '/more/block-list',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreDdnsRoute = AppMoreDdnsRouteImport.update({
+  id: '/more/ddns',
+  path: '/more/ddns',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreFastRoamingRoute = AppMoreFastRoamingRouteImport.update({
   id: '/more/fast-roaming',
   path: '/more/fast-roaming',
@@ -121,6 +131,26 @@ const AppMoreMacCloneRoute = AppMoreMacCloneRouteImport.update({
   path: '/more/mac-clone',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMorePortForwardingRoute = AppMorePortForwardingRouteImport.update({
+  id: '/more/port-forwarding',
+  path: '/more/port-forwarding',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreSipAlgRoute = AppMoreSipAlgRouteImport.update({
+  id: '/more/sip-alg',
+  path: '/more/sip-alg',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreStaticRoutingRoute = AppMoreStaticRoutingRouteImport.update({
+  id: '/more/static-routing',
+  path: '/more/static-routing',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreUpnpRoute = AppMoreUpnpRouteImport.update({
+  id: '/more/upnp',
+  path: '/more/upnp',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreWanPortRoute = AppMoreWanPortRouteImport.update({
   id: '/more/wan-port',
   path: '/more/wan-port',
@@ -142,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/more/address-reservation': typeof AppMoreAddressReservationRoute
   '/more/beamforming': typeof AppMoreBeamformingRoute
   '/more/block-list': typeof AppMoreBlockListRoute
+  '/more/ddns': typeof AppMoreDdnsRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
@@ -149,6 +180,10 @@ export interface FileRoutesByFullPath {
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/sip-alg': typeof AppMoreSipAlgRoute
+  '/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more/': typeof AppMoreIndexRoute
@@ -163,6 +198,7 @@ export interface FileRoutesByTo {
   '/more/address-reservation': typeof AppMoreAddressReservationRoute
   '/more/beamforming': typeof AppMoreBeamformingRoute
   '/more/block-list': typeof AppMoreBlockListRoute
+  '/more/ddns': typeof AppMoreDdnsRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
@@ -170,6 +206,10 @@ export interface FileRoutesByTo {
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/sip-alg': typeof AppMoreSipAlgRoute
+  '/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/more': typeof AppMoreIndexRoute
@@ -186,6 +226,7 @@ export interface FileRoutesById {
   '/_app/more/address-reservation': typeof AppMoreAddressReservationRoute
   '/_app/more/beamforming': typeof AppMoreBeamformingRoute
   '/_app/more/block-list': typeof AppMoreBlockListRoute
+  '/_app/more/ddns': typeof AppMoreDdnsRoute
   '/_app/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/_app/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/_app/more/internet-ipv4': typeof AppMoreInternetIpv4Route
@@ -193,6 +234,10 @@ export interface FileRoutesById {
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/_app/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
+  '/_app/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/_app/more/upnp': typeof AppMoreUpnpRoute
   '/_app/more/wan-port': typeof AppMoreWanPortRoute
   '/_app/more/wifi-settings': typeof AppMoreWifiSettingsRoute
   '/_app/more/': typeof AppMoreIndexRoute
@@ -209,6 +254,7 @@ export interface FileRouteTypes {
     | '/more/address-reservation'
     | '/more/beamforming'
     | '/more/block-list'
+    | '/more/ddns'
     | '/more/fast-roaming'
     | '/more/guest-network'
     | '/more/internet-ipv4'
@@ -216,6 +262,10 @@ export interface FileRouteTypes {
     | '/more/internet-ipv6'
     | '/more/iptv-vlan'
     | '/more/mac-clone'
+    | '/more/port-forwarding'
+    | '/more/sip-alg'
+    | '/more/static-routing'
+    | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
     | '/more/'
@@ -230,6 +280,7 @@ export interface FileRouteTypes {
     | '/more/address-reservation'
     | '/more/beamforming'
     | '/more/block-list'
+    | '/more/ddns'
     | '/more/fast-roaming'
     | '/more/guest-network'
     | '/more/internet-ipv4'
@@ -237,6 +288,10 @@ export interface FileRouteTypes {
     | '/more/internet-ipv6'
     | '/more/iptv-vlan'
     | '/more/mac-clone'
+    | '/more/port-forwarding'
+    | '/more/sip-alg'
+    | '/more/static-routing'
+    | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
     | '/more'
@@ -252,6 +307,7 @@ export interface FileRouteTypes {
     | '/_app/more/address-reservation'
     | '/_app/more/beamforming'
     | '/_app/more/block-list'
+    | '/_app/more/ddns'
     | '/_app/more/fast-roaming'
     | '/_app/more/guest-network'
     | '/_app/more/internet-ipv4'
@@ -259,6 +315,10 @@ export interface FileRouteTypes {
     | '/_app/more/internet-ipv6'
     | '/_app/more/iptv-vlan'
     | '/_app/more/mac-clone'
+    | '/_app/more/port-forwarding'
+    | '/_app/more/sip-alg'
+    | '/_app/more/static-routing'
+    | '/_app/more/upnp'
     | '/_app/more/wan-port'
     | '/_app/more/wifi-settings'
     | '/_app/more/'
@@ -348,6 +408,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreBlockListRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/ddns': {
+      id: '/_app/more/ddns'
+      path: '/more/ddns'
+      fullPath: '/more/ddns'
+      preLoaderRoute: typeof AppMoreDdnsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/fast-roaming': {
       id: '/_app/more/fast-roaming'
       path: '/more/fast-roaming'
@@ -397,6 +464,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreMacCloneRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/port-forwarding': {
+      id: '/_app/more/port-forwarding'
+      path: '/more/port-forwarding'
+      fullPath: '/more/port-forwarding'
+      preLoaderRoute: typeof AppMorePortForwardingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/sip-alg': {
+      id: '/_app/more/sip-alg'
+      path: '/more/sip-alg'
+      fullPath: '/more/sip-alg'
+      preLoaderRoute: typeof AppMoreSipAlgRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/static-routing': {
+      id: '/_app/more/static-routing'
+      path: '/more/static-routing'
+      fullPath: '/more/static-routing'
+      preLoaderRoute: typeof AppMoreStaticRoutingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/upnp': {
+      id: '/_app/more/upnp'
+      path: '/more/upnp'
+      fullPath: '/more/upnp'
+      preLoaderRoute: typeof AppMoreUpnpRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/wan-port': {
       id: '/_app/more/wan-port'
       path: '/more/wan-port'
@@ -423,6 +518,7 @@ interface AppRouteChildren {
   AppMoreAddressReservationRoute: typeof AppMoreAddressReservationRoute
   AppMoreBeamformingRoute: typeof AppMoreBeamformingRoute
   AppMoreBlockListRoute: typeof AppMoreBlockListRoute
+  AppMoreDdnsRoute: typeof AppMoreDdnsRoute
   AppMoreFastRoamingRoute: typeof AppMoreFastRoamingRoute
   AppMoreGuestNetworkRoute: typeof AppMoreGuestNetworkRoute
   AppMoreInternetIpv4Route: typeof AppMoreInternetIpv4Route
@@ -430,6 +526,10 @@ interface AppRouteChildren {
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
   AppMoreIptvVlanRoute: typeof AppMoreIptvVlanRoute
   AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
+  AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
+  AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
+  AppMoreStaticRoutingRoute: typeof AppMoreStaticRoutingRoute
+  AppMoreUpnpRoute: typeof AppMoreUpnpRoute
   AppMoreWanPortRoute: typeof AppMoreWanPortRoute
   AppMoreWifiSettingsRoute: typeof AppMoreWifiSettingsRoute
   AppMoreIndexRoute: typeof AppMoreIndexRoute
@@ -444,6 +544,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreAddressReservationRoute: AppMoreAddressReservationRoute,
   AppMoreBeamformingRoute: AppMoreBeamformingRoute,
   AppMoreBlockListRoute: AppMoreBlockListRoute,
+  AppMoreDdnsRoute: AppMoreDdnsRoute,
   AppMoreFastRoamingRoute: AppMoreFastRoamingRoute,
   AppMoreGuestNetworkRoute: AppMoreGuestNetworkRoute,
   AppMoreInternetIpv4Route: AppMoreInternetIpv4Route,
@@ -451,6 +552,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
   AppMoreIptvVlanRoute: AppMoreIptvVlanRoute,
   AppMoreMacCloneRoute: AppMoreMacCloneRoute,
+  AppMorePortForwardingRoute: AppMorePortForwardingRoute,
+  AppMoreSipAlgRoute: AppMoreSipAlgRoute,
+  AppMoreStaticRoutingRoute: AppMoreStaticRoutingRoute,
+  AppMoreUpnpRoute: AppMoreUpnpRoute,
   AppMoreWanPortRoute: AppMoreWanPortRoute,
   AppMoreWifiSettingsRoute: AppMoreWifiSettingsRoute,
   AppMoreIndexRoute: AppMoreIndexRoute,

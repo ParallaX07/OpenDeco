@@ -12,6 +12,9 @@ export const AREA_LABEL: Record<string, string> = {
   "mac-clone": "MAC Clone",
   "wan-port": "WAN Port",
   iptv: "IPTV/VLAN",
+  nat: "NAT Forwarding",
+  ddns: "DDNS",
+  routes: "Static Routing",
 };
 
 export const writesOffText = (area: string): string =>

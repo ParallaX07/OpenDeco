@@ -61,6 +61,13 @@ export const policyRepo = {
   },
 };
 
+// Exactly {"ddns_status": false}, nothing else (docs/protocol/lan.md section 4).
+export function isDdnsOffParams(params: unknown): boolean {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return false;
+  const keys = Object.keys(params);
+  return keys.length === 1 && (params as { ddns_status?: unknown }).ddns_status === false;
+}
+
 export type PolicyInput = {
   area: string;
   write: string;
@@ -111,6 +118,14 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
     throw new GateRefusedError(
       "wrong_area",
       `"${entry.name}" belongs to the "${entry.area}" area, not "${input.area}"`,
+    );
+  }
+  // DDNS_SET is only ever the off body. Anything else would make the Deco call an outside
+  // provider with credentials (TP-Link mode: the TP-Link cloud): refused whatever the caller allows.
+  if (entry.name === "DDNS_SET" && !isDdnsOffParams(input.params)) {
+    throw new GateRefusedError(
+      "bad_spec",
+      `"${entry.name}" body refused: only {"ddns_status":false} (turn DDNS off) is ever sent`,
     );
   }
   const unverifiable = entry.grade === "absent" || entry.grade === "rejected";

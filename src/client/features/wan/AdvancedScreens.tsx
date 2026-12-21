@@ -47,9 +47,10 @@ const SUBMIT_CLASS = "w-full disabled:bg-surface-2 disabled:text-ink-muted disab
 
 // Shared frame: the sub-page bar, freshness, a skeleton while the first read
 // loads, and the standing notices (writes off, or "not verified yet").
-function Shell(p: {
+export function Shell(p: {
   title: string;
   area: string;
+  backTo?: string;
   q: {
     isPending: boolean;
     error: unknown;
@@ -62,7 +63,7 @@ function Shell(p: {
   const d = p.q.data;
   return (
     <div className="max-w-160">
-      <SubPageBar title={p.title} backTo="/more/advanced" />
+      <SubPageBar title={p.title} backTo={p.backTo ?? "/more/advanced"} />
       <Freshness readAt={d?.readAt} stale={d?.stale || (!!p.q.error && !d)} />
       <div className="flex flex-col gap-3">
         {p.q.isPending ? (

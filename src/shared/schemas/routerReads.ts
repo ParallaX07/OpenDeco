@@ -60,6 +60,8 @@ const ipInfo = z.looseObject({
   ip: z.string().optional(),
   mask: z.string().optional(),
   gateway: z.string().optional(),
+  dns1: z.string().optional(),
+  dns2: z.string().optional(),
 });
 
 export const internetResultSchema = z.looseObject({
@@ -111,6 +113,9 @@ export const reservationListResultSchema = z.looseObject({
 // 0x4211 (the Deco's LAN address and mask) and 0x4213 (DHCP).
 export const lanIpResultSchema = z.looseObject({
   lan_ip: z.looseObject({ ip: z.string(), mask: z.string() }),
+  // The WAN side as the Deco reports it (docs/protocol/lan.md): a route may never cover these.
+  dns_server_ip: z.array(z.string()).optional(),
+  wan_ip: z.array(z.string()).optional(),
 });
 export const dhcpResultSchema = z.looseObject({
   start_ip: z.string().optional(),

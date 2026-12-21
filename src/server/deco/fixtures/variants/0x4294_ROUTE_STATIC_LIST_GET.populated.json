@@ -1,0 +1,15 @@
+{
+  "route_static_list": [
+    {
+      "id": "1",
+      "enable": true,
+      "name": "Static Route 1",
+      "ip": "203.0.113.0",
+      "mask": "255.255.255.0",
+      "gateway": "192.168.68.2",
+      "interface": "lan"
+    }
+  ],
+  "max_count": 32,
+  "interface": ["lan"]
+}

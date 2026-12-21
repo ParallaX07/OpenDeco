@@ -10,6 +10,7 @@
 // all of that and refuses while the firmware is unverified or changed.
 
 import { ipv6ApkProblem } from "../gate/ipv6Body.ts";
+import { isDdnsOffParams } from "../gate/policy.ts";
 import { weakShapeProblem } from "../gate/shapeGrades.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
@@ -103,6 +104,11 @@ export function createLivePort(
       // An IPV6_SET body the app could never send: refused whatever the caller allows.
       const outside = name === "IPV6_SET" ? ipv6ApkProblem(params) : null;
       if (outside) throw new PortRefusedError("bad_body", `${name} body refused: ${outside}`);
+      // DDNS_SET: only the off body, whatever the caller allows (a provider body would make the
+      // Deco contact TP-Link or a third party with an account).
+      if (name === "DDNS_SET" && !isDdnsOffParams(params)) {
+        throw new PortRefusedError("bad_body", 'DDNS_SET body refused: only {"ddns_status":false}');
+      }
       const lifted = opts.allowUnverified || opts.acceptUnverifiedShapes === true;
       const weak = lifted ? null : weakShapeProblem(name, params);
       if (weak) throw new PortRefusedError("unverified", weak);

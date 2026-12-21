@@ -11,6 +11,11 @@ export const JOB_END_REFRESH_KEYS = [
   queryKeys.macClone,
   queryKeys.wanPort,
   queryKeys.iptv,
+  queryKeys.portForwarding,
+  queryKeys.upnp,
+  queryKeys.sipAlg,
+  queryKeys.ddns,
+  queryKeys.staticRoutes,
   queryKeys.wifi,
 ] as const;
 

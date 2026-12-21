@@ -9,6 +9,7 @@ import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
 import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
+import { mountLanRoutes } from "./features/lan/routes.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
@@ -118,6 +119,12 @@ export function createApp(env: Env, options: AppOptions = {}) {
       });
       mountWifiRoutes(app, { reads, gate: { submit } });
       mountWanRoutes(app, { reads, gate: { submit } });
+      mountLanRoutes(app, {
+        reads,
+        gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },
+        panelPort: env.PORT,
+        host: options.hostIdentity,
+      });
     }
   }
   if (db) {

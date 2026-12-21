@@ -99,6 +99,32 @@ describe("write", () => {
     expect(s.write).not.toHaveBeenCalled();
   });
 
+  it("refuses any DDNS_SET body but the off body, even with allowUnverified", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s);
+    const t = mintGateTicket({ area: "ddns", jobId: 1 });
+    const bodies = [
+      { operation: "set", params: { ddns_status: true, mode: "tp_link" } },
+      { operation: "set", params: { ddns_status: true } },
+      { operation: "set", params: {} },
+      { operation: "set", params: { ddns_status: false, mode: "tp_link" } },
+    ];
+    for (const body of bodies) {
+      const err = await refusal(port.write("DDNS_SET", body, { ticket: t, allowUnverified: true }));
+      expect(err.reason).toBe("bad_body");
+    }
+    expect(s.write).not.toHaveBeenCalled();
+    await port.write(
+      "DDNS_SET",
+      { operation: "set", params: { ddns_status: false } },
+      {
+        ticket: t,
+        allowUnverified: true,
+      },
+    );
+    expect(s.write).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a body without the operation/params envelope, and reads as writes", async () => {
     const s = fakeSession();
     const port = createLivePort(s);

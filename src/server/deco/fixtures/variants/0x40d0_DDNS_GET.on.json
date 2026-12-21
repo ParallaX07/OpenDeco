@@ -1,0 +1,12 @@
+{
+  "ddns_enable": true,
+  "ddns_info": {
+    "mode": "no_ip",
+    "connection_status": "success",
+    "domain_name": "example-home.ddns.example",
+    "username": "ZmFrZS11c2Vy",
+    "password": "ZmFrZS1wYXNzd29yZA==",
+    "update_interval": 24
+  },
+  "ap_changed": false
+}

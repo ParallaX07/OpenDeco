@@ -32,3 +32,24 @@ describe("the fake Deco applies the Internet Connection Advanced writes", () => 
     expect(vlan.vlan.iptv_port).toEqual((fx.reads.get(0x420d) as any).vlan.iptv_port);
   });
 });
+
+describe("the fake Deco applies the NAT, DDNS and Static Routing writes", () => {
+  it("an add replies with the new id and appends the item (docs/protocol/lan.md)", () => {
+    const a = WRITE_APPLIERS[0x40b1]!;
+    const cur = { port_forwarding_list: [{ port_forwarding_id: "4" }] };
+    expect(a.result!(cur, {})).toEqual({ port_forwarding_id: "5" });
+    expect((a.apply(cur, { protocol: "tcp" }) as any).port_forwarding_list[1]).toEqual({
+      port_forwarding_id: "5",
+      protocol: "tcp",
+    });
+    expect(WRITE_APPLIERS[0x4299]!.result!({ route_static_list: [] }, {})).toEqual({ id: "1" });
+  });
+
+  it("DDNS off clears ddns_enable and keeps the stored provider", () => {
+    const read = { ddns_enable: true, ddns_info: { mode: "no_ip" } };
+    expect(WRITE_APPLIERS[0x40d1]!.apply(read, { ddns_status: false })).toEqual({
+      ddns_enable: false,
+      ddns_info: { mode: "no_ip" },
+    });
+  });
+});

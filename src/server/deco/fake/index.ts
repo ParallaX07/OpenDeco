@@ -58,9 +58,94 @@ const mergeDeep = (cur: any, p: any): any =>
 // Writes that edit a list read, by write opcode: (the read's current result,
 // the write's params) -> the new result. Shapes: docs/protocol/clients.md.
 type Rows = Record<string, unknown>[];
-type Applier = { read: number; apply: (cur: any, params: any) => unknown };
+// `result`: the reply's result (default {}), from the read before the write: the id a list add returns.
+type Applier = {
+  read: number;
+  apply: (cur: any, params: any) => unknown;
+  result?: (cur: any, params: any) => unknown;
+};
 const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur[key] : []);
+// The id the router gives the next list item: one past the largest numeric id.
+const nextId = (rows: Rows, key: string) =>
+  String(Math.max(0, ...rows.map((r) => Number(r[key]) || 0)) + 1);
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
+  // Port Forwarding add / modify / delete (docs/protocol/lan.md section 1): add replies with the
+  // new id; the item carries the id as `port_forwarding_id`.
+  0x40b1: {
+    read: 0x40b0,
+    apply: (cur, p) => ({
+      ...cur,
+      port_forwarding_list: [
+        ...listOf(cur, "port_forwarding_list"),
+        {
+          port_forwarding_id: nextId(listOf(cur, "port_forwarding_list"), "port_forwarding_id"),
+          ...p,
+        },
+      ],
+    }),
+    result: (cur) => ({
+      port_forwarding_id: nextId(listOf(cur, "port_forwarding_list"), "port_forwarding_id"),
+    }),
+  },
+  0x40b2: {
+    read: 0x40b0,
+    apply: (cur, p) => ({
+      ...cur,
+      port_forwarding_list: listOf(cur, "port_forwarding_list").map((r) =>
+        r.port_forwarding_id === p.port_forwarding_id ? { ...p } : r,
+      ),
+    }),
+  },
+  0x40b3: {
+    read: 0x40b0,
+    apply: (cur, p) => ({
+      ...cur,
+      port_forwarding_list: listOf(cur, "port_forwarding_list").filter(
+        (r) => r.port_forwarding_id !== p.port_forwarding_id,
+      ),
+    }),
+  },
+  // UPNP_SET / SIP_ALG_SET: {enable} merges into the read. DDNS_SET: {ddns_status} sets ddns_enable
+  // (the read's name for it); the stored provider details stay.
+  0x424b: { read: 0x424a, apply: mergeDeep },
+  0x421e: { read: 0x421d, apply: mergeDeep },
+  0x40d1: {
+    read: 0x40d0,
+    apply: (cur, p) => ({ ...cur, ddns_enable: p.ddns_status === true }),
+  },
+  // Static Routing add / modify / remove (section 5): add replies {id}; remove replies per id.
+  0x4299: {
+    read: 0x4294,
+    apply: (cur, p) => ({
+      ...cur,
+      route_static_list: [
+        ...listOf(cur, "route_static_list"),
+        { id: nextId(listOf(cur, "route_static_list"), "id"), ...p },
+      ],
+    }),
+    result: (cur) => ({ id: nextId(listOf(cur, "route_static_list"), "id") }),
+  },
+  0x4297: {
+    read: 0x4294,
+    apply: (cur, p) => ({
+      ...cur,
+      route_static_list: listOf(cur, "route_static_list").map((r) =>
+        r.id === p.id ? { ...p } : r,
+      ),
+    }),
+  },
+  0x4296: {
+    read: 0x4294,
+    apply: (cur, p) => ({
+      ...cur,
+      route_static_list: listOf(cur, "route_static_list").filter(
+        (r) => !(p.route_static_id_list as string[]).includes(r.id as string),
+      ),
+    }),
+    result: (_cur, p) => ({
+      route_static_list: (p.route_static_id_list as string[]).map((id) => ({ id, error_code: 0 })),
+    }),
+  },
   // IPV4_SET: the partial {wan: {...}} bodies merge into the wan object (docs/protocol/wan.md 1.5).
   0x4005: { read: 0x4004, apply: mergeDeep },
   // IPV6_FIREWALL_LIST_ADD / REMOVE (docs/protocol/ipv6.md): the router gives each new rule an id.
@@ -404,6 +489,12 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
         const applier = WRITE_APPLIERS[opcode];
         const target = applier?.read ?? WRITE_APPLIES_TO_READ[opcode];
         const current = target === undefined ? undefined : reads.get(target);
+        let result: unknown = {};
+        try {
+          result = applier?.result?.(structuredClone(current), params) ?? {};
+        } catch {
+          // a body of the wrong shape: the apply below answers invalid args
+        }
         if (behavior.writesStick && current && typeof current === "object") {
           try {
             reads.set(
@@ -433,7 +524,7 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           lockedUntil = Date.now() + behavior.lockoutMs;
           later(behavior.lockoutCloseAfterMs, () => client.end());
         }
-        return json({ error_code: 0, result: {} });
+        return json({ error_code: 0, result });
       }
       if (behavior.absentOpcodes.includes(opcode) || !reads.has(opcode)) return "absent";
       let result = reads.get(opcode);

@@ -58,11 +58,17 @@ describe("more menu", () => {
       "block-list",
       "advanced",
       "wan-port",
+      "static-routing",
       "iptv-vlan",
       "mac-clone",
+      "ddns",
       "address-reservation",
       "fast-roaming",
       "beamforming",
+      "nat-forwarding",
+      "port-forwarding",
+      "sip-alg",
+      "upnp",
       "about",
     ]);
   });

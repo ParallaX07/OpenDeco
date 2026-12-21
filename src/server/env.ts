@@ -29,6 +29,9 @@ const passwordString = z
 // `mac-clone`, `wan-port`, `iptv`: the Advanced writes under Internet Connection (app-derived
 // bodies, never run on any Deco): switchable, but their opcodes are not in ENABLED_GUARDED and
 // every shape is below m4-verified, so the gate refuses all of it.
+// `nat` (Port Forwarding, UPnP, SIP ALG), `ddns` (turn-off only) and `routes` (Static Routing):
+// reversible writes from docs/protocol/lan.md, below m4-verified, so the gate refuses them until a
+// live run promotes them.
 export const WRITE_AREAS = [
   "led",
   "ipv6",
@@ -39,6 +42,9 @@ export const WRITE_AREAS = [
   "mac-clone",
   "wan-port",
   "iptv",
+  "nat",
+  "ddns",
+  "routes",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 
