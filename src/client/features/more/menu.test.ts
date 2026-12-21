@@ -59,6 +59,7 @@ describe("more menu", () => {
       "internet-ipv6",
       "block-list",
       "network-diagnostics",
+      "connection-history",
       "advanced",
       "wan-port",
       "static-routing",

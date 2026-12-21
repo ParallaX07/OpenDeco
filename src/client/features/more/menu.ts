@@ -71,8 +71,7 @@ export const moreMenu = {
     item("device-isolation", "Device Isolation", ShieldOff, "coming"),
     item("network-optimization", "Network Optimization", Radar, "coming"),
     item("network-diagnostics", "Network Diagnostics", Stethoscope, "built"),
-    // Slot for the Connection History screen (its own block).
-    item("connection-history", "Connection History", History, "coming"),
+    item("connection-history", "Connection History", History, "built"),
     item("vpn", "VPN", KeyRound, "coming"),
     item("advanced", "Advanced", SlidersHorizontal, "built", [
       sub("operation-mode", "Operation Mode"),
