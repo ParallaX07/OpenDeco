@@ -58,3 +58,21 @@ describe("DIAG_* targets", () => {
     expect(() => parseEnv({ DIAG_DNS_NAME: "www.tp-link.com" })).toThrow(/DIAG_DNS_NAME/);
   });
 });
+
+describe("SPEEDTEST_PROVIDER and the ONU settings", () => {
+  it("default to cloudflare and no ONU", () => {
+    const e = parseEnv({});
+    expect(e.SPEEDTEST_PROVIDER).toBe("cloudflare");
+    expect([e.ONU_HOST, e.ONU_USERNAME, e.ONU_PASSWORD]).toEqual([undefined, undefined, undefined]);
+  });
+  it("accept off, and an IPv4 ONU_HOST only", () => {
+    expect(parseEnv({ SPEEDTEST_PROVIDER: "off" }).SPEEDTEST_PROVIDER).toBe("off");
+    expect(() => parseEnv({ SPEEDTEST_PROVIDER: "ookla" })).toThrow();
+    expect(parseEnv({ ONU_HOST: "192.168.100.1" }).ONU_HOST).toBe("192.168.100.1");
+    expect(() => parseEnv({ ONU_HOST: "onu.example.com" })).toThrow();
+    expect(parseEnv({ ONU_HOST: "" }).ONU_HOST).toBeUndefined();
+    // Leading zeros are ambiguous (octal in some parsers): refused.
+    expect(() => parseEnv({ ONU_HOST: "192.168.100.01" })).toThrow();
+    expect(() => parseEnv({ ONU_HOST: "010.0.0.1" })).toThrow();
+  });
+});

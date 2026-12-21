@@ -208,6 +208,8 @@ export type GateDeps = {
   // session never retries a failed one and honours the login lock); otherwise it uses
   // the existing link only.
   connectivityCheck?: (opts?: { freshLogin?: boolean }) => Promise<ConnectivityResult>;
+  // Set while a speed test saturates the line: a watched write is not started then.
+  lineLoad?: { active(): boolean };
 };
 
 export type Submitted = { jobId: number; finished: Promise<WriteJobRow> };
@@ -233,6 +235,8 @@ export type Gate = {
   // After an interrupt: every later submit is refused; only the gate's own undo jobs
   // still go out. There is no way back (the process is ending).
   drain(): void;
+  // Why a speed test must not start now (a job in flight or a rollback window open), or null.
+  busy(): string | null;
   // Ids of the jobs this gate created (undo jobs included); never another process's.
   createdIds(): ReadonlySet<number>;
   writesStopped(): WritesStopped | undefined;
@@ -281,6 +285,9 @@ export function createGate(deps: GateDeps): Gate {
   const now = deps.now ?? Date.now;
   // Jobs this gate runs. Any other job in flight belongs to another process.
   const owned = new Set<number>();
+  // Work that follows a revert or a late-landing watch (the connectivity check, the watch's reads)
+  // after the job rows are final: a speed test must not start during it either.
+  let tailWork = 0;
   let tail: Promise<unknown> = Promise.resolve();
   // Watched jobs that are done and wait for the lockout to clear.
   const toBegin = new Set<number>();
@@ -457,6 +464,7 @@ export function createGate(deps: GateDeps): Gate {
     // Every revert is checked: once it is done and the lock has cleared (the queue's
     // own settle runs first), the line must be up, else writes stop. Appended to the
     // queue, so the next job waits for it; it never throws into the queue.
+    tailWork++;
     tail = tail
       .then(async () => {
         const row = await finished.catch(() => undefined);
@@ -474,7 +482,10 @@ export function createGate(deps: GateDeps): Gate {
         }
         await watchLateLanding(job);
       })
-      .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`));
+      .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`))
+      .finally(() => {
+        tailWork--;
+      });
   }
 
   // Null when the connectivity check passes (retried through the settle window).
@@ -886,9 +897,13 @@ export function createGate(deps: GateDeps): Gate {
       // watch until lanLateApplyWaitMs after the send and name it in the stop if it does.
       if (LATE_APPLY_AREAS.has(job.area) && job.rollbackOf === null && !job.restoreAttempted) {
         lateWatch.set(job.id, { paths, expected, undone: false });
+        tailWork++;
         tail = tail
           .then(() => watchLateLanding(job))
-          .catch((err) => log.error(`the late-landing watch failed: ${errorText(err)}`));
+          .catch((err) => log.error(`the late-landing watch failed: ${errorText(err)}`))
+          .finally(() => {
+            tailWork--;
+          });
       }
       return stopped;
     }
@@ -1321,6 +1336,11 @@ export function createGate(deps: GateDeps): Gate {
         );
       }
     }
+    // A speed test saturates the line: a watched write's connectivity check could fail on it and
+    // revert a good change. Only the gate's own undo jobs (internal) go out regardless.
+    if (!internal && deps.lineLoad?.active() && getEntry(spec.write)?.rollback === true) {
+      throw new GateRefusedError("busy", "a speed test is running; try again when it has finished");
+    }
     return submitNow(spec);
   }
 
@@ -1559,6 +1579,10 @@ export function createGate(deps: GateDeps): Gate {
         if (t === tail) return;
       }
     },
+    busy: () =>
+      writeJobsRepo.anyActive(db) || tailWork > 0
+        ? "a change is being applied, checked or is waiting for Keep Changes or Revert"
+        : null,
     writesStopped: () => policyRepo.stopped(db),
     clearWritesStopped: () => policyRepo.clear(db),
   };

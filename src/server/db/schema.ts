@@ -187,3 +187,29 @@ export const diagSamples = sqliteTable("diag_samples", {
   v6Ms: real("v6_ms"), // only when the Deco has IPv6 on
   v6Loss: real("v6_loss"),
 });
+
+// Speed Test runs (features/diagnostics/speedtest.ts). A row per finished run, including a
+// stopped or failed one, so the minimum gap between runs survives a restart. null = not measured.
+export const speedTests = sqliteTable("speed_tests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  startedAt: integer("started_at").notNull(), // UTC epoch ms
+  finishedAt: integer("finished_at").notNull(),
+  status: text("status").notNull(), // ok | partial | rate_limited | failed
+  message: text("message"),
+  latencyMs: real("latency_ms"),
+  jitterMs: real("jitter_ms"),
+  downloadMbps: real("download_mbps"),
+  uploadMbps: real("upload_mbps"),
+  bytes: integer("bytes").notNull(), // moved in both directions
+});
+
+// ONU login state: a single row (id = 1), like login_lock. Set by one rejected or unanswered
+// ONU login; cleared only by the user (POST /api/diagnostics/onu/unlock).
+export const onuLock = sqliteTable("onu_lock", {
+  id: integer("id").primaryKey(),
+  locked: integer("locked", { mode: "boolean" }).notNull().default(false),
+  reason: text("reason"),
+  lockedAt: integer("locked_at"),
+  // Salted hash of the ONU_PASSWORD that failed: unlock is refused while the current one matches.
+  passwordHash: text("password_hash"),
+});

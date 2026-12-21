@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { auditLog, events, sessions, snapshots, writeJobs } from "../db/schema.ts";
 import { limits } from "../limits.ts";
 import { diagSamplesRepo } from "./diagSamplesRepo.ts";
+import { speedTestsRepo } from "./speedTestsRepo.ts";
 
 export const retentionRepo = {
   // Deletes snapshots, events and finished write jobs (with their audit rows)
@@ -17,6 +18,7 @@ export const retentionRepo = {
     writeJobs: number;
     sessions: number;
     diagSamples: number;
+    speedTests: number;
   } {
     const s = db
       .delete(snapshots)
@@ -42,6 +44,7 @@ export const retentionRepo = {
       db.delete(writeJobs).where(inArray(writeJobs.id, old)).run();
     }
     const samples = diagSamplesRepo.deleteBefore(db, now - limits.diagHistoryRetentionMs);
+    const speed = speedTestsRepo.deleteBefore(db, now - limits.speedTestRetentionMs);
     const expired = db.delete(sessions).where(lt(sessions.expiresAt, now)).run().changes;
     return {
       snapshots: s.changes,
@@ -49,6 +52,7 @@ export const retentionRepo = {
       writeJobs: old.length,
       sessions: expired,
       diagSamples: samples,
+      speedTests: speed,
     };
   },
 };

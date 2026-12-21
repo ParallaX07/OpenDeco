@@ -57,6 +57,7 @@ function setup(
     stickAfter?: number;
     // The read after the first write reports a value no write set.
     mangleAfterFirst?: boolean;
+    lineLoad?: { active(): boolean };
   } = {},
 ) {
   const state = { led: { ...FIXTURE, enable: true } as Record<string, unknown> };
@@ -90,6 +91,7 @@ function setup(
       enabledAreas: areas,
       allowUnverified: true,
       connectivityCheck: opts.check,
+      lineLoad: opts.lineLoad,
     });
   return { state, sent, make, status, gate: make() };
 }
@@ -168,6 +170,41 @@ describe("automatic rollback", () => {
     const r = await s.gate.revertChanges(jobId);
     expect(r).toMatchObject({ rollbackState: "reverted", rollbackReason: "user" });
     await until(() => s.state.led.enable === true);
+  });
+
+  it("a Revert goes out while a speed test runs, and busy() holds until its check has finished", async () => {
+    let loaded = false;
+    let release: () => void = () => {};
+    const hold = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    // The first checks (the watch) pass at once; the post-revert check waits for `release`.
+    const s = setup({
+      lineLoad: { active: () => loaded },
+      check: async () => {
+        if (calls++ >= 1 && reverted) await hold;
+        return OK;
+      },
+    });
+    let reverted = false;
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    // A speed test starts now (the gate would have refused it while this watch was open; the
+    // flag is raised directly to test the gate's side).
+    loaded = true;
+    expect(() => s.gate.submit(spec())).toThrow(GateRefusedError);
+    reverted = true;
+    const r = await s.gate.revertChanges(jobId);
+    expect(r).toMatchObject({ rollbackState: "reverted", rollbackReason: "user" });
+    await until(() => s.state.led.enable === true); // the internal restore was sent
+    expect(s.sent).toHaveLength(2);
+    // Job rows are final but the post-revert connectivity check is still running.
+    const restoreId = row(jobId).rollbackJobId!;
+    await until(() => row(restoreId).state === "done");
+    expect(writeJobsRepo.anyActive(t.db)).toBe(false);
+    expect(s.gate.busy()).not.toBeNull();
+    release();
+    await s.gate.settled();
+    await until(() => s.gate.busy() === null);
   });
 
   it("a restore that does not verify stops writes", async () => {

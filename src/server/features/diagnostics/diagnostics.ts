@@ -32,6 +32,7 @@ import type {
   TracepathResult,
 } from "../connectivity/connectivity.ts";
 import { readMeta, tryGet, type ReadResult, type Reads } from "../reads.ts";
+import type { OnuEvidence } from "./onu/service.ts";
 import { diagnoseClient, type ClientNodeFacts } from "./clientDiagnosis.ts";
 import { decide } from "./decisionTable.ts";
 import {
@@ -55,6 +56,9 @@ export type DiagnosticsDeps = {
   targets: DiagnosticsTargets;
   // The Deco's address when its own reads cannot say (DECO_HOST).
   decoHost?: string;
+  // Optional evidence for the ONU / fibre layer: a recent ONU reading, when one exists. Read
+  // only; a diagnostics run never contacts the ONU.
+  onu?: { evidence(): OnuEvidence | null };
   now?: () => number;
 };
 
@@ -208,7 +212,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): Diagnostics {
       dns: { name: targets.dnsName, deco: dnsDeco, direct: dnsDirect, isp: dnsIsp },
     };
 
-    const checks = buildChecks({ router, host });
+    const checks = buildChecks({ router, host, onu: deps.onu?.evidence() ?? null });
     const finishedAt = now();
     lastFinished = finishedAt;
     return {

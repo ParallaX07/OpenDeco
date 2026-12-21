@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseEnv as parseDotEnv } from "node:util";
 import { z } from "zod";
+import { isCanonicalIpv4 } from "../shared/lanRules.ts";
 import { isHostname, isIpv4, isIpv6 } from "../shared/probeTarget.ts";
 
 // Empty strings in .env (e.g. `DECO_EMAIL=`) mean "not set".
@@ -101,6 +102,17 @@ export const envSchema = z.object({
   DECO_PASSWORD: passwordString,
   PANEL_PASSWORD_HASH: optionalString,
   SESSION_SECRET: optionalString,
+  // Speed Test provider: Cloudflare, or off (no route, nothing sent).
+  SPEEDTEST_PROVIDER: z.enum(["cloudflare", "off"]).default("cloudflare"),
+  // ONU status read (opt-in, on-link only): an IPv4 literal and the web UI's login. All three
+  // must be set. The credentials are secrets.
+  // No leading zeros (a literal that parses one way and means another is refused).
+  ONU_HOST: optionalString.refine(
+    (v) => v === undefined || (isIpv4(v) && isCanonicalIpv4(v)),
+    "must be an IPv4 address without leading zeros",
+  ),
+  ONU_USERNAME: optionalString,
+  ONU_PASSWORD: passwordString,
   // Network Diagnostics public targets. The first IPv4 one is also the "direct" DNS resolver.
   DIAG_PUBLIC_V4: targetList("1.1.1.1,8.8.8.8", isIpv4, "IPv4 addresses"),
   DIAG_PUBLIC_V6: targetList("2606:4700:4700::1111", isIpv6, "IPv6 addresses"),
@@ -119,6 +131,8 @@ export const SECRET_KEYS = [
   "DECO_PASSWORD",
   "PANEL_PASSWORD_HASH",
   "SESSION_SECRET",
+  "ONU_USERNAME",
+  "ONU_PASSWORD",
 ] as const satisfies readonly (keyof Env)[];
 
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {

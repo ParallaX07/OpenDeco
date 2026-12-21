@@ -158,3 +158,90 @@ export const historyResultSchema = z.object({
   summary: historySummarySchema,
 });
 export type HistoryResult = z.infer<typeof historyResultSchema>;
+
+// --- Speed Test (Cloudflare, from the panel host) ---
+
+export const speedTestStatusSchema = z.enum(["ok", "partial", "rate_limited", "failed"]);
+
+export const speedTestResultSchema = z.object({
+  id: z.number().int(),
+  startedAt: z.number().int(),
+  finishedAt: z.number().int(),
+  // partial: a cap or a timeout ended it early, what was measured is kept.
+  status: speedTestStatusSchema,
+  message: z.string().nullable(),
+  latencyMs: z.number().nullable(),
+  jitterMs: z.number().nullable(),
+  downloadMbps: z.number().nullable(),
+  uploadMbps: z.number().nullable(),
+  bytes: z.number().int(),
+});
+export type SpeedTestResult = z.infer<typeof speedTestResultSchema>;
+
+export const speedTestListSchema = z.object({
+  provider: z.literal("cloudflare"),
+  // Newest first.
+  results: z.array(speedTestResultSchema),
+  running: z.boolean(),
+  // Earliest time a new run is accepted; null when one is allowed now.
+  nextAllowedAt: z.number().int().nullable(),
+});
+export type SpeedTestList = z.infer<typeof speedTestListSchema>;
+
+// --- ONU status read (opt-in, on-link only) ---
+
+export const onuStatusSchema = z.enum([
+  "ok",
+  "not_on_link", // the guard refused: nothing was sent
+  "locked", // our persisted lock after a failed login: nothing was sent
+  "onu_locked", // the ONU reports its own lockout: nothing more was sent
+  "login_failed", // one login attempt, refused or unanswered: the lock is now set
+  "unreachable", // no answer before login (nothing was risked)
+  "error", // the pages could not be read
+]);
+
+export const onuReadingSchema = z.object({
+  // G.984.3 state "O1".."O7"; O5 is the only healthy one.
+  ponState: z.string().nullable(),
+  // Seconds since the PON came up.
+  linkUpSeconds: z.number().nullable(),
+  rxDbm: z.number().nullable(),
+  txDbm: z.number().nullable(),
+  tempC: z.number().nullable(),
+  voltageMv: z.number().nullable(),
+  biasMa: z.number().nullable(),
+});
+export type OnuReading = z.infer<typeof onuReadingSchema>;
+
+export const onuResultSchema = z.object({
+  status: onuStatusSchema,
+  // Plain text for the screen; never a credential.
+  message: z.string().nullable(),
+  readAt: z.number().int(),
+  reading: onuReadingSchema.nullable(),
+});
+export type OnuResult = z.infer<typeof onuResultSchema>;
+
+export const onuGuardSchema = z.object({
+  onLink: z.boolean(),
+  // Why not (or what was matched). Names an interface, never a secret.
+  reason: z.string(),
+});
+
+export const onuStateSchema = z.object({
+  host: z.string(),
+  guard: onuGuardSchema,
+  lock: z.object({
+    locked: z.boolean(),
+    reason: z.string().nullable(),
+    lockedAt: z.number().int().nullable(),
+    // Locked and the configured password is the one that failed: unlock is refused.
+    passwordUnchanged: z.boolean(),
+  }),
+  last: onuResultSchema.nullable(),
+  nextAllowedAt: z.number().int().nullable(),
+  running: z.boolean(),
+});
+export type OnuState = z.infer<typeof onuStateSchema>;
+
+export const onuUnlockBodySchema = z.object({ acknowledge: z.literal(true) });

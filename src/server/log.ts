@@ -20,6 +20,13 @@ export function registerSecrets(env: Partial<Pick<Env, (typeof SECRET_KEYS)[numb
     if (escaped !== value) secrets.add(escaped);
     // The email is trimmed and lowercased before it is sent to the router.
     if (key === "DECO_EMAIL") secrets.add(value.trim().toLowerCase());
+    // The ONU login form carries the password as base64.
+    if (key === "ONU_PASSWORD") {
+      const b64 = Buffer.from(value, "utf8").toString("base64");
+      secrets.add(b64);
+      // As the URL-encoded form body carries it ("=" padding, "+" and "/").
+      secrets.add(encodeURIComponent(b64));
+    }
   }
 }
 

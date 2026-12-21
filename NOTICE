@@ -11,6 +11,9 @@ This project ports or adapts code and protocol knowledge from:
 - Zoogara/deco-network-optimize — MIT License — https://github.com/Zoogara/deco-network-optimize
 - roquerodrigo/tplink-deco-api — MIT License — https://github.com/roquerodrigo/tplink-deco-api
 - shadcn/ui — MIT License — https://github.com/shadcn-ui/ui (generated UI components)
+- cloudflare/speedtest — MIT License — https://github.com/cloudflare/speedtest
+- numanx11/ha-ONU vendor-ont — MIT License — https://github.com/numanx11/ha-ONU vendor-ont
+- M4t30A/ONU vendor-gpon-inspector — MIT License — https://github.com/M4t30A/ONU vendor-gpon-inspector
 - cn — MIT License — https://github.com/shadcn-ui/cn (class-name merging helper)
 
 Ported files keep their original copyright and licence notice at the top. See docs/reuse.md for
@@ -27,3 +30,12 @@ Files ported or copied (details in docs/reuse.md):
   Go to TypeScript). The licence text is at https://www.apache.org/licenses/LICENSE-2.0.
 - src/server/deco/transport.ts also follows the ssh2 setup of PedroGrilo/tplink-deco-dashboard
   (server/deco/tmp.ts). Copyright (c) 2026 Pedro Grilo. MIT License.
+- src/server/features/diagnostics/speedtest.ts: the measurement method follows cloudflare/speedtest
+  (BandwidthEngine, defaultConfig), rewritten for Node. Copyright (c) 2023 Cloudflare, Inc. MIT
+  License. Permission is granted, free of charge, to use, copy, modify and distribute it, provided
+  this copyright and permission notice is kept. It is provided "as is", without warranty of any kind.
+- src/server/features/diagnostics/onu/client.ts and parse.ts: the login flow, page names and field
+  positions follow numanx11/ha-ONU vendor-ont (Copyright (c) numanx11) and M4t30A/ONU vendor-gpon-inspector
+  (Copyright (c) M4t30A), both MIT License, rewritten in TypeScript. Permission is granted, free of
+  charge, to use, copy, modify and distribute them, provided their copyright and permission notice is
+  kept. They are provided "as is", without warranty of any kind.

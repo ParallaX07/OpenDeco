@@ -30,9 +30,10 @@ ENV NODE_ENV=production \
   CLIENT_DIR=/app/dist/client
 WORKDIR /app
 # ping and tracepath for the connectivity check and Network Diagnostics. ping needs
-# NET_RAW (Docker's default; see compose.yaml); tracepath needs no privilege.
+# NET_RAW (Docker's default; see compose.yaml); tracepath needs no privilege. iproute2 gives the
+# ONU on-link guard its `ip route get` (a local lookup).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends iputils-ping iputils-tracepath \
+  && apt-get install -y --no-install-recommends iputils-ping iputils-tracepath iproute2 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist/server ./dist/server

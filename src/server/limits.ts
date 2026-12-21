@@ -183,6 +183,52 @@ const values = {
   // Range when the request gives none, and the longest one served.
   diagHistoryDefaultRangeMs: DAY,
 
+  // --- Speed Test (Cloudflare, from the panel host; diagnostics.md 4) ---
+  // User-triggered only. Caps per run: bytes moved (both directions), time per request, time per
+  // run. ceiling: 150 MB covers the planned steps with room for one extra 25 MB step per
+  // direction; a faster line would need a bigger cap before it shows its true speed.
+  speedTestMaxBytes: 150_000_000,
+  speedTestRequestTimeoutMs: 15 * SECOND,
+  speedTestRunTimeoutMs: 60 * SECOND,
+  // At least this long between the end of one run and the start of the next (5 minutes).
+  speedTestMinGapMs: 5 * MINUTE,
+  speedTestLatencySamples: 10,
+  // A step ends the direction's growth when its requests all finish under this (then the next
+  // size runs); requests shorter than speedTestIgnoreUnderMs are too short to time (the
+  // library ignores under 10 ms).
+  speedTestFastRequestMs: SECOND,
+  speedTestIgnoreUnderMs: 10,
+  // Percentiles of the library's defaults: latency 0.5 (median), bandwidth 0.9.
+  speedTestLatencyPercentile: 0.5,
+  speedTestBandwidthPercentile: 0.9,
+  // On HTTP 429 wait retry-after (this when missing) once per run; a longer ask than the
+  // max stops the run instead.
+  speedTestDefaultRetryAfterMs: 5 * SECOND,
+  speedTestMaxRetryAfterMs: 30 * SECOND,
+  speedTestRetentionMs: 180 * DAY,
+  // How many past runs the API returns.
+  speedTestListMax: 20,
+
+  // --- ONU status read (ONU vendor ONU web UI, on-link only; diagnostics.md 3) ---
+  // One HTTP request to the ONU. ceiling: it is on the same wire, so a few seconds is a hang.
+  onuRequestTimeoutMs: 8 * SECOND,
+  // The whole read (login, three pages, logout).
+  onuRunTimeoutMs: 40 * SECOND,
+  // The ONU allows one admin web session: user-triggered reads, this far apart.
+  onuMinReadGapMs: 30 * SECOND,
+  // A page larger than this is not a status page.
+  onuMaxBodyBytes: 1_000_000,
+  // `ip route get` (a local lookup, no packet leaves the host).
+  onuRouteLookupTimeoutMs: 3 * SECOND,
+  // A reading older than this is not used as evidence in a diagnostics run.
+  onuEvidenceMaxAgeMs: 10 * MINUTE,
+  // Rx power (dBm): outside fail is a fault (GPON class B+ works to about -27, overloads near
+  // -8); outside warn is marginal (M4t30A's "optimal" window).
+  onuRxFailMinDbm: -27,
+  onuRxFailMaxDbm: -8,
+  onuRxWarnMinDbm: -25,
+  onuRxWarnMaxDbm: -12,
+
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).

@@ -111,6 +111,30 @@ function explain(c: DiagCheck, all: readonly DiagCheck[]): Text {
       };
 
     case "pppoe":
+      if (c.id === "onu") {
+        const rx = str(c, "rxDbm");
+        return reason === "pon_state"
+          ? {
+              title: "The ONU has no fibre link",
+              explanation: `The ONU reports PON state ${str(c, "ponState")}, not O5 (operation). The fibre is not carrying a working link: ${c.evidence}.`,
+              advice: [
+                "Look for a red or blinking LOS light on the ONU and check the fibre connector.",
+                "Restart the ONU, wait two minutes, then run again.",
+                "If it stays down, contact your ISP about the fibre line.",
+              ],
+            }
+          : {
+              title:
+                c.status === "fail"
+                  ? "The fibre signal is too weak or too strong"
+                  : "The fibre signal is marginal",
+              explanation: `The ONU receives ${rx} dBm. ${c.evidence}.`,
+              advice: [
+                "Check that the fibre connector is clean and fully seated, and the cable is not bent sharply.",
+                "If it stays out of range, contact your ISP about the fibre line.",
+              ],
+            };
+      }
       if (reason === "bad_credentials") {
         return {
           title: "Invalid Username or Password",

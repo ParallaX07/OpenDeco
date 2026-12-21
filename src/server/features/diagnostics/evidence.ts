@@ -19,6 +19,7 @@ import { limits } from "../../limits.ts";
 import type { HostNet } from "../../gate/lanBody.ts";
 import { PEER_TYPES } from "../connectivity/connectivity.ts";
 import type { DnsLookup, PingStats, TracepathResult } from "../connectivity/connectivity.ts";
+import type { OnuEvidence } from "./onu/service.ts";
 import { NODE_CAUSES, pppoeErrorText, PPPOE_BAD_CREDENTIALS } from "./appWording.ts";
 
 export type RouterFacts = {
@@ -53,7 +54,8 @@ export type HostFacts = {
   };
 };
 
-export type Inputs = { router: RouterFacts; host: HostFacts };
+// onu: a recent ONU status reading (opt-in, on-link only); absent = no ONU evidence at all.
+export type Inputs = { router: RouterFacts; host: HostFacts; onu?: OnuEvidence | null };
 
 type OkStats = Extract<PingStats, { status: "ok" }>;
 const isOk = (s: PingStats | null | undefined): s is OkStats => s?.status === "ok";
@@ -141,7 +143,7 @@ const ISP_MSGS = new Set([
   "with_ip_pptp",
 ]);
 
-export function buildChecks({ router, host }: Inputs): DiagCheck[] {
+export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
   const out: DiagCheck[] = [];
   const devices = router.devices?.device_list ?? [];
   const master = devices.find((d) => d.role === "master");
@@ -317,6 +319,9 @@ export function buildChecks({ router, host }: Inputs): DiagCheck[] {
             ),
     );
   }
+
+  // --- 5a ONU / fibre (only with a recent reading; sorted before the WAN session) ---
+  if (onu) out.push(onuCheck(onu));
 
   // --- 5 PPPoE / WAN session ---
   {
@@ -677,4 +682,47 @@ export function buildChecks({ router, host }: Inputs): DiagCheck[] {
   }
 
   return out;
+}
+
+const PON_STATE_NAMES: Record<string, string> = {
+  O1: "initial",
+  O2: "standby",
+  O3: "serial number",
+  O4: "ranging",
+  O5: "operation",
+  O6: "intermittent LOS",
+  O7: "emergency stop",
+};
+
+// The ONU's PON state and received optical power (diagnostics.md 3.3, 6 row 6). Only O5 is healthy;
+// Rx outside the receiver's range fails, outside the "optimal" window warns.
+function onuCheck(onu: OnuEvidence): DiagCheck {
+  const { ponState, rxDbm, txDbm } = onu;
+  const parts = [
+    ponState
+      ? `PON ${ponState}${PON_STATE_NAMES[ponState] ? ` (${PON_STATE_NAMES[ponState]})` : ""}`
+      : null,
+    rxDbm !== null ? `Rx ${rxDbm} dBm` : null,
+    txDbm !== null ? `Tx ${txDbm} dBm` : null,
+  ].filter((p): p is string => p !== null);
+  const rxBad =
+    rxDbm !== null && (rxDbm < limits.onuRxFailMinDbm || rxDbm > limits.onuRxFailMaxDbm);
+  const rxWarn =
+    rxDbm !== null && (rxDbm < limits.onuRxWarnMinDbm || rxDbm > limits.onuRxWarnMaxDbm);
+  const stateBad = ponState !== null && ponState !== "O5";
+  const status: CheckStatus =
+    stateBad || rxBad
+      ? "fail"
+      : rxWarn
+        ? "warn"
+        : ponState === null && rxDbm === null
+          ? "unknown"
+          : "pass";
+  return check("onu", "pppoe", status, "ONU / fibre", parts.join(", ") || "No reading", {
+    ponState,
+    rxDbm,
+    txDbm,
+    readAt: onu.readAt,
+    reason: stateBad ? "pon_state" : rxBad || rxWarn ? "rx_power" : "",
+  });
 }

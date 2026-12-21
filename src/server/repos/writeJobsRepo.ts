@@ -124,6 +124,24 @@ export const writeJobsRepo = {
       .get();
   },
 
+  // Any job in flight or any watched write still waiting for Keep Changes or Revert (whoever's).
+  anyActive(db: Db): boolean {
+    return (
+      db
+        .select({ id: writeJobs.id })
+        .from(writeJobs)
+        .where(inArray(writeJobs.state, [...IN_FLIGHT]))
+        .limit(1)
+        .all().length > 0 ||
+      db
+        .select({ id: writeJobs.id })
+        .from(writeJobs)
+        .where(eq(writeJobs.rollbackState, "pending"))
+        .limit(1)
+        .all().length > 0
+    );
+  },
+
   listRollbackPending(db: Db): WriteJobRow[] {
     return db
       .select()

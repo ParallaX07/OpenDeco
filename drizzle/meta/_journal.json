@@ -71,6 +71,13 @@
       "when": 1797872477602,
       "tag": "0009_needy_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797873593316,
+      "tag": "0010_zippy_loki",
+      "breakpoints": true
     }
   ]
 }

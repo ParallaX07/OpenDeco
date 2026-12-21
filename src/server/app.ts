@@ -12,6 +12,10 @@ import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountLanRoutes } from "./features/lan/routes.ts";
 import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
 import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
+import { mountOnuRoutes } from "./features/diagnostics/onu/routes.ts";
+import type { Onu } from "./features/diagnostics/onu/service.ts";
+import type { SpeedTest } from "./features/diagnostics/speedtest.ts";
+import { mountSpeedTestRoutes } from "./features/diagnostics/speedtestRoutes.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
@@ -53,6 +57,10 @@ export type AppOptions = {
   reads?: Reads;
   // Network Diagnostics (createWiring). Its routes are mounted only when given.
   diagnostics?: Diagnostics;
+  // Speed Test (Cloudflare) and the ONU status read: each mounted only when given
+  // (SPEEDTEST_PROVIDER not off; ONU_HOST and its login set).
+  speedtest?: SpeedTest;
+  onu?: Onu;
   // The panel host's own MACs and IPs for the block guard (the OS's by
   // default), and the request-address reader. Tests only.
   hostIdentity?: HostSource;
@@ -102,6 +110,8 @@ export function createApp(env: Env, options: AppOptions = {}) {
     mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
     if (options.diagnostics)
       mountDiagnosticsRoutes(app, { diagnostics: options.diagnostics, db, now });
+    if (options.speedtest) mountSpeedTestRoutes(app, options.speedtest);
+    if (options.onu) mountOnuRoutes(app, options.onu);
     const submit = options.gate?.submit?.bind(options.gate);
     mountClientRoutes(app, {
       reads,
