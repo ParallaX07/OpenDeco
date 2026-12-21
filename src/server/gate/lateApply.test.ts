@@ -7,7 +7,20 @@ import { createGate } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
 import { overrideLimits } from "../testing/limits.ts";
 
-async function runWith(appliesOnRead: number, area = "nat") {
+type Opts = {
+  area?: string;
+  write?: string;
+  read?: string;
+  // the value the n-th read after the write returns (1 = the first read-back); throws on "throw"
+  after: (n: number, sent: unknown[]) => Record<string, unknown> | "throw";
+  before?: Record<string, unknown>;
+  paths?: string[];
+  expected?: Record<string, unknown>;
+  disruptive?: boolean;
+  verifyOnly?: boolean;
+};
+
+async function run(o: Opts) {
   const t = makeTempDb();
   const restore = overrideLimits({
     minRequestGapMs: 0,
@@ -16,20 +29,23 @@ async function runWith(appliesOnRead: number, area = "nat") {
     lanReadbackSettleMs: 5,
     lanReadbackTries: 3,
   });
-  let wrote = false;
+  const area = o.area ?? "nat";
+  const sent: unknown[] = [];
   let readsAfter = 0;
   const gate = createGate({
     db: t.db,
     port: {
       read: async () => {
-        if (!wrote) return { enable: true };
-        return { enable: ++readsAfter < appliesOnRead };
+        if (sent.length === 0) return o.before ?? { enable: true };
+        const v = o.after(++readsAfter, sent);
+        if (v === "throw") throw new Error("link closed");
+        return v;
       },
-      write: async () => void (wrote = true),
+      write: async (_name: string, body: unknown) => void sent.push(body),
     } as never,
     mode: "fake",
     session: {
-      status: () => ({ readOnly: false, firmware: null }) as never,
+      status: () => ({ readOnly: false, firmware: null, pinnedFingerprint: null }) as never,
       probeReachable: async () => true,
     },
     lockout: createLockout(),
@@ -37,21 +53,27 @@ async function runWith(appliesOnRead: number, area = "nat") {
     allowUnverified: true,
   });
   try {
+    const paths = o.paths ?? ["enable"];
     const job = await gate.submit({
       area,
-      write: "UPNP_SET",
-      read: "UPNP_GET",
-      body: { operation: "set", params: { enable: false } },
-      paths: ["enable"],
-      restore: () => ({ operation: "set", params: { enable: true } }),
+      write: o.write ?? "UPNP_SET",
+      read: o.read ?? "UPNP_GET",
+      body: { operation: "set", params: o.expected ?? { enable: false } },
+      paths,
+      ...(o.expected && { expected: o.expected }),
+      disruptive: o.disruptive,
+      restore: () => ({ operation: "set", params: o.before ?? { enable: true } }),
     }).finished;
-    return { job, readsAfter, stopped: gate.writesStopped() };
+    await gate.settled?.();
+    return { job, readsAfter, sent, stopped: gate.writesStopped() };
   } finally {
     restore();
     t.cleanup();
   }
 }
 
+const runWith = (appliesOnRead: number, area = "nat") =>
+  run({ area, after: (n) => ({ enable: n < appliesOnRead }) });
 describe("late-applying writes", () => {
   it("reads again until the change shows up", async () => {
     const r = await runWith(3);
@@ -64,6 +86,82 @@ describe("late-applying writes", () => {
     expect(r.job.state).toBe("failed");
     expect(r.job.error).toMatch(/not applied/);
     expect(r.readsAfter).toBe(4); // the first read-back + lanReadbackTries
+    expect(r.stopped).not.toBeNull();
+  });
+
+  it("does not loop when the first read-back already matches", async () => {
+    const r = await run({ after: () => ({ enable: false }) });
+    expect(r.job.state).toBe("done");
+    expect(r.readsAfter).toBe(1);
+  });
+
+  it("does not loop when the value moved to something unexpected", async () => {
+    const r = await run({
+      before: { a: 1, b: 1 },
+      paths: ["a", "b"],
+      expected: { a: 2, b: 2 },
+      disruptive: true,
+      after: () => ({ a: 3, b: 1 }),
+    });
+    expect(r.readsAfter).toBe(1);
+    expect(r.job.state).toBe("failed");
+  });
+
+  it("a read failure ends the wait, and a bare write is then not applied", async () => {
+    const r = await run({ after: (n) => (n === 1 ? { enable: true } : "throw") });
+    expect(r.job.state).toBe("failed");
+    expect(r.job.error).toMatch(/not applied/);
+    expect(r.readsAfter).toBe(2);
+    expect(r.stopped).not.toBeNull();
+  });
+
+  it("waits through a part-way read-back of a non-disruptive write", async () => {
+    const r = await run({
+      before: { a: 1, b: 1 },
+      paths: ["a", "b"],
+      expected: { a: 2, b: 2 },
+      after: (n) => (n < 3 ? { a: 2, b: 1 } : { a: 2, b: 2 }),
+    });
+    expect(r.job.state, r.job.error ?? undefined).toBe("done");
+    expect(r.readsAfter).toBe(3);
+  });
+
+  it("does not wait on a part-way read-back of a disruptive write", async () => {
+    const r = await run({
+      before: { a: 1, b: 1 },
+      paths: ["a", "b"],
+      expected: { a: 2, b: 2 },
+      disruptive: true,
+      after: (n) => (n < 3 ? { a: 2, b: 1 } : { a: 2, b: 2 }),
+    });
+    expect(r.readsAfter).toBe(1);
+    expect(r.job.state).toBe("failed");
+  });
+
+  it("waits for a restore too", async () => {
+    // part-way forward write -> the gate restores; the restore shows only on the third read after it
+    let restoreReads = 0;
+    const r = await run({
+      before: { a: 1, b: 1 },
+      paths: ["a", "b"],
+      expected: { a: 2, b: 2 },
+      after: (_n, sent) =>
+        sent.length < 2 || ++restoreReads < 3 ? { a: 2, b: 3 } : { a: 1, b: 1 },
+    });
+    expect(r.job.state, r.job.error ?? undefined).toBe("restored");
+    expect(r.sent.length).toBe(2); // the write, then the restore
+    expect(restoreReads).toBe(3);
+  });
+
+  it("a restore that never lands stops writes", async () => {
+    const r = await run({
+      before: { a: 1, b: 1 },
+      paths: ["a", "b"],
+      expected: { a: 2, b: 2 },
+      after: () => ({ a: 2, b: 3 }),
+    });
+    expect(r.job.state).toBe("failed");
+    expect(r.job.error).toMatch(/restore did not verify/);
     expect(r.stopped).not.toBeNull();
   });
 });

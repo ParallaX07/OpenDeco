@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AUTO_REVERT_NOTE } from "@shared/cadence";
+import { AUTO_REVERT_NOTE, LATE_APPLY_NOTE } from "@shared/cadence";
 import {
   LAN_IP_CONFIRM,
   lanIpFieldsSchema,
@@ -136,6 +136,7 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
               this connection. Stay on Ethernet and keep the Deco app ready on a phone.
             </p>
             <p>{AUTO_REVERT_NOTE}</p>
+            <p>{LATE_APPLY_NOTE}</p>
           </div>
         }
         expected={LAN_IP_CONFIRM}

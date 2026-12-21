@@ -31,7 +31,10 @@ const DHCP_OLD = {
   ip_amount_in_use: 5,
 };
 
-function memoryDeco(initial: Record<string, unknown> = {}, migrate = true) {
+// `hold`: the first write lands only after that many reads of its target (Infinity: never), as a
+// Deco that applies late; `readsFail`: reads of the target then throw once, on the second read after the write.
+type Hold = { hold?: number; readsFail?: boolean };
+function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late: Hold = {}) {
   const state = new Map<string, any>();
   const sent: { name: string; body: WriteBody }[] = [];
   const get = (name: string) => {
@@ -40,13 +43,35 @@ function memoryDeco(initial: Record<string, unknown> = {}, migrate = true) {
     }
     return state.get(name);
   };
+  let held: { target: string; value: unknown; left: number } | null = null;
+  let heldDone = false;
+  let readsAfterHeld = 0;
   const port: RouterPort = {
     async read(name) {
       await Promise.resolve();
+      if (held && held.target === name) {
+        readsAfterHeld++;
+        if (late.readsFail && readsAfterHeld === 2) throw new Error("link closed");
+        if (--held.left < 0) {
+          state.set(name, held.value);
+          held = null;
+        }
+      }
       return structuredClone(get(name));
     },
     async write(name, body) {
       sent.push({ name, body: structuredClone(body) });
+      if (late.hold !== undefined && !heldDone) {
+        heldDone = true;
+        const applier = WRITE_APPLIERS[getEntry(name)!.opcode]!;
+        const target = readName(applier.read);
+        held = {
+          target,
+          value: applier.apply(structuredClone(get(target)), structuredClone(body.params)),
+          left: late.hold,
+        };
+        return;
+      }
       const applier = WRITE_APPLIERS[getEntry(name)!.opcode]!;
       const target = readName(applier.read);
       state.set(target, applier.apply(structuredClone(get(target)), structuredClone(body.params)));
@@ -73,6 +98,8 @@ beforeEach(() => {
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 20,
     rollbackBootGraceMs: 60_000,
+    lanReadbackSettleMs: 5,
+    lanReadbackTries: 3,
   });
 });
 afterEach(() => {
@@ -88,9 +115,10 @@ async function mk(
     nets?: HostNet[];
     migrate?: boolean;
     ok?: () => boolean;
+    late?: Hold;
   } = {},
 ) {
-  const deco = memoryDeco(opts.initial, opts.migrate);
+  const deco = memoryDeco(opts.initial, opts.migrate, opts.late);
   const session = stubSession();
   // The session follows the Deco to its new address, as the real one does.
   let aimedAt = "192.168.68.1";
@@ -517,5 +545,39 @@ describe("LAN IP", () => {
     expect((await job.finished).state).toBe("failed");
     expect(row(job.jobId).error).toMatch(/cannot follow the Deco/);
     expect(deco.sent).toHaveLength(0);
+  });
+});
+
+describe("a DHCP write the Deco applies late or never", () => {
+  it("is kept when it lands within the wait", async () => {
+    const { api, deco } = await mk({ late: { hold: 2 } });
+    const res = await dhcp(api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "done");
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("never landing: the snapshot is sent back and writes stop, not a bare not-applied", async () => {
+    const { api, deco, gate } = await mk({ late: { hold: Infinity } });
+    const res = await dhcp(api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    expect(row(jobId).error).toMatch(/not applied/);
+    await until(() => deco.sent.length === 2);
+    expect(deco.sent[1]).toEqual({
+      name: "DHCP_SET",
+      body: { operation: "set", params: DHCP_OLD },
+    });
+    await until(() => gate.writesStopped() !== undefined);
+  });
+
+  it("a read failing mid-wait gets the same undo and stop", async () => {
+    const { api, deco, gate } = await mk({ late: { hold: Infinity, readsFail: true } });
+    const res = await dhcp(api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    expect(row(jobId).error).toMatch(/read-back failed while waiting/);
+    await until(() => deco.sent.length === 2);
+    await until(() => gate.writesStopped() !== undefined);
   });
 });

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AUTO_REVERT_NOTE } from "@shared/cadence";
+import { AUTO_REVERT_NOTE, LATE_APPLY_NOTE } from "@shared/cadence";
 import { ipv4ToInt } from "@shared/ipv4";
 import { dhcpRangeProblems } from "@shared/lanRules";
 import {
@@ -208,6 +208,7 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
               keep the Deco app ready on a phone.
             </p>
             <p>{AUTO_REVERT_NOTE}</p>
+            <p>{LATE_APPLY_NOTE}</p>
             <p>
               The check cannot see a bad range or a bad DNS server: devices only pick them up when
               their lease renews. Before you choose Keep Changes, reconnect one test device (turn

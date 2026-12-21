@@ -748,24 +748,27 @@ export function createGate(deps: GateDeps): Gate {
       }
     }
     // The NAT, DDNS, Static Routing and LAN/DHCP writes apply after the Deco answers (job 63):
-    // a read-back that still shows the snapshot is read again a few times before it counts.
-    for (
-      let tries = 0;
-      bad.length > 0 &&
-      tries < limits.lanReadbackTries &&
-      !verifyOnly &&
-      !job.restoreAttempted &&
-      LATE_APPLY_AREAS.has(job.area) &&
-      paths.every((p) => sameAt(p, after[p], before[p]));
-      tries++
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, limits.lanReadbackSettleMs));
-      try {
-        current = await port.read(job.readName, { existingLinkOnly: true });
-        after = pickPaths(current, paths);
-        bad = mismatches(after, expected);
-      } catch {
-        break; // keep the last read-back: it decides
+    // a read-back that has not settled is read again a few times before it counts. It has not
+    // settled when it still shows the snapshot on every path, when a non-disruptive write is
+    // part-way (some path already at the value it set), or when it is a restore (which must
+    // reach the snapshot). A failed read ends the loop: the last read-back decides.
+    let settleReadFailed: string | null = null;
+    if (LATE_APPLY_AREAS.has(job.area) && !verifyOnly) {
+      const unsettled = () =>
+        bad.length > 0 &&
+        (job.restoreAttempted ||
+          paths.every((p) => sameAt(p, after[p], before[p])) ||
+          (!job.disruptive && paths.some((p) => sameAt(p, after[p], expected[p]))));
+      for (let tries = 0; tries < limits.lanReadbackTries && unsettled(); tries++) {
+        await new Promise((resolve) => setTimeout(resolve, limits.lanReadbackSettleMs));
+        try {
+          current = await port.read(job.readName, { existingLinkOnly: true });
+          after = pickPaths(current, paths);
+          bad = mismatches(after, expected);
+        } catch (err) {
+          settleReadFailed = errorText(err);
+          break;
+        }
       }
     }
     let customBad =
@@ -833,6 +836,14 @@ export function createGate(deps: GateDeps): Gate {
     // Still the snapshot value on every path: the write did not take, so there
     // is nothing to put back and no reason to send another write.
     if (paths.every((p) => sameAt(p, after[p], before[p]))) {
+      // A late-applying write that may still land (DHCP server, LAN IP): never leave it
+      // bare. Send the snapshot back so a later landing cannot strand the network, then stop.
+      if (LATE_APPLY_AREAS.has(job.area) && undoable(job)) {
+        const why2 = settleReadFailed
+          ? `not applied: ${why} (a read-back failed while waiting: ${settleReadFailed})`
+          : `not applied: ${why}`;
+        return failThenUndo(job, why2, after, current);
+      }
       // ceiling: every "not applied" stops writes. One sample only (LED): the
       // read-after-ACK delay measured 1.1 s on the M4. Relax to disruptive-only
       // after one more write type shows the same.

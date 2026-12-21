@@ -75,6 +75,12 @@ export const IPV6_ROLLBACK_TIMING = timing(IPV6_ROLLBACK_SETTLE_MS, IPV6_ROLLBAC
 // The sentence every watched-write confirm dialog ends with.
 export const AUTO_REVERT_NOTE = `The change reverts automatically if the connection check fails, or if nobody presses Keep Changes within ${ROLLBACK_CONFIRM_MS / 1000} seconds.`;
 
+// The LAN IP and DHCP writes apply after the Deco answers: the gate re-reads for up to a minute
+// (limits.lanReadbackSettleMs x lanReadbackTries) before the connection check and the Keep
+// Changes countdown start. If the change never shows, the old settings are sent back.
+export const LATE_APPLY_NOTE =
+  "The Deco can take up to a minute to apply this change. The connection check and the countdown start after that. If the change never shows up, the old settings are sent back and writes stop.";
+
 // The same for IPv6 changes, with their windows; `ownAccount`: the change sends its own
 // PPPoE login, which gets the generic windows.
 export const ipv6AutoRevertNote = (ownAccount = false): string =>
