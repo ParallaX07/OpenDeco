@@ -182,6 +182,15 @@ const values = {
   diagHistoryMaxPoints: 500,
   // Range when the request gives none. The longest one served is diagHistoryRetentionMs.
   diagHistoryDefaultRangeMs: DAY,
+  // live:diagnostics stops its watch phase after this long (--max-minutes overrides).
+  // ceiling: a cable-pull test takes a few minutes; 20 min bounds a forgotten run.
+  liveDiagWatchMaxMs: 20 * MINUTE,
+  // Longest watch --max-minutes may ask for.
+  // ceiling: 4 h; a session held that long keeps the Deco's one admin slot from the app.
+  // Revisit only for an overnight outage hunt.
+  liveDiagWatchCapMs: 4 * 60 * MINUTE,
+  // How often the script looks for the operator's `ready` before logging in (no router traffic).
+  liveDiagReadyPollMs: SECOND,
 
   // --- Speed Test (Cloudflare, from the panel host; diagnostics.md 4) ---
   // User-triggered only. Caps per run: bytes moved (both directions), time per request, time per
