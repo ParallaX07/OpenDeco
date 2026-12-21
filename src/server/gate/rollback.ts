@@ -38,9 +38,14 @@ export function rollbackWindows(
   name: string | undefined,
   ownAccount = false,
 ): { confirmMs: number; settleMs: number } {
-  return name === "IPV6_SET" && !ownAccount
-    ? { confirmMs: limits.ipv6RollbackConfirmMs, settleMs: limits.ipv6RollbackCheckSettleMs }
-    : { confirmMs: limits.rollbackConfirmMs, settleMs: limits.rollbackCheckSettleMs };
+  if (name === "IPV6_SET" && !ownAccount) {
+    return { confirmMs: limits.ipv6RollbackConfirmMs, settleMs: limits.ipv6RollbackCheckSettleMs };
+  }
+  // LAN IP and DHCP server: the Deco applies them late, so Keep is asked only after the late-apply check.
+  if (name === "LAN_IP_SET" || name === "DHCP_SET") {
+    return { confirmMs: limits.lanRollbackConfirmMs, settleMs: limits.rollbackCheckSettleMs };
+  }
+  return { confirmMs: limits.rollbackConfirmMs, settleMs: limits.rollbackCheckSettleMs };
 }
 
 // Whether an IPV6_SET job sent a PPPoE login of its own: any request with wan.user_info

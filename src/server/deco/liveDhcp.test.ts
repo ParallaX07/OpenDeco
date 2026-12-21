@@ -60,6 +60,9 @@ beforeEach(async () => {
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 30,
     liveKeepPollMs: 10,
+    lanLateApplyWaitMs: 120,
+    lanRollbackConfirmMs: 520, // late-apply wait + rollbackConfirmMs
+    lanLateWatchGapMs: 10,
   });
   const base = loadFixtures();
   fake = await startFakeDeco({ fixtures: { reads: base.reads, tdp: base.tdp } });
@@ -115,8 +118,8 @@ describe("live:dhcp refusals (nothing is read or sent)", () => {
       { step: "lan-ip-change" },
       { step: "dhcp-dns" },
       { step: "dhcp-dns", dns1: "nope" },
-      { step: "dhcp-dns", dns1: "1.1.1.1", dns2: "x" },
-      { step: "dhcp-writeback", dns1: "1.1.1.1" },
+      { step: "dhcp-dns", dns1: "203.0.113.2", dns2: "x" },
+      { step: "dhcp-writeback", dns1: "203.0.113.2" },
       { step: "dhcp-writeback", yes: false },
       { step: "dhcp-writeback", confirm: undefined },
       { step: "dhcp-writeback", confirm: "lan-ip" },
@@ -176,18 +179,18 @@ describe("live:dhcp steps", () => {
   });
 
   it("dhcp-dns kept, then dhcp-dns-restore puts the values before it back", async () => {
-    const dns = await run({ step: "dhcp-dns", dns1: "1.1.1.1", dns2: "9.9.9.9" });
+    const dns = await run({ step: "dhcp-dns", dns1: "203.0.113.2", dns2: "203.0.113.1" });
     expect(dns.exitCode).toBe(0);
     expect(dns.bodies).toEqual([
-      { operation: "set", params: { ...POOL, dns1: "1.1.1.1", dns2: "9.9.9.9" } },
+      { operation: "set", params: { ...POOL, dns1: "203.0.113.2", dns2: "203.0.113.1" } },
     ]);
     expect(lines.join("\n")).toMatch(
-      /reconnect one test device.*Primary DNS 1\.1\.1\.1 and Secondary 9\.9\.9\.9/s,
+      /reconnect one test device.*Primary DNS 203\.0\.113\.2 and Secondary 203\.0\.113\.1/s,
     );
-    expect(dnsNow()).toEqual(["1.1.1.1", "9.9.9.9"]);
+    expect(dnsNow()).toEqual(["203.0.113.2", "203.0.113.1"]);
     expect(record(dns)).toMatchObject({ decision: "kept", dnsBefore: { dns1: "", dns2: "" } });
     // a second change before the restore would lose the original values
-    expect((await run({ step: "dhcp-dns", dns1: "8.8.8.8" })).exitCode).toBe(2);
+    expect((await run({ step: "dhcp-dns", dns1: "203.0.113.2" })).exitCode).toBe(2);
 
     const back = await run({ step: "dhcp-dns-restore" });
     expect(back.exitCode).toBe(0);
@@ -195,22 +198,25 @@ describe("live:dhcp steps", () => {
     expect(dnsNow()).toEqual(["", ""]);
     // nothing is open any more
     expect((await run({ step: "dhcp-dns-restore" })).exitCode).toBe(2);
-    expect((await run({ step: "dhcp-dns", dns1: "8.8.8.8" })).exitCode).toBe(0);
+    expect((await run({ step: "dhcp-dns", dns1: "203.0.113.2" })).exitCode).toBe(0);
   });
 
   it("dhcp-dns without --dns2 keeps the current Secondary DNS", async () => {
-    Object.assign(fake!.readState(OP_DHCP_GET) as object, { dns2: "9.9.9.9" });
-    writeFileSync(caps, "| DHCP DNS (last recorded) | Primary auto / Secondary 9.9.9.9 | x |\n");
-    const r = await run({ step: "dhcp-dns", dns1: "1.1.1.1" });
+    Object.assign(fake!.readState(OP_DHCP_GET) as object, { dns2: "203.0.113.1" });
+    writeFileSync(
+      caps,
+      "| DHCP DNS (last recorded) | Primary auto / Secondary 203.0.113.1 | x |\n",
+    );
+    const r = await run({ step: "dhcp-dns", dns1: "203.0.113.2" });
     expect(r.bodies).toEqual([
-      { operation: "set", params: { ...POOL, dns1: "1.1.1.1", dns2: "9.9.9.9" } },
+      { operation: "set", params: { ...POOL, dns1: "203.0.113.2", dns2: "203.0.113.1" } },
     ]);
   });
 
   it("answering revert sends the old values back, and there is then nothing to restore", async () => {
     const r = await run({
       step: "dhcp-dns",
-      dns1: "1.1.1.1",
+      dns1: "203.0.113.2",
       ask: async (q) => (q.startsWith("keep") ? "revert" : ""),
     });
     expect(r.exitCode).toBe(0);
@@ -221,7 +227,7 @@ describe("live:dhcp steps", () => {
   });
 
   it("dhcp-dns-restore refuses when the DNS is no longer what the kept change set", async () => {
-    expect((await run({ step: "dhcp-dns", dns1: "1.1.1.1" })).exitCode).toBe(0);
+    expect((await run({ step: "dhcp-dns", dns1: "203.0.113.2" })).exitCode).toBe(0);
     Object.assign(fake!.readState(OP_DHCP_GET) as object, { dns1: "8.8.4.4" });
     const r = await run({ step: "dhcp-dns-restore" });
     expect(r.exitCode).toBe(1);
@@ -231,7 +237,7 @@ describe("live:dhcp steps", () => {
 
   it("a write that does not stick ends STOPPED, reverts what it can and really stops the gate", async () => {
     fake!.set({ writesStick: false });
-    const r = await run({ step: "dhcp-dns", dns1: "1.1.1.1" });
+    const r = await run({ step: "dhcp-dns", dns1: "203.0.113.2" });
     expect(r.exitCode).toBe(1);
     expect(lines.join("\n")).toMatch(/STOPPED/);
     expect(policyRepo.stopped(t.db)).toBeTruthy();
@@ -252,10 +258,10 @@ describe("live:dhcp steps", () => {
 describe("live:dhcp dhcp-dns guards", () => {
   it("refuses when the Deco's DNS differs from the recorded one, or no row is recorded", async () => {
     Object.assign(fake!.readState(OP_DHCP_GET) as object, { dns1: "8.8.4.4" });
-    expect((await run({ step: "dhcp-dns", dns1: "1.1.1.1" })).exitCode).toBe(1);
+    expect((await run({ step: "dhcp-dns", dns1: "203.0.113.2" })).exitCode).toBe(1);
     expect(lines.join("\n")).toMatch(/last recorded.*ask why/s);
     writeFileSync(caps, "| Fact | Value |\n");
-    expect((await run({ step: "dhcp-dns", dns1: "1.1.1.1" })).exitCode).toBe(1);
+    expect((await run({ step: "dhcp-dns", dns1: "203.0.113.2" })).exitCode).toBe(1);
     expect(fake!.stats.writes).toBe(0);
   });
 
@@ -272,17 +278,25 @@ describe("live:dhcp dhcp-dns guards", () => {
     ]) {
       expect((await run({ step: "dhcp-dns", dns1 })).exitCode, dns1).toBe(1);
     }
-    expect((await run({ step: "dhcp-dns", dns1: "1.1.1.1", dns2: "192.168.68.9" })).exitCode).toBe(
-      1,
-    );
+    expect(
+      (await run({ step: "dhcp-dns", dns1: "203.0.113.2", dns2: "192.168.68.9" })).exitCode,
+    ).toBe(1);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("refuses a DNS server the Deco does not already use upstream", async () => {
+    for (const over of [{ dns1: "1.1.1.1" }, { dns1: "203.0.113.2", dns2: "8.8.8.8" }]) {
+      expect((await run({ step: "dhcp-dns", ...over })).exitCode, JSON.stringify(over)).toBe(1);
+    }
+    expect(lines.join("\n")).toMatch(/not one of the DNS servers the Deco itself uses/);
     expect(fake!.stats.writes).toBe(0);
   });
 
   it("prints the worst outcome before it sends", async () => {
-    await run({ step: "dhcp-dns", dns1: "1.1.1.1" });
+    await run({ step: "dhcp-dns", dns1: "203.0.113.2" });
     const text = lines.join("\n");
     expect(
-      text.indexOf("Worst outcome: devices that reconnect during the test use 1.1.1.1"),
+      text.indexOf("Worst outcome: devices that reconnect during the test use 203.0.113.2"),
     ).toBeGreaterThan(-1);
     expect(text.indexOf("Worst outcome")).toBeLessThan(text.indexOf("will send DHCP_SET"));
   });
@@ -293,9 +307,62 @@ describe("live:dhcp dhcp-dns guards", () => {
       recordedDns("| DHCP DNS (last recorded) | Primary 1.1.1.1 / Secondary 9.9.9.9 | x |"),
     ).toEqual({ dns1: "1.1.1.1", dns2: "9.9.9.9" });
     expect(recordedDns("nothing")).toBeUndefined();
-    expect(isPublicUnicast("1.1.1.1")).toBe(true);
+    expect(isPublicUnicast("203.0.113.2")).toBe(true);
     expect(isPublicUnicast("100.64.0.1")).toBe(false);
     expect(isPublicUnicast("172.32.0.1")).toBe(true);
+  });
+});
+
+describe("live:dhcp late-apply check", () => {
+  it("never asks Keep before the wait after the send has passed", async () => {
+    let askedAt = 0;
+    const t0 = Date.now();
+    const r = await run({
+      step: "dhcp-dns",
+      dns1: "203.0.113.2",
+      ask: async () => {
+        askedAt = Date.now();
+        return "keep";
+      },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(askedAt - t0).toBeGreaterThanOrEqual(120);
+    // the control port never closes on the fake: the lock ends at lockNeverClosedCutoffMs (60 ms),
+    // far before the late-apply check, yet the step reaches Keep rather than a forced revert
+    expect(record(r).decision).toBe("kept");
+    expect(lines.join("\n")).not.toMatch(/Less than the usual Keep window/);
+    expect(lines.join("\n")).toMatch(/After \(0 s after the send\)/);
+  });
+
+  it("a Keep window too short for the check is never kept unchecked", async () => {
+    const back = overrideLimits({ lanRollbackConfirmMs: 100 });
+    try {
+      const r = await run({ step: "dhcp-dns", dns1: "203.0.113.2" });
+      expect(record(r).decision).not.toBe("kept");
+      expect(dnsNow()).toEqual(["", ""]);
+    } finally {
+      back();
+    }
+  });
+
+  it("a change that shows only after the first read is caught by the late check and reverted", async () => {
+    let armed = false;
+    const r = await run({
+      step: "dhcp-dns",
+      dns1: "203.0.113.2",
+      print: (line) => {
+        lines.push(line);
+        if (line.startsWith("After: ") && !armed) {
+          armed = true;
+          Object.assign(fake!.readState(0x40c0) as object, {
+            reservation_list: [{ mac: "AA-BB-CC-DD-EE-FF", ip: "192.168.68.150" }],
+          });
+        }
+      },
+    });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/cannot restore those lists/);
+    expect(record(r).decision).toBe("reverted");
   });
 });
 
@@ -304,7 +371,7 @@ describe("live:dhcp list changes force a revert", () => {
     let armed = false;
     const r = await run({
       step: "dhcp-dns",
-      dns1: "1.1.1.1",
+      dns1: "203.0.113.2",
       print: (line) => {
         lines.push(line);
         if (/^job \d+: done/.test(line) && !armed) {

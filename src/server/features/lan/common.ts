@@ -74,6 +74,9 @@ export type LanFacts = {
   known: boolean;
   // The WAN IP, its gateway and the DNS servers; null unless both reads that give them answered.
   wanAddrs: string[] | null;
+  // The DNS servers the Deco itself uses upstream (LAN_IP_GET dns_server_ip, IPV4_GET dns1/dns2); null
+  // unless both reads answered.
+  upstreamDns: string[] | null;
   results: (ReadResult | null)[];
 };
 
@@ -105,8 +108,17 @@ export async function loadLanFacts(reads: Reads): Promise<LanFacts> {
           wan.data.wan?.ip_info?.dns2,
         ].filter((v): v is string => !!v)
       : null;
+  const upstreamDns =
+    lanRead?.success && wan?.success
+      ? [
+          ...(lanRead.data.dns_server_ip ?? []),
+          wan.data.wan?.ip_info?.dns1,
+          wan.data.wan?.ip_info?.dns2,
+        ].filter((v): v is string => !!v)
+      : null;
   return {
     wanAddrs,
+    upstreamDns,
     lan: lanRead?.success ? lanRead.data.lan_ip : null,
     decoIps: new Set(ips.filter((v): v is string => !!v)),
     known: lanRead?.success === true && nodes?.success === true,

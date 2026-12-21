@@ -56,6 +56,8 @@ import type { HostNet } from "../../src/server/gate/lanBody.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { GateRefusedError, policyRepo } from "../../src/server/gate/policy.ts";
 import { rollbackWindows } from "../../src/server/gate/rollback.ts";
+import { limits } from "../../src/server/limits.ts";
+import { writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { localHostNets } from "../../src/server/hostNets.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
@@ -225,6 +227,8 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
   });
 
   const sentBodies: unknown[] = [];
+  // When the write was handed to the gate (the first request goes out right after).
+  let sentAt = now();
   const will: unknown[] = [];
   // Shows the exact body, then (unless this is a dry run) submits it.
   const gate: Pick<Gate, "submit" | "preflight"> = {
@@ -235,6 +239,7 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
       will.push(spec.body);
       if (deps.dryRun) throw DRY_RUN;
       sentBodies.push(spec.body);
+      sentAt = now();
       return realGate.submit(spec);
     },
   };
@@ -385,6 +390,16 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
               );
             }
           }
+          // Only a DNS server the Deco itself already uses upstream (the line's own servers).
+          for (const dns of [deps.dns1!, deps.dns2].filter(
+            (x): x is string => x !== undefined && x !== "",
+          )) {
+            if (!facts.upstreamDns?.includes(dns)) {
+              return nothingSent(
+                `${dns} is not one of the DNS servers the Deco itself uses (LAN_IP_GET dns_server_ip, IPV4_GET dns1/dns2: ${facts.upstreamDns?.join(", ") ?? "not readable"}); a server it does not already use is refused`,
+              );
+            }
+          }
           print(
             `Worst outcome: devices that reconnect during the test use ${deps.dns1} until their lease renews; a bad server means no name resolution for them.`,
           );
@@ -487,17 +502,54 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
     summary.after = after;
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     // Only what the step names may change.
-    const unexpected = [
-      ...(same(before.lan, after.lan) ? [] : ["the LAN address"]),
-      ...(same(before.pool, after.pool) ? [] : ["the pool or the gateway"]),
-      ...(same(after.dns, expectDns ?? before.dns) ? [] : ["the DNS servers"]),
-    ];
-    for (const k of unexpected) print(`UNEXPECTED CHANGE: ${k} is not as the step set it`);
-    if (!same(before.lists, after.lists)) {
-      print(
-        "UNEXPECTED CHANGE: the reservation, port forwarding or static route list differs. A revert of this step cannot restore those lists: check Address Reservation, Port Forwarding and Static Routing in the Deco app.",
-      );
-      unexpected.push("the reservation, port forwarding or static route lists");
+    const judge = (now_: typeof after): string[] => {
+      const unexpected = [
+        ...(same(before.lan, now_.lan) ? [] : ["the LAN address"]),
+        ...(same(before.pool, now_.pool) ? [] : ["the pool or the gateway"]),
+        ...(same(now_.dns, expectDns ?? before.dns) ? [] : ["the DNS servers"]),
+      ];
+      for (const k of unexpected) print(`UNEXPECTED CHANGE: ${k} is not as the step set it`);
+      if (!same(before.lists, now_.lists)) {
+        print(
+          "UNEXPECTED CHANGE: the reservation, port forwarding or static route list differs. A revert of this step cannot restore those lists: check Address Reservation, Port Forwarding and Static Routing in the Deco app.",
+        );
+        unexpected.push("the reservation, port forwarding or static route lists");
+      }
+      return unexpected;
+    };
+    let unexpected = judge(after);
+    if (unexpected.length === 0) {
+      // The Deco applies a LAN write late (6 s to under 3 min, job 63): never ask Keep until
+      // lanLateApplyWaitMs after the send, then read and judge everything again. The Keep
+      // window of a lan write (lanRollbackConfirmMs = that wait + rollbackConfirmMs) starts
+      // after the post-write lock, so at least rollbackConfirmMs is left at the check; if it
+      // is not, the change is reverted instead of kept unchecked.
+      const checkAt = sentAt + limits.lanLateApplyWaitMs;
+      const deadline = writeJobsRepo.get(deps.db, job.id)?.rollbackDeadline ?? null;
+      if (deadline !== null && deadline - checkAt < limits.rollbackConfirmMs) {
+        print(
+          `Less than the usual Keep window would be left after the ${Math.round(limits.lanLateApplyWaitMs / 1000)} s late-apply check: reverting.`,
+        );
+        unexpected = ["the late-apply check could not run inside the Keep window"];
+      } else {
+        while (now() < checkAt) {
+          await new Promise((r) =>
+            setTimeout(r, Math.min(limits.lanLateWatchGapMs, Math.max(0, checkAt - now()))),
+          );
+        }
+        try {
+          after = await state();
+        } catch (err) {
+          stop(`the late-apply check failed to read the Deco (${redact(err)}); check it by hand`);
+          await watch(true);
+          return finish();
+        }
+        print(
+          `After (${Math.round(limits.lanLateApplyWaitMs / 1000)} s after the send): ${JSON.stringify(after)}`,
+        );
+        summary.after = after;
+        unexpected = judge(after);
+      }
     }
     if (unexpected.length > 0) {
       stop(`${unexpected.join(", ")} not as the step set; reverting`);
@@ -510,7 +562,7 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
     }
     if (step === "dhcp-dns" || step === "dhcp-dns-restore") {
       print(
-        `Before you answer: reconnect one test device (turn its Wi-Fi off and on, or renew its lease) and check its network details show Primary DNS ${expectDns?.dns1 || "(automatic)"}${expectDns?.dns2 ? ` and Secondary ${expectDns.dns2}` : ""}. You have ${Math.round(rollbackWindows("DHCP_SET").confirmMs / 1000)} s; answer keep only if it did, revert (or no answer) puts the old DNS back.`,
+        `Before you answer: reconnect one test device (turn its Wi-Fi off and on, or renew its lease) and check its network details show Primary DNS ${expectDns?.dns1 || "(automatic)"}${expectDns?.dns2 ? ` and Secondary ${expectDns.dns2}` : ""}. You have about ${Math.round(Math.max(0, (writeJobsRepo.get(deps.db, job.id)?.rollbackDeadline ?? now() + rollbackWindows("DHCP_SET").confirmMs) - now()) / 1000)} s; answer keep only if it did, revert (or no answer) puts the old DNS back.`,
       );
     }
     // Keep or Revert. The gate's timer reverts if nobody answers.

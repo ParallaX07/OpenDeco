@@ -39,6 +39,7 @@ beforeEach(() => {
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
     rollbackConfirmMs: 500,
+    lanRollbackConfirmMs: 500,
     rollbackCheckRetryMs: 10,
     rollbackCheckSettleMs: 30,
     rollbackBootGraceMs: 60_000,

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AUTO_REVERT_NOTE, LATE_APPLY_NOTE } from "@shared/cadence";
+import { LAN_AUTO_REVERT_NOTE } from "@shared/cadence";
 import {
   LAN_IP_CONFIRM,
   lanIpFieldsSchema,
@@ -135,8 +135,7 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
               The Deco moves to {toConfirm?.ip} and every device gets a new address, so you may lose
               this connection. Stay on Ethernet and keep the Deco app ready on a phone.
             </p>
-            <p>{AUTO_REVERT_NOTE}</p>
-            <p>{LATE_APPLY_NOTE}</p>
+            <p>{LAN_AUTO_REVERT_NOTE}</p>
           </div>
         }
         expected={LAN_IP_CONFIRM}

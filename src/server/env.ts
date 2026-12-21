@@ -29,10 +29,12 @@ const passwordString = z
 // `mac-clone`, `wan-port`, `iptv`: the Advanced writes under Internet Connection (app-derived
 // bodies, never run on any Deco): switchable, but their opcodes are not in ENABLED_GUARDED and
 // every shape is below m4-verified, so the gate refuses all of it.
-// `nat` (Port Forwarding, UPnP, SIP ALG), `ddns` (turn-off only) and `routes` (Static Routing):
-// reversible writes from docs/protocol/lan.md, below m4-verified, so the gate refuses them until a
-// live run promotes them.
-// `lan` (LAN IP, DHCP Server): guarded writes, app-derived, not in ENABLED_GUARDED: the gate refuses all of it.
+// `nat` (Port Forwarding, UPnP, SIP ALG) and `routes` (Static Routing): m4-verified on 2026-12-21
+// (jobs 62-76), so the panel sends them once the area is enabled. `ddns` (turn-off only) stays
+// `inferred`: the gate refuses it.
+// `lan` (LAN IP, DHCP Server): guarded, watched writes; their opcodes are in ENABLED_GUARDED since
+// 2026-12-21 (commit bdf2636) but the bodies stay graded per shape (gate/lanBody.ts), and the gate
+// refuses any shape below m4-verified.
 export const WRITE_AREAS = [
   "led",
   "ipv6",

@@ -36,6 +36,12 @@ export function checkLine(job: { rollbackCheckJson: string | null } | undefined)
   return `${c.ok && c.steps.every((s) => s.status !== "unknown") ? "passed" : "not passed"} (${steps})`;
 }
 
+// What is left of the Keep window (the whole window when the countdown has no deadline yet).
+const remainingMs = (job: { name: string; rollbackDeadline: number | null } | undefined) =>
+  job?.rollbackDeadline != null
+    ? Math.max(0, job.rollbackDeadline - Date.now())
+    : rollbackWindows(job?.name).confirmMs;
+
 export type Ask = (question: string, signal?: AbortSignal) => Promise<string>;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -75,7 +81,7 @@ export async function keepOrRevert(o: {
     await gate.settled();
   } else if (row()?.rollbackState === "pending") {
     print(
-      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(rollbackWindows(row()?.name).confirmMs / 1000)} s; no answer reverts.`,
+      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(remainingMs(row()) / 1000)} s; no answer reverts.`,
     );
     print(`Latest check: ${checkLine(row())}`);
     const ctl = new AbortController();

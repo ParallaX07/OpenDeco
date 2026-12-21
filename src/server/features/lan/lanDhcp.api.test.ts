@@ -33,7 +33,7 @@ const DHCP_OLD = {
 
 // `hold`: the first write lands only after that many reads of its target (Infinity: never), as a
 // Deco that applies late; `readsFail`: reads of the target then throw once, on the second read after the write.
-type Hold = { hold?: number; readsFail?: boolean };
+type Hold = { hold?: number; readsFail?: boolean; holdWrite?: number; partial?: boolean };
 function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late: Hold = {}) {
   const state = new Map<string, any>();
   const sent: { name: string; body: WriteBody }[] = [];
@@ -44,6 +44,7 @@ function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late:
     return state.get(name);
   };
   let held: { target: string; value: unknown; left: number } | null = null;
+  let writes = 0;
   let heldDone = false;
   let readsAfterHeld = 0;
   const port: RouterPort = {
@@ -61,15 +62,16 @@ function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late:
     },
     async write(name, body) {
       sent.push({ name, body: structuredClone(body) });
-      if (late.hold !== undefined && !heldDone) {
+      if (late.hold !== undefined && !heldDone && writes++ === (late.holdWrite ?? 0)) {
         heldDone = true;
         const applier = WRITE_APPLIERS[getEntry(name)!.opcode]!;
         const target = readName(applier.read);
-        held = {
-          target,
-          value: applier.apply(structuredClone(get(target)), structuredClone(body.params)),
-          left: late.hold,
-        };
+        const value = applier.apply(structuredClone(get(target)), structuredClone(body.params));
+        // `partial`: the first key lands now, the rest only later (a part-way read-back).
+        if (late.partial) {
+          state.set(target, { ...get(target), start_ip: (value as { start_ip: string }).start_ip });
+        }
+        held = { target, value, left: late.hold };
         return;
       }
       const applier = WRITE_APPLIERS[getEntry(name)!.opcode]!;
@@ -99,7 +101,10 @@ beforeEach(() => {
     rollbackCheckSettleMs: 20,
     rollbackBootGraceMs: 60_000,
     lanReadbackSettleMs: 5,
-    lanReadbackTries: 3,
+    lanReadbackTries: 8,
+    lanLateApplyWaitMs: 300,
+    lanRollbackConfirmMs: 150,
+    lanLateWatchGapMs: 5,
   });
 });
 afterEach(() => {
@@ -579,5 +584,60 @@ describe("a DHCP write the Deco applies late or never", () => {
     expect(row(jobId).error).toMatch(/read-back failed while waiting/);
     await until(() => deco.sent.length === 2);
     await until(() => gate.writesStopped() !== undefined);
+  });
+
+  it("the first change landing after the undo names itself in the stop reason; no second undo", async () => {
+    const { api, deco, gate } = await mk({ late: { hold: 14, readsFail: true } });
+    const res = await dhcp(api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    await until(() => /landed after its undo/.test(gate.writesStopped()?.reason ?? ""), 5_000);
+    expect(gate.writesStopped()?.reason).toMatch(/192\.168\.68\.90/);
+    expect(deco.sent).toHaveLength(2); // the write and one undo, never a second
+  });
+
+  it("waits the whole window before calling a lan write not applied", async () => {
+    const t0 = Date.now();
+    const { api } = await mk({ late: { hold: Infinity } });
+    const res = await dhcp(api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
+  });
+
+  it("a LAN IP read that fails while waiting says the Deco may have moved, not 'not applied'", async () => {
+    const { api, deco } = await mk({
+      late: { hold: Infinity, readsFail: true },
+      migrate: false,
+      initial: { IP_RESERVATION_LIST_GET: { reservation_list: [] } },
+    });
+    const res = await lanIp(api, "192.168.70.1");
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    expect(row(jobId).error).toMatch(
+      /could not be read; the Deco may have moved to 192\.168\.70\.1/,
+    );
+    expect(row(jobId).error).not.toMatch(/not applied/);
+    expect(deco.sent).toHaveLength(1); // the undo is refused: the session cannot follow a Deco that never moved
+  });
+
+  it("an automatic revert that lands late is waited for, not failed", async () => {
+    const { api, deco, gate } = await mk({ late: { hold: 6, holdWrite: 1 } });
+    const res = await dhcp(api, { startIp: "192.168.68.90", dns1: "1.1.1.1" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).rollbackState === "reverted");
+    await until(() => row(row(jobId).rollbackJobId!).state === "done");
+    expect(deco.get("DHCP_GET")).toEqual(DHCP_OLD);
+    expect(gate.writesStopped()).toBeUndefined();
+  });
+
+  it("an automatic revert that is part-way at the first read-back is waited for, not failed", async () => {
+    const { api, deco, gate } = await mk({ late: { hold: 6, holdWrite: 1, partial: true } });
+    const res = await dhcp(api, { startIp: "192.168.68.90", dns1: "1.1.1.1" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).rollbackState === "reverted");
+    await until(() => row(row(jobId).rollbackJobId!).state === "done");
+    expect(deco.get("DHCP_GET")).toEqual(DHCP_OLD);
+    expect(gate.writesStopped()).toBeUndefined();
   });
 });

@@ -9,6 +9,8 @@ import {
   IPV6_ROLLBACK_SETTLE_MS,
   LOCK_NEVER_CLOSED_CUTOFF_MS,
   POST_WRITE_HOLD_MAX_MS,
+  LAN_LATE_APPLY_WAIT_MS,
+  LAN_ROLLBACK_CONFIRM_MS,
   ROLLBACK_CONFIRM_MS,
   ROLLBACK_SETTLE_MS,
   SLOW_POLL_MS,
@@ -62,6 +64,16 @@ const values = {
   // applied". ceiling: 6 x 10 s; revisit once the M4's apply delay for these writes is timed.
   lanReadbackSettleMs: 10 * SECOND,
   lanReadbackTries: 6,
+  // The LAN IP and DHCP server writes (area lan: disruptive, watched) are only called "not
+  // applied" this long after the first request was sent, and the first change is watched for
+  // this long after any undo (never a second undo: if it lands, writes stop and say so). The
+  // delay seen on the M4 was more than 6 s and under 3 min (UPnP, job 63). ceiling: 180 s, the
+  // upper bound seen; revisit once the DHCP and LAN IP delays are timed live. The watch reads
+  // no faster than lanLateWatchGapMs (the polite-client floor for a Deco that may be busy).
+  lanLateApplyWaitMs: LAN_LATE_APPLY_WAIT_MS,
+  // Their Keep window: the wait plus the usual one (cadence.ts has the arithmetic).
+  lanRollbackConfirmMs: LAN_ROLLBACK_CONFIRM_MS,
+  lanLateWatchGapMs: 10 * SECOND,
   // After a PPPoE write the gate waits this long, then checks the account is
   // intact and dial_status is connected, retrying the status up to
   // wanPppoeCheckTries times this far apart. ceiling: 20 s + 6 x 10 s, then the

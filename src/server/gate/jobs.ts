@@ -459,6 +459,7 @@ export function createGate(deps: GateDeps): Gate {
         else if (login && stopped && !stopped.reason.startsWith(PPPOE_LOGIN_REVERTED)) {
           stopWrites(row ?? job, `${PPPOE_LOGIN_REVERTED}; ${stopped.reason}`);
         }
+        await watchLateLanding(job);
       })
       .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`));
   }
@@ -753,13 +754,22 @@ export function createGate(deps: GateDeps): Gate {
     // part-way (some path already at the value it set), or when it is a restore (which must
     // reach the snapshot). A failed read ends the loop: the last read-back decides.
     let settleReadFailed: string | null = null;
+    // A lan write (disruptive, watched) is only called "not applied" lanLateApplyWaitMs after it
+    // was sent (the Deco's apply delay was seen at 6 s to 3 min).
+    const forwardLan = job.area === "lan" && !job.restoreAttempted && job.rollbackOf === null;
+    const waitUntil = (firstSentAt.get(job.id) ?? now()) + limits.lanLateApplyWaitMs;
     if (LATE_APPLY_AREAS.has(job.area) && !verifyOnly) {
       const unsettled = () =>
         bad.length > 0 &&
         (job.restoreAttempted ||
+          job.rollbackOf !== null ||
           paths.every((p) => sameAt(p, after[p], before[p])) ||
           (!job.disruptive && paths.some((p) => sameAt(p, after[p], expected[p]))));
-      for (let tries = 0; tries < limits.lanReadbackTries && unsettled(); tries++) {
+      for (
+        let tries = 0;
+        (forwardLan ? now() < waitUntil : tries < limits.lanReadbackTries) && unsettled();
+        tries++
+      ) {
         await new Promise((resolve) => setTimeout(resolve, limits.lanReadbackSettleMs));
         try {
           current = await port.read(job.readName, { existingLinkOnly: true });
@@ -839,9 +849,19 @@ export function createGate(deps: GateDeps): Gate {
       // A late-applying write that may still land (DHCP server, LAN IP): never leave it
       // bare. Send the snapshot back so a later landing cannot strand the network, then stop.
       if (LATE_APPLY_AREAS.has(job.area) && undoable(job)) {
+        const moved =
+          job.name === "LAN_IP_SET"
+            ? ((JSON.parse(job.requestJson) as WriteBody).params as { lan_ip?: { ip?: string } })
+                .lan_ip?.ip
+            : undefined;
         const why2 = settleReadFailed
-          ? `not applied: ${why} (a read-back failed while waiting: ${settleReadFailed})`
+          ? job.name === "LAN_IP_SET"
+            ? `the setting could not be read; the Deco may have moved to ${moved ?? "its new address"} (${settleReadFailed})`
+            : `not applied: ${why} (a read-back failed while waiting: ${settleReadFailed})`
           : `not applied: ${why}`;
+        if (job.area === "lan") {
+          lateWatch.set(job.id, { paths, expected });
+        }
         return failThenUndo(job, why2, after, current);
       }
       // ceiling: every "not applied" stops writes. One sample only (LED): the
@@ -883,6 +903,40 @@ export function createGate(deps: GateDeps): Gate {
       });
     }
     return confirm(job);
+  }
+
+  // When the first request of a job went out, and the lan jobs whose first change is still
+  // watched after an undo for "not applied" (never a second undo).
+  const firstSentAt = new Map<number, number>();
+  const lateWatch = new Map<number, { paths: string[]; expected: Record<string, unknown> }>();
+
+  // After the undo of a lan write that never showed: read the setting on the existing link
+  // (no faster than lanLateWatchGapMs) until lanLateApplyWaitMs after the first send. If the
+  // first change's values show up, writes stop naming them. Best effort: a failed read ends it.
+  async function watchLateLanding(job: WriteJobRow): Promise<void> {
+    const w = lateWatch.get(job.id);
+    lateWatch.delete(job.id);
+    if (!w) return;
+    const until = (firstSentAt.get(job.id) ?? now()) + limits.lanLateApplyWaitMs;
+    firstSentAt.delete(job.id);
+    while (now() < until) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(limits.lanLateWatchGapMs, Math.max(0, until - now()))),
+      );
+      try {
+        const seen = pickPaths(await port.read(job.readName, { existingLinkOnly: true }), w.paths);
+        if (mismatches(seen, w.expected).length === 0) {
+          const row = writeJobsRepo.get(db, job.id) ?? job;
+          stopWrites(
+            row,
+            `the first change of job ${job.id} landed after its undo was sent: the Deco now reads ${JSON.stringify(seen)}; check the setting in the Deco app. ${policyRepo.stopped(db)?.reason ?? ""}`.trim(),
+          );
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
   }
 
   // Ends a job as failed with an undo to send (no stop yet: the stop would refuse the
@@ -1152,6 +1206,7 @@ export function createGate(deps: GateDeps): Gate {
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson });
+    firstSentAt.set(id, now());
     // Request 1 on the gate's link; any later one only on the same link, right after the
     // previous ACK (the app's order). Only the last may end ambiguously (read back).
     const requests = sendBodies.get(id) ?? requestsOf(job);

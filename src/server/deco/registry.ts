@@ -254,11 +254,12 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "inferred",
   ),
-  // LAN IP and DHCP Server (docs/protocol/lan.md sections 6 and 8; area lan). Both guarded, NOT enabled
-  // (ENABLED_GUARDED) and `inferred`: app-derived (3.10.795), never run on any Deco, so the gate refuses
-  // them until a live run and an amendment. Each re-addresses the LAN or re-applies the DHCP
-  // server, so each is disruptive and watched (Keep Changes / Revert) with a restore built from
-  // the snapshot. The shape is graded per body (gate/lanBody.ts). Smart DHCP 0x4093 stays unregistered.
+  // LAN IP and DHCP Server (docs/protocol/lan.md sections 6 and 8; area lan). Both guarded and in
+  // ENABLED_GUARDED since 2026-12-21 (commit bdf2636), but `inferred`: app-derived (3.10.795), never
+  // run on any Deco, and the gate refuses a body whose shape is below m4-verified (per-shape grades
+  // in gate/lanBody.ts), so the panel sends nothing until a live run promotes it (live scripts pass allowUnverified). Each re-addresses the LAN
+  // or re-applies the DHCP server, so each is disruptive and watched (Keep Changes / Revert) with a
+  // restore built from the snapshot. Smart DHCP 0x4093 stays unregistered.
   write(
     "DHCP_SET",
     0x4214,
