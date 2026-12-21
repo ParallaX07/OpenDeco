@@ -235,8 +235,12 @@ export const onuStateSchema = z.object({
     locked: z.boolean(),
     reason: z.string().nullable(),
     lockedAt: z.number().int().nullable(),
-    // Locked and the configured password is the one that failed: unlock is refused.
+    // The ONU never answered the login (so the password is not known to be wrong).
+    noAnswer: z.boolean(),
+    // Locked and the configured password is the one that failed (this process): unlock is refused.
     passwordUnchanged: z.boolean(),
+    // The ONU refused a login before the last restart: unlock needs `passwordCorrected: true`.
+    needsPasswordAck: z.boolean(),
   }),
   last: onuResultSchema.nullable(),
   nextAllowedAt: z.number().int().nullable(),
@@ -244,4 +248,8 @@ export const onuStateSchema = z.object({
 });
 export type OnuState = z.infer<typeof onuStateSchema>;
 
-export const onuUnlockBodySchema = z.object({ acknowledge: z.literal(true) });
+export const onuUnlockBodySchema = z.object({
+  acknowledge: z.literal(true),
+  // Required after a restart when the ONU had refused the login: ONU_PASSWORD was corrected.
+  passwordCorrected: z.boolean().optional(),
+});

@@ -204,12 +204,10 @@ export const speedTests = sqliteTable("speed_tests", {
 });
 
 // ONU login state: a single row (id = 1), like login_lock. Set by one rejected or unanswered
-// ONU login; cleared only by the user (POST /api/diagnostics/onu/unlock).
+// ONU login ("login_refused": the ONU answered no; "login_no_answer": it never answered); cleared only by the user (POST /api/diagnostics/onu/unlock).
 export const onuLock = sqliteTable("onu_lock", {
   id: integer("id").primaryKey(),
   locked: integer("locked", { mode: "boolean" }).notNull().default(false),
   reason: text("reason"),
   lockedAt: integer("locked_at"),
-  // Salted hash of the ONU_PASSWORD that failed: unlock is refused while the current one matches.
-  passwordHash: text("password_hash"),
 });

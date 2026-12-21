@@ -3,10 +3,17 @@ import { useClientDiagnosis } from "@/features/diagnostics/useDiagnostics";
 import { bandLabel, signalWord } from "./clientUi";
 
 // Per-client diagnosis (signal, band, Deco and its backhaul). Hidden for wired
-// clients, and when the server cannot say.
+// clients; when the server cannot say (404/503) a short fixed-height line stands in.
 export function ClientDiagnosis({ mac, wired }: { mac: string; wired: boolean }) {
   const q = useClientDiagnosis(mac, !wired);
-  if (wired || q.isError) return null;
+  if (wired) return null;
+  if (q.isError) {
+    return (
+      <p className="h-9 rounded-2xl bg-surface-2 px-4 text-sm leading-9 text-ink-muted">
+        No diagnosis available
+      </p>
+    );
+  }
   if (q.isPending) return <Skeleton className="h-36 w-full rounded-2xl" />;
   const d = q.data;
   if (d.level === "wired") return null;

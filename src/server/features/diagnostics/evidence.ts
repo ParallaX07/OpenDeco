@@ -320,6 +320,14 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
     );
   }
 
+  // Whether the internet answers from this host: public pings, or the direct DNS server.
+  const publicAnswered = host.publicV4.filter((p) => answered(p.stats));
+  const pingsAvailable = host.publicV4.some((p) => isOk(p.stats));
+  const dnsDirectOk = host.dns.direct?.result.status === "ok";
+  const internetFine = publicAnswered.length > 0 || (!pingsAvailable && dnsDirectOk);
+  // Pings ran and not one public target answered.
+  const publicDead = pingsAvailable && publicAnswered.length === 0;
+
   // --- 5a ONU / fibre (only with a recent reading; sorted before the WAN session) ---
   if (onu) out.push(onuCheck(onu));
 
@@ -330,21 +338,42 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
     const code = v4?.error_code ?? 0;
     const ip = v4?.ip_info?.ip || null;
     const base = { connectType: v4?.connect_type ?? null, dialStatus: dial, errorCode: code };
+    const noSession = (reason?: string): DiagCheck => {
+      const message = code !== 0 ? pppoeErrorText(code) : null;
+      return check(
+        "wan_session",
+        "pppoe",
+        "fail",
+        "WAN session",
+        `No session with the ISP (${dial ?? "unknown"})${message ? `: ${message}` : ""}`,
+        {
+          ...base,
+          reason: reason ?? (code === PPPOE_BAD_CREDENTIALS ? "bad_credentials" : "no_session"),
+          message,
+        },
+      );
+    };
     let c: DiagCheck;
-    if (!router.internet) {
-      c =
-        masterMsg !== null && SESSION_MSGS.has(masterMsg)
-          ? check(
-              "wan_session",
-              "pppoe",
-              "fail",
-              "WAN session",
-              `The main Deco reports ${masterMsg}`,
-              { ...base, reason: "no_session", message: null },
-            )
-          : check("wan_session", "pppoe", "unknown", "WAN session", "The WAN session was not read");
-    } else if (dial === "connecting" || dial === "disconnecting") {
-      // The app waits for a settled state before it judges (diagnostics.md 1.1): so do we.
+    if (
+      masterMsg !== null &&
+      SESSION_MSGS.has(masterMsg) &&
+      !(dial === "connected" && ip && !publicDead)
+    ) {
+      // The main Deco's own cause, whether or not INTERNET_GET was read, unless the
+      // session reads connected with an address and the internet answers (a lagging flag).
+      c = check(
+        "wan_session",
+        "pppoe",
+        "fail",
+        "WAN session",
+        `The main Deco reports ${masterMsg}`,
+        { ...base, reason: "no_session", message: null },
+      );
+    } else if (!router.internet) {
+      c = check("wan_session", "pppoe", "unknown", "WAN session", "The WAN session was not read");
+    } else if ((dial === "connecting" || dial === "disconnecting") && !(!ip && publicDead)) {
+      // The app waits for a settled state before it judges (diagnostics.md 1.1): so do we,
+      // unless the session is stuck with no address and the public targets are dead too.
       c = check(
         "wan_session",
         "pppoe",
@@ -356,20 +385,10 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
           reason: "settling",
         },
       );
+    } else if (dial === "connecting" || dial === "disconnecting") {
+      c = noSession();
     } else if (dial === "disconnected" || (peerType && dial !== "connected" && !ip)) {
-      const message = code !== 0 ? pppoeErrorText(code) : null;
-      c = check(
-        "wan_session",
-        "pppoe",
-        "fail",
-        "WAN session",
-        `No session with the ISP (${dial ?? "unknown"})${message ? `: ${message}` : ""}`,
-        {
-          ...base,
-          reason: code === PPPOE_BAD_CREDENTIALS ? "bad_credentials" : "no_session",
-          message,
-        },
-      );
+      c = noSession();
     } else if (!ip) {
       c = check("wan_session", "pppoe", "fail", "WAN session", "The Deco has no WAN IP address", {
         ...base,
@@ -392,12 +411,6 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
     out.push(c);
   }
 
-  // Whether the internet answers from this host: public pings, or the direct DNS server.
-  const publicAnswered = host.publicV4.filter((p) => answered(p.stats));
-  const pingsAvailable = host.publicV4.some((p) => isOk(p.stats));
-  const dnsDirectOk = host.dns.direct?.result.status === "ok";
-  const internetFine = publicAnswered.length > 0 || (!pingsAvailable && dnsDirectOk);
-
   // --- 7 ISP gateway ---
   {
     const gw = host.gatewayPing;
@@ -417,7 +430,8 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
       status = decoSaysIsp && !internetFine ? "fail" : "unknown";
       evidence = pingText(gw);
     } else if (stats.received > 0) {
-      status = decoSaysIsp && !internetFine ? "fail" : "pass";
+      // The gateway answers: the fault is beyond it, and the "beyond" row carries it.
+      status = "pass";
       evidence = pingText(gw);
     } else if (peer) {
       // ceiling: the PPPoE peer often drops echo requests, so silence is evidence only

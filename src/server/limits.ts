@@ -180,7 +180,7 @@ const values = {
   diagHistoryRetentionMs: 30 * DAY,
   // The API returns at most this many points for a range (it averages samples into buckets).
   diagHistoryMaxPoints: 500,
-  // Range when the request gives none, and the longest one served.
+  // Range when the request gives none. The longest one served is diagHistoryRetentionMs.
   diagHistoryDefaultRangeMs: DAY,
 
   // --- Speed Test (Cloudflare, from the panel host; diagnostics.md 4) ---

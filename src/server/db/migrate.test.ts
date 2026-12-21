@@ -44,7 +44,7 @@ describe("migrations", () => {
     const count = reopened.$client
       .prepare("SELECT count(*) AS n FROM __drizzle_migrations")
       .get() as { n: number };
-    expect(count.n).toBe(11); // one row per migration file
+    expect(count.n).toBe(12); // one row per migration file
   });
 
   it("adds the local protected flag to device_meta, off by default", () => {

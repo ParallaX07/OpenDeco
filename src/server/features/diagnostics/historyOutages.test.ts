@@ -38,9 +38,18 @@ describe("classifySample", () => {
   });
 
   it("public targets all lost with the Deco answering: ISP beyond vs gateway vs no data on the Deco", () => {
-    expect(classifySample(isp(0))).toMatchObject({
+    expect(classifySample(isp(0), true)).toMatchObject({
       layer: "isp_gateway",
       source: "internet_unreachable",
+    });
+    // The gateway never answered in the range: its silence is not the cause.
+    expect(classifySample(isp(0))).toMatchObject({
+      layer: "beyond",
+      cause: "No internet beyond the Deco",
+    });
+    expect(classifySample({ ...isp(0), inetStatus: null })).toMatchObject({
+      layer: "beyond",
+      cause: "Cause unknown (the Deco's status wasn't recorded)",
     });
     expect(classifySample({ ...isp(0), gatewayLoss: 0 })).toMatchObject({
       layer: "beyond",
@@ -70,8 +79,19 @@ describe("deriveOutages", () => {
     );
     expect(gaps).toEqual([]);
     expect(outages).toEqual([
-      expect.objectContaining({ start: MIN, end: 2 * MIN, layer: "isp_gateway" }),
+      expect.objectContaining({ start: MIN, end: 2 * MIN, layer: "beyond" }),
     ]);
+  });
+
+  it("blames the gateway only when it answered earlier in the range", () => {
+    const answering = sample(0, { inetStatus: "online", decoLoss: 0, gatewayLoss: 0, v4Loss: 0 });
+    const withGateway = deriveOutages([answering, isp(MIN), good(2 * MIN)], opts);
+    expect(withGateway.outages[0]).toMatchObject({ layer: "isp_gateway" });
+    const without = deriveOutages([good(0), isp(MIN), good(2 * MIN)], opts);
+    expect(without.outages[0]).toMatchObject({
+      layer: "beyond",
+      cause: "No internet beyond the Deco",
+    });
   });
 
   it("flapping (one good sample between) merges; a longer recovery splits", () => {

@@ -46,16 +46,14 @@ describe("onuLockRepo", () => {
       locked: false,
       reason: null,
       lockedAt: null,
-      passwordHash: null,
     });
-    onuLockRepo.set(t.db, "login_failed", 99, "hash1");
+    onuLockRepo.set(t.db, "login_refused", 99);
     const reopened = t.reopen();
     cleanup = () => t.cleanup(reopened);
     expect(onuLockRepo.get(reopened)).toEqual({
       locked: true,
-      reason: "login_failed",
+      reason: "login_refused",
       lockedAt: 99,
-      passwordHash: "hash1",
     });
     onuLockRepo.clear(reopened);
     expect(onuLockRepo.get(reopened).locked).toBe(false);

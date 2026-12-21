@@ -206,16 +206,27 @@ function explain(c: DiagCheck, all: readonly DiagCheck[]): Text {
             ],
             refs: ["isp_gateway", "tracepath"],
           }
-        : {
-            title: "No internet beyond the Deco",
-            explanation:
-              "The Deco is up and its session looks fine, but none of the public addresses tested answer from this computer.",
-            advice: [
-              "Check for an ISP outage.",
-              "Restart the ONU, then the main Deco, and run again.",
-            ],
-            refs: ["wan_session", "isp_gateway", "tracepath"],
-          };
+        : by("wan_session")?.status === "pass"
+          ? {
+              title: "No internet beyond the Deco",
+              explanation:
+                "The Deco is up and its session looks fine, but none of the public addresses tested answer from this computer.",
+              advice: [
+                "Check for an ISP outage.",
+                "Restart the ONU, then the main Deco, and run again.",
+              ],
+              refs: ["wan_session", "isp_gateway", "tracepath"],
+            }
+          : {
+              title: "No internet beyond the Deco",
+              explanation:
+                "None of the public addresses tested answer from this computer, and the Deco's WAN state could not be read, so the cause can't be placed.",
+              advice: [
+                "Close the Deco app if it is open, then run again so the Deco's status can be read.",
+                "Check for an ISP outage and restart the ONU, then the main Deco.",
+              ],
+              refs: ["router_reads", "wan_session", "isp_gateway", "tracepath"],
+            };
     }
 
     case "dns":

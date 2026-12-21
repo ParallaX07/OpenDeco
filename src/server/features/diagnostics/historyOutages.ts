@@ -20,7 +20,9 @@ const PEER_DOWN = 100;
 
 // Why this sample is an outage, or null when it is fine or says too little to tell
 // (nothing measured, or only some packets lost: that is slow, not down).
-export function classifySample(s: DiagSample): Down | null {
+// gatewaySeen: the gateway answered in an earlier sample of the range. Without that, its silence
+// proves nothing (it may never answer a ping), so it is not blamed.
+export function classifySample(s: DiagSample, gatewaySeen = false): Down | null {
   if (s.inetStatus === "offline") {
     if (s.linkStatus === "unplugged") {
       return { layer: "wan_port", cause: NODE_CAUSES.unplugged!.title, source: "deco_offline" };
@@ -44,17 +46,24 @@ export function classifySample(s: DiagSample): Down | null {
       source: "deco_unreachable",
     };
   }
-  if (s.gatewayLoss === PEER_DOWN) {
+  if (s.gatewayLoss === PEER_DOWN && gatewaySeen) {
     return {
       layer: "isp_gateway",
       cause: "The ISP gateway doesn't answer",
       source: "internet_unreachable",
     };
   }
-  if (s.gatewayLoss !== null) {
+  if (s.gatewayLoss !== null && s.gatewayLoss !== PEER_DOWN) {
     return { layer: "beyond", cause: "ISP upstream problem", source: "internet_unreachable" };
   }
-  return { layer: "beyond", cause: "No internet beyond the Deco", source: "internet_unreachable" };
+  return {
+    layer: "beyond",
+    cause:
+      s.inetStatus === null
+        ? "Cause unknown (the Deco's status wasn't recorded)"
+        : "No internet beyond the Deco",
+    source: "internet_unreachable",
+  };
 }
 
 export type OutageOpts = {
@@ -72,6 +81,7 @@ export function deriveOutages(
   const gaps: { from: number; to: number }[] = [];
   let open: HistoryOutage | null = null;
   let prev: DiagSample | undefined;
+  let gatewaySeen = false;
   const close = (end: number | null) => {
     if (open) raw.push({ ...open, end });
     open = null;
@@ -82,7 +92,8 @@ export function deriveOutages(
       gaps.push({ from: prev.ts, to: s.ts });
       close(prev.ts + intervalMs);
     }
-    const down = classifySample(s);
+    const down = classifySample(s, gatewaySeen);
+    if (s.gatewayLoss !== null && s.gatewayLoss < PEER_DOWN) gatewaySeen = true;
     if (down && !open) open = { start: s.ts, end: null, ...down };
     else if (!down && open) close(s.ts);
     prev = s;

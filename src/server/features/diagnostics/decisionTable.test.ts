@@ -152,6 +152,53 @@ describe("decision table scenarios", () => {
     expect(checkOf({ router: { internet } }, "wan_session").status).toBe("unknown");
   });
 
+  it("a PPPoE session stuck connecting with no address and dead public targets is a PPPoE verdict", () => {
+    const internet = internetResultSchema.parse(base(0x400c));
+    internet.ipv4!.dial_status = "connecting";
+    internet.ipv4!.ip_info = { ...internet.ipv4!.ip_info, ip: "" };
+    const v = verdictOf({ router: { internet }, host: { ...allDead, pmtu: null } });
+    expect(v).toMatchObject({ outcome: "problem", layer: "pppoe", title: "No internet session" });
+    expect(v.explanation).toMatch(/ONU \/ fibre/);
+    // Still unknown while the public targets answer.
+    expect(checkOf({ router: { internet } }, "wan_session").status).toBe("unknown");
+  });
+
+  it("the main Deco's session cause fails the session even when INTERNET_GET was read", () => {
+    const devices = deviceListResultSchema.parse(base(0x400f));
+    devices.device_list[0]!.inet_error_msg = "without_ip_pppoe";
+    const c = checkOf({ router: { devices }, host: { ...allDead, pmtu: null } }, "wan_session");
+    expect(c).toMatchObject({ status: "fail", layer: "pppoe" });
+    expect(c.evidence).toMatch(/without_ip_pppoe/);
+    // A lagging cause on a connected session with a working internet is not a failure.
+    expect(checkOf({ router: { devices } }, "wan_session").status).toBe("pass");
+  });
+
+  it("no internet beyond the Deco does not claim a fine session when the WAN state was not read", () => {
+    const readFine = verdictOf({ host: { ...allDead, pmtu: null } });
+    expect(readFine.explanation).toMatch(/session looks fine/);
+    const v = verdictOf({
+      router: { internet: null, link: "down" },
+      // No gateway is known while the Deco's WAN state is unread.
+      host: { ...allDead, gatewayPing: null, pmtu: null },
+    });
+    expect(v).toMatchObject({ layer: "beyond", title: "No internet beyond the Deco" });
+    expect(v.explanation).not.toMatch(/looks fine/);
+    expect(v.explanation).toMatch(/could not be read/);
+    expect(v.evidenceRefs).toEqual(expect.arrayContaining(["router_reads", "wan_session"]));
+  });
+
+  it("the Deco says up but offline, the gateway answers, public targets dead: the fault is beyond", () => {
+    const internet = internetResultSchema.parse(base(0x400c));
+    internet.ipv4!.inet_status = "offline";
+    const over = {
+      router: { internet },
+      host: { ...allDead, gatewayPing: { target: "10.0.0.1", stats: reply(3) }, pmtu: null },
+    };
+    expect(checkOf(over, "isp_gateway").status).toBe("pass");
+    expect(checkOf(over, "beyond").status).toBe("fail");
+    expect(verdictOf(over)).toMatchObject({ layer: "beyond", title: "ISP upstream problem" });
+  });
+
   it("gateway answers but nothing beyond: ISP upstream", () => {
     const v = verdictOf({
       host: { ...allDead, gatewayPing: { target: "10.0.0.1", stats: reply(3) }, pmtu: null },

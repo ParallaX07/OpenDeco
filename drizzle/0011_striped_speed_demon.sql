@@ -1,0 +1,1 @@
+ALTER TABLE `onu_lock` DROP COLUMN `password_hash`;
