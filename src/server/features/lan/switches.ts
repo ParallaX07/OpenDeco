@@ -29,13 +29,19 @@ export async function loadSwitch(reads: Reads, kind: SwitchKind): Promise<Switch
   };
 }
 
-export async function saveSwitch(deps: Deps, kind: SwitchKind, enable: boolean): Promise<Started> {
+// `writeBack` is for live scripts: it sends the current value again (no route passes it).
+export async function saveSwitch(
+  deps: Deps,
+  kind: SwitchKind,
+  enable: boolean,
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
   const k = KINDS[kind];
   const off = preflight(deps, "nat");
   if (off) return off;
   deps.reads.invalidate(k.read);
   const current = enableReadSchema.parse((await deps.reads.get(k.read)).value).enable;
-  if (current === enable) {
+  if (current === enable && !opts.writeBack) {
     return refuse("invalid", `${k.label} is already ${enable ? "on" : "off"}.`, "unchanged");
   }
   return start(

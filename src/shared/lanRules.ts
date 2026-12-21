@@ -163,3 +163,18 @@ export const inNetwork = (ip: string, net: Lan): boolean => {
   const [a, n, m] = [ip, net.ip, net.mask].map(ipv4ToInt);
   return a !== null && n !== null && m !== null && (a & m) >>> 0 === (n & m) >>> 0;
 };
+
+// A DNS server a test may hand out to every device: a public unicast address. Not this network,
+// private, shared (CGNAT), loopback, link-local, multicast, reserved or broadcast.
+export function isPublicUnicast(v: string): boolean {
+  const n = ipv4ToInt(v);
+  if (n === null) return false;
+  const a = n >>> 24;
+  const b = (n >>> 16) & 255;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  return true;
+}

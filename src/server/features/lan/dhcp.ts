@@ -94,7 +94,12 @@ export async function loadDhcp(
   };
 }
 
-export async function saveDhcp(deps: DhcpDeps, req: DhcpSaveRequest): Promise<Started> {
+// `writeBack` is for live scripts: it sends the current values again (no route passes it).
+export async function saveDhcp(
+  deps: DhcpDeps,
+  req: DhcpSaveRequest,
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
   const refused = preflight(deps, AREA);
   if (refused) return refused;
   deps.reads.invalidate(...WATCHED);
@@ -138,7 +143,7 @@ export async function saveDhcp(deps: DhcpDeps, req: DhcpSaveRequest): Promise<St
     s.endIp === read.end_ip &&
     s.dns1 === (read.dns1 ?? "") &&
     s.dns2 === (read.dns2 ?? "");
-  if (unchanged) return refuse("invalid", "Nothing changed", "unsupported");
+  if (unchanged && !opts.writeBack) return refuse("invalid", "Nothing changed", "unsupported");
   // The whole read, edited: gateway and addresses in use go back as read.
   const params = {
     start_ip: s.startIp,

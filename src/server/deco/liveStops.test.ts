@@ -300,7 +300,14 @@ describe("live scripts use the shared stop helper", () => {
 
   it("finds the scripts that can send a write", () => {
     expect(senders.map((x) => x.f)).toEqual(
-      expect.arrayContaining(["ipv4.ts", "ipv6-change.ts", "ipv6-writeback.ts", "canary-led.ts"]),
+      expect.arrayContaining([
+        "ipv4.ts",
+        "ipv6-change.ts",
+        "ipv6-writeback.ts",
+        "canary-led.ts",
+        "lan.ts",
+        "dhcp.ts",
+      ]),
     );
   });
 

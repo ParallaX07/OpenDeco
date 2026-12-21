@@ -78,7 +78,12 @@ export async function loadLanIp(
   };
 }
 
-export async function saveLanIp(deps: LanIpDeps, req: LanIpSaveRequest): Promise<Started> {
+// `writeBack` is for live scripts: it sends the current address again (no route passes it).
+export async function saveLanIp(
+  deps: LanIpDeps,
+  req: LanIpSaveRequest,
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
   const refused = preflight(deps, AREA);
   if (refused) return refused;
   deps.reads.invalidate(...WATCHED);
@@ -94,7 +99,7 @@ export async function saveLanIp(deps: LanIpDeps, req: LanIpSaveRequest): Promise
   }
   const read = lanIpResultSchema.parse(r.value);
   const next = req.settings;
-  if (next.ip === read.lan_ip.ip && next.mask === read.lan_ip.mask) {
+  if (next.ip === read.lan_ip.ip && next.mask === read.lan_ip.mask && !opts.writeBack) {
     return refuse("invalid", "Nothing changed", "unsupported");
   }
   // The internet-side addresses must be known and stay outside the new network, the new network

@@ -16,6 +16,8 @@
     "live:ipv6-firewall": "node --experimental-strip-types scripts/live/ipv6-firewall.ts",
     "live:clients-verify": "node --experimental-strip-types scripts/live/clients-verify.ts",
     "live:ipv4": "node --experimental-strip-types scripts/live/ipv4.ts",
+    "live:lan": "node --experimental-strip-types scripts/live/lan.ts",
+    "live:dhcp": "node --experimental-strip-types scripts/live/dhcp.ts",
     "live:wifi-verify": "node --experimental-strip-types scripts/live/wifi-verify.ts"
   },
   "dependencies": {
