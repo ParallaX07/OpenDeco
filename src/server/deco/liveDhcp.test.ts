@@ -50,6 +50,7 @@ beforeEach(async () => {
   lines = [];
   restoreLimits = overrideLimits({
     minRequestGapMs: 0,
+    lanReadbackSettleMs: 5,
     lockedPortProbeGapMs: 10,
     postWriteLockoutMs: 300,
     lockNeverClosedCutoffMs: 60,

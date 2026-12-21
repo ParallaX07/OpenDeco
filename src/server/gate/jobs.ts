@@ -73,6 +73,9 @@ import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./
 // restore_json: {"body", "lead"?, "write"?} (`lead`: requests sent before `body`, in
 // order; `write` names the write that sends them when it is not the job's own). Rows
 // from before the wrapper hold the bare body.
+// Areas whose writes the Deco applies after it answers (see limits.lanReadbackSettleMs).
+const LATE_APPLY_AREAS: ReadonlySet<string> = new Set(["nat", "ddns", "routes", "lan"]);
+
 export function parseRestore(json: string | null): {
   body?: WriteBody;
   lead?: WriteBody[];
@@ -742,6 +745,27 @@ export function createGate(deps: GateDeps): Gate {
         bad = mismatches(after, expected);
       } catch {
         // keep the first read-back: it decides
+      }
+    }
+    // The NAT, DDNS, Static Routing and LAN/DHCP writes apply after the Deco answers (job 63):
+    // a read-back that still shows the snapshot is read again a few times before it counts.
+    for (
+      let tries = 0;
+      bad.length > 0 &&
+      tries < limits.lanReadbackTries &&
+      !verifyOnly &&
+      !job.restoreAttempted &&
+      LATE_APPLY_AREAS.has(job.area) &&
+      paths.every((p) => sameAt(p, after[p], before[p]));
+      tries++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, limits.lanReadbackSettleMs));
+      try {
+        current = await port.read(job.readName, { existingLinkOnly: true });
+        after = pickPaths(current, paths);
+        bad = mismatches(after, expected);
+      } catch {
+        break; // keep the last read-back: it decides
       }
     }
     let customBad =

@@ -55,6 +55,13 @@ const values = {
   // read-back as Wi-Fi. ceiling: 15 s, a typical re-dial; revisit once an IPv4
   // write has been timed live.
   wanReadbackSettleMs: 15 * SECOND,
+  // The NAT, DDNS, Static Routing and LAN/DHCP writes: on the M4 a UPnP off (job 63,
+  // 2026-12-21) still read back on about 6 s after the write and off 3 min later, so the Deco
+  // applies them after it answers. A first read-back that still shows the old value is read
+  // again up to lanReadbackTries times this far apart before the write counts as "not
+  // applied". ceiling: 6 x 10 s; revisit once the M4's apply delay for these writes is timed.
+  lanReadbackSettleMs: 10 * SECOND,
+  lanReadbackTries: 6,
   // After a PPPoE write the gate waits this long, then checks the account is
   // intact and dial_status is connected, retrying the status up to
   // wanPppoeCheckTries times this far apart. ceiling: 20 s + 6 x 10 s, then the
