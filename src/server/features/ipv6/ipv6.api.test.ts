@@ -628,7 +628,7 @@ describe("POST /api/ipv6/settings", () => {
       rollback: { revertConfirm: string | null };
     };
     expect(job.rollback.revertConfirm).toBeNull();
-    expect(gate.keepChanges(jobId)?.rollbackState).toBe("kept");
+    expect((await gate.keepChanges(jobId))?.rollbackState).toBe("kept");
     const after = await view(api);
     expect(after).toMatchObject({ enabled: true, settings: { connectionType: "pppoev6" } });
   });

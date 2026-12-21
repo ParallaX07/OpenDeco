@@ -76,6 +76,7 @@ describe("showJobToast", () => {
         deadline: 1,
         reason: null,
         restoreJobId: null,
+        keepNotBefore: null,
         revertConfirm: null,
         check: {
           checkedAt: 1,
@@ -103,11 +104,32 @@ describe("showJobToast", () => {
         deadline: null,
         reason: null,
         restoreJobId: null,
+        keepNotBefore: null,
         check: null,
         revertConfirm: null,
       },
     });
     showJobToast(job, null, () => {});
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Waiting for the Deco");
+  });
+
+  it("a LAN change the Deco may still be applying shows the countdown, not Keep Changes", () => {
+    const job = makeJob({
+      state: "done",
+      rollback: {
+        state: "pending",
+        deadline: Date.now() + 200_000,
+        reason: null,
+        restoreJobId: null,
+        keepNotBefore: Date.now() + 60_000,
+        check: null,
+        revertConfirm: null,
+      },
+    });
+    showJobToast(job, 200, () => {}, { keep: vi.fn(), revert: vi.fn() });
+    const opts = vi.mocked(toast.warning).mock.calls[0]![1]!;
+    expect(opts.action).toBeUndefined();
+    expect(opts.cancel).toBeDefined();
+    expect(opts.description).toMatch(/Keep opens in \d+ s/);
   });
 });

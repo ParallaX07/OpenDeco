@@ -91,7 +91,7 @@ describe("POST /api/jobs/:id/keep and /revert", () => {
   it("needs a login, reaches the gate, and serves the rollback view", async () => {
     const calls: string[] = [];
     const gate = {
-      keepChanges: (id: number) => (calls.push(`keep ${id}`), writeJobsRepo.get(t.db, id)),
+      keepChanges: async (id: number) => (calls.push(`keep ${id}`), writeJobsRepo.get(t.db, id)),
       revertChanges: async () => undefined,
       writesStopped: () => undefined,
       clearWritesStopped: () => undefined,
@@ -128,7 +128,7 @@ describe("POST /api/jobs/:id/keep and /revert", () => {
 
   it("answers 409 with the reason when the gate refuses Keep (the check has not passed)", async () => {
     const gate = {
-      keepChanges: () => {
+      keepChanges: async () => {
         throw new GateRefusedError("check_not_passed", "the connectivity check fails: Revert");
       },
       revertChanges: async () => undefined,

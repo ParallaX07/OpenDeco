@@ -405,7 +405,7 @@ describe("keepOrRevert: REVERTED is a claim only when the revert job is done and
     keepOrRevert({
       db: t.db,
       gate: {
-        keepChanges: () => undefined,
+        keepChanges: async () => undefined,
         revertChanges: async () => undefined,
         settled: async () => {},
       },

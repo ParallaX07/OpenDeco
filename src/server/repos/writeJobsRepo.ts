@@ -33,6 +33,7 @@ export type WriteJobPatch = Partial<
     | "snapshotIdsJson"
     | "restoreJson"
     | "hostKey"
+    | "firstSentAt"
     | "rollbackState"
     | "rollbackDeadline"
     | "rollbackReason"

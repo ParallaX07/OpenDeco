@@ -62,6 +62,26 @@ export function sentPppoeLogin(job: Pick<WriteJobRow, "name" | "requestJson" | "
   });
 }
 
+// The Deco applies LAN_IP_SET and DHCP_SET late (up to ~180 s after its reply), so a Keep is not
+// accepted before lanLateApplyWaitMs after the first send. Milliseconds still to wait (0: none).
+export const LAN_LATE_WRITES: ReadonlySet<string> = new Set(["LAN_IP_SET", "DHCP_SET"]);
+// Without a send time (a row from before it was stored) it is the countdown start (deadline
+// minus the job's confirm window) + lanLateApplyWaitMs: never sooner than that after the send,
+// since the countdown starts after it. With neither, never (Infinity): Keep is refused.
+export function lanKeepOpensAt(job: WriteJobRow): number | null {
+  if (!LAN_LATE_WRITES.has(job.name)) return null;
+  if (job.firstSentAt !== null) return job.firstSentAt + limits.lanLateApplyWaitMs;
+  return job.rollbackDeadline === null
+    ? Infinity
+    : job.rollbackDeadline - jobWindows(job).confirmMs + limits.lanLateApplyWaitMs;
+}
+
+// Milliseconds Keep is still refused for (0: none; Infinity: no time to count from).
+export function lanKeepWaitMs(job: WriteJobRow, at: number = Date.now()): number {
+  const opens = lanKeepOpensAt(job);
+  return opens === null ? 0 : Math.max(0, opens - at);
+}
+
 // The windows a job row gets.
 export const jobWindows = (job: Pick<WriteJobRow, "name" | "requestJson" | "leadJson">) =>
   rollbackWindows(job.name, sentPppoeLogin(job));
@@ -104,6 +124,8 @@ export type Rollback = {
   // deadline yet (the gate calls it once the post-write lockout has cleared).
   begin(id: number): void;
   keep(id: number): WriteJobRow | undefined;
+  // Throws the refusal keep() would (late-apply wait, connectivity check) without keeping.
+  keepAllowed(id: number): void;
   revert(id: number, reason?: RollbackReason): Promise<WriteJobRow | undefined>;
   // Startup: reverts, drops or re-arms every pending rollback.
   resume(): Promise<void>;
@@ -228,17 +250,32 @@ export function createRollback(deps: RollbackDeps): Rollback {
     arm(id, deadline);
   }
 
+  function keepAllowed(id: number) {
+    // With a check wired, Keep needs its latest result to have passed: a failing or
+    // unknown line is never kept (the panel and the scripts ask again).
+    const now0 = writeJobsRepo.get(db, id);
+    const wait = now0?.rollbackState === "pending" ? lanKeepWaitMs(now0, now()) : 0;
+    if (now0 && wait > 0) {
+      throw new GateRefusedError(
+        "lan_not_settled",
+        wait === Infinity
+          ? "the Deco may still be applying this change and its send time is not known: Revert"
+          : `the Deco may still be applying this change: Keep opens in ${Math.ceil(wait / 1000)} s (Revert is always possible)`,
+      );
+    }
+    if (deps.check && now0?.rollbackState === "pending") {
+      const why = keepBlocked(now0, now());
+      if (why) throw new GateRefusedError("check_not_passed", why);
+    }
+  }
+
   return {
     begin,
 
+    keepAllowed,
+
     keep(id) {
-      // With a check wired, Keep needs its latest result to have passed: a failing or
-      // unknown line is never kept (the panel and the scripts ask again).
-      const now0 = writeJobsRepo.get(db, id);
-      if (deps.check && now0?.rollbackState === "pending") {
-        const why = keepBlocked(now0, now());
-        if (why) throw new GateRefusedError("check_not_passed", why);
-      }
+      keepAllowed(id);
       clearTimer(id);
       const job = writeJobsRepo.moveRollback(db, id, "pending", { rollbackState: "kept" }, now());
       if (job) audit(job, `rollback: kept${deps.check ? keptUntested(job) : ""}`);

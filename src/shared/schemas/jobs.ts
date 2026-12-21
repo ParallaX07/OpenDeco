@@ -29,6 +29,9 @@ export const rollbackViewSchema = z.object({
   // request went through but the read-back did not match: undone, then writes stopped) | stale.
   reason: z.string().nullable(),
   restoreJobId: z.number().int().nullable(),
+  // UTC epoch ms before which Keep is refused (a LAN IP / DHCP change the Deco may still be
+  // applying), or null. The toast shows a countdown instead of the Keep button.
+  keepNotBefore: z.number().int().nullable(),
   check: connectivityResultSchema.nullable(),
   // The word Revert needs, or null. Set when reverting would turn IPv6 back on:
   // no automatic path does that, so the user types it after the outage warning.

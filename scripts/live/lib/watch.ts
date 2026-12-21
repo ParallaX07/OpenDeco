@@ -102,10 +102,15 @@ export async function keepOrRevert(o: {
       said.trim().toLowerCase() === "keep"
     ) {
       try {
-        gate.keepChanges(jobId);
+        await gate.keepChanges(jobId);
         break;
       } catch (err) {
-        if (!(err instanceof GateRefusedError) || err.reason !== "check_not_passed") throw err;
+        if (
+          !(err instanceof GateRefusedError) ||
+          !["check_not_passed", "lan_not_settled", "lan_changed"].includes(err.reason)
+        ) {
+          throw err;
+        }
         print(`Not kept: ${err.message}. Latest check: ${checkLine(row())}`);
         // Let the next check land before asking again (an instant answer would spin).
         await new Promise((r) => setTimeout(r, limits.liveKeepPollMs));

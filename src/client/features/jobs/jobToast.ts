@@ -88,6 +88,8 @@ function showRollbackToast(
     partial: "a request failed part-way",
     verify_failed: "the read-back did not match",
   };
+  const keepWait =
+    rb.keepNotBefore === null ? 0 : Math.ceil((rb.keepNotBefore - Date.now()) / 1000);
   switch (rb.state) {
     case "pending":
       toast.warning(
@@ -100,8 +102,14 @@ function showRollbackToast(
           // Must stay dismissible: sonner ignores a cancel (Revert) click on a toast that
           // is not. A swiped-away toast comes back with the next countdown tick or poll.
           dismissible: true,
-          description: checkSummary(rb.check),
-          action: actions && { label: "Keep Changes", onClick: actions.keep },
+          description:
+            keepWait > 0
+              ? `The Deco may still be applying this. Keep opens in ${keepWait} s. ${checkSummary(rb.check)}`
+              : checkSummary(rb.check),
+          action:
+            actions && rb.deadline !== null && keepWait <= 0
+              ? { label: "Keep Changes", onClick: actions.keep }
+              : undefined,
           cancel: actions && { label: "Revert", onClick: actions.revert },
         },
       );

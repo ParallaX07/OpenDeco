@@ -57,6 +57,13 @@
       "when": 1797780672704,
       "tag": "0007_material_mach_iv",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797861870402,
+      "tag": "0008_hot_thundra",
+      "breakpoints": true
     }
   ]
 }

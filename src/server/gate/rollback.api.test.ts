@@ -118,7 +118,7 @@ describe("automatic rollback", () => {
     expect(row(jobId).rollbackDeadline).toBeGreaterThanOrEqual(before + 250);
     await until(() => row(jobId).rollbackCheckJson !== null);
     expect(() => s.gate.submit(spec())).toThrowError(/waiting for Keep Changes/);
-    s.gate.keepChanges(jobId);
+    await s.gate.keepChanges(jobId);
   });
 
   it("restores when nobody answers by the deadline", async () => {
@@ -153,11 +153,11 @@ describe("automatic rollback", () => {
     const { jobId, finished } = s.gate.submit(spec());
     await finished;
     await until(() => row(jobId).rollbackCheckJson !== null);
-    expect(s.gate.keepChanges(jobId)?.rollbackState).toBe("kept");
+    expect((await s.gate.keepChanges(jobId))?.rollbackState).toBe("kept");
     await sleep(350);
     expect(s.sent).toHaveLength(1);
     expect(s.state.led.enable).toBe(false);
-    expect(s.gate.keepChanges(jobId)).toBeUndefined();
+    expect(await s.gate.keepChanges(jobId)).toBeUndefined();
     expect(await s.gate.revertChanges(jobId)).toBeUndefined();
   });
 
@@ -241,7 +241,7 @@ describe("automatic rollback", () => {
     expect(row(jobId).rollbackState).toBe("pending");
     expect(s.sent).toHaveLength(1);
     // Keep is refused while the check cannot read the Deco: Revert or wait.
-    expect(() => s.gate.keepChanges(jobId)).toThrow(/could not reach the Deco/);
+    await expect(s.gate.keepChanges(jobId)).rejects.toThrow(/could not reach the Deco/);
     await s.gate.revertChanges(jobId);
   });
 
@@ -249,10 +249,10 @@ describe("automatic rollback", () => {
     const s = setup({ check: () => sleep(30).then(() => OK) });
     const { jobId, finished } = s.gate.submit(spec());
     await finished;
-    expect(() => s.gate.keepChanges(jobId)).toThrow(GateRefusedError);
-    expect(() => s.gate.keepChanges(jobId)).toThrow(/has not run yet/);
+    await expect(s.gate.keepChanges(jobId)).rejects.toThrow(GateRefusedError);
+    await expect(s.gate.keepChanges(jobId)).rejects.toThrow(/has not run yet/);
     await until(() => row(jobId).rollbackCheckJson !== null);
-    expect(s.gate.keepChanges(jobId)?.rollbackState).toBe("kept");
+    expect((await s.gate.keepChanges(jobId))?.rollbackState).toBe("kept");
   });
 
   describe("the check after a revert that cannot read the Deco gets one fresh login", () => {
@@ -347,7 +347,7 @@ describe("automatic rollback", () => {
       expect(s.sent).toHaveLength(1);
       expect(s.gate.writesStopped()).toBeDefined();
       s.gate.clearWritesStopped();
-      s.gate.keepChanges(jobId);
+      await s.gate.keepChanges(jobId);
       t.db.$client.exec("DELETE FROM audit_log; DELETE FROM write_jobs; DELETE FROM snapshots;");
     }
   });

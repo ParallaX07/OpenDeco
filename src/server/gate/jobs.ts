@@ -51,6 +51,7 @@ import { writeJobsRepo, type WriteJobPatch, type WriteJobRow } from "../repos/wr
 import { writeAudit } from "./audit.ts";
 import {
   createRollback,
+  LAN_LATE_WRITES,
   PPPOE_LOGIN_EXPIRED,
   PPPOE_LOGIN_REVERTED,
   rollbackWindows,
@@ -232,7 +233,9 @@ export type Gate = {
   // is not pending (already kept, reverted or never watched). A revert that would turn
   // IPv6 on (the change turned it off) throws GateRefusedError("unconfirmed") unless
   // `confirm` is the IPv6 word, given after a warning that names the 19 Dec 2026 outage.
-  keepChanges(jobId: number): WriteJobRow | undefined;
+  // A LAN IP / DHCP change is refused (lan_not_settled, lan_changed) until the Deco's late apply
+  // window has passed and a re-read still shows what was written.
+  keepChanges(jobId: number): Promise<WriteJobRow | undefined>;
   revertChanges(jobId: number, opts?: { confirm?: string }): Promise<WriteJobRow | undefined>;
   // Whether reverting this job would turn IPv6 on (the UI asks for the confirm first).
   revertTurnsIpv6On(job: WriteJobRow): boolean;
@@ -569,6 +572,13 @@ export function createGate(deps: GateDeps): Gate {
     return sentPppoeLogin(forward ?? job) ? `${PPPOE_LOGIN_REVERTED}; ${reason}` : reason;
   };
 
+  // The new address a LAN_IP_SET job moves the Deco to.
+  const lanIpMoved = (job: WriteJobRow): string | undefined =>
+    job.name === "LAN_IP_SET"
+      ? ((JSON.parse(job.requestJson) as WriteBody).params as { lan_ip?: { ip?: string } }).lan_ip
+          ?.ip
+      : undefined;
+
   const stopWrites = (job: WriteJobRow, reason: string) => {
     policyRepo.stop(db, { reason, jobId: job.id, at: now() });
     log.error(`writes stopped after job ${job.id} (${job.name}): ${reason}`);
@@ -757,7 +767,7 @@ export function createGate(deps: GateDeps): Gate {
     // A lan write (disruptive, watched) is only called "not applied" lanLateApplyWaitMs after it
     // was sent (the Deco's apply delay was seen at 6 s to 3 min).
     const forwardLan = job.area === "lan" && !job.restoreAttempted && job.rollbackOf === null;
-    const waitUntil = (firstSentAt.get(job.id) ?? now()) + limits.lanLateApplyWaitMs;
+    const waitUntil = (job.firstSentAt ?? now()) + limits.lanLateApplyWaitMs;
     if (LATE_APPLY_AREAS.has(job.area) && !verifyOnly) {
       const unsettled = () =>
         bad.length > 0 &&
@@ -849,11 +859,7 @@ export function createGate(deps: GateDeps): Gate {
       // A late-applying write that may still land (DHCP server, LAN IP): never leave it
       // bare. Send the snapshot back so a later landing cannot strand the network, then stop.
       if (LATE_APPLY_AREAS.has(job.area) && undoable(job)) {
-        const moved =
-          job.name === "LAN_IP_SET"
-            ? ((JSON.parse(job.requestJson) as WriteBody).params as { lan_ip?: { ip?: string } })
-                .lan_ip?.ip
-            : undefined;
+        const moved = lanIpMoved(job);
         const why2 = settleReadFailed
           ? job.name === "LAN_IP_SET"
             ? `the setting could not be read; the Deco may have moved to ${moved ?? "its new address"} (${settleReadFailed})`
@@ -905,20 +911,19 @@ export function createGate(deps: GateDeps): Gate {
     return confirm(job);
   }
 
-  // When the first request of a job went out, and the lan jobs whose first change is still
-  // watched after an undo for "not applied" (never a second undo).
-  const firstSentAt = new Map<number, number>();
+  // The lan jobs whose first change is still watched after an undo for "not applied" (never a
+  // second undo). When the first request went out is on the job row (firstSentAt).
   const lateWatch = new Map<number, { paths: string[]; expected: Record<string, unknown> }>();
 
   // After the undo of a lan write that never showed: read the setting on the existing link
   // (no faster than lanLateWatchGapMs) until lanLateApplyWaitMs after the first send. If the
-  // first change's values show up, writes stop naming them. Best effort: a failed read ends it.
+  // first change's values show up, writes stop naming them. Best effort: a failed read ends it
+  // (logged); for a LAN IP change it also rewrites the stop, since the Deco may have moved.
   async function watchLateLanding(job: WriteJobRow): Promise<void> {
     const w = lateWatch.get(job.id);
     lateWatch.delete(job.id);
     if (!w) return;
-    const until = (firstSentAt.get(job.id) ?? now()) + limits.lanLateApplyWaitMs;
-    firstSentAt.delete(job.id);
+    const until = (writeJobsRepo.get(db, job.id)?.firstSentAt ?? now()) + limits.lanLateApplyWaitMs;
     while (now() < until) {
       await new Promise((resolve) =>
         setTimeout(resolve, Math.min(limits.lanLateWatchGapMs, Math.max(0, until - now()))),
@@ -933,7 +938,15 @@ export function createGate(deps: GateDeps): Gate {
           );
           return;
         }
-      } catch {
+      } catch (err) {
+        log.warn(`late-landing watch of job ${job.id} ended: ${errorText(err)}`);
+        if (job.name === "LAN_IP_SET") {
+          const row = writeJobsRepo.get(db, job.id) ?? job;
+          stopWrites(
+            row,
+            `the setting could not be read after the undo of job ${job.id} (${errorText(err)}); the Deco may now be at ${lanIpMoved(job) ?? "its new address"}: check the Deco app. ${policyRepo.stopped(db)?.reason ?? ""}`.trim(),
+          );
+        }
         return;
       }
     }
@@ -1205,8 +1218,7 @@ export function createGate(deps: GateDeps): Gate {
     }
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
-    job = update(id, { state: "sending", restoreJson });
-    firstSentAt.set(id, now());
+    job = update(id, { state: "sending", restoreJson, firstSentAt: now() });
     // Request 1 on the gate's link; any later one only on the same link, right after the
     // previous ACK (the app's order). Only the last may end ambiguously (read back).
     const requests = sendBodies.get(id) ?? requestsOf(job);
@@ -1388,10 +1400,78 @@ export function createGate(deps: GateDeps): Gate {
     return { jobId: id, finished: enqueue(() => run(id, spec)) };
   }
 
+  // Before Keep is accepted for a LAN IP / DHCP change (once the late-apply wait is over): the
+  // setting still reads what was written, and the lists its guard used still pass it. Existing
+  // link only. Throws GateRefusedError("lan_changed"); a failed read refuses too.
+  async function lanKeepProblem(job: WriteJobRow): Promise<string | null> {
+    const read = (name: string) => port.read(name, { existingLinkOnly: true });
+    try {
+      const current = await read(job.readName);
+      const bad = mismatches(
+        pickPaths(current, JSON.parse(job.pathsJson) as string[]),
+        JSON.parse(job.expectedJson) as Record<string, unknown>,
+      ).filter((p) => !isDerivedLanPath(job.name, p));
+      if (bad.length > 0)
+        return `${job.readName} no longer reads what was written (${bad.join(", ")})`;
+      const old = new Map<string, unknown>();
+      for (const sid of JSON.parse(job.snapshotIdsJson) as number[]) {
+        const row = snapshotsRepo.get(db, sid);
+        if (row) old.set(row.name, row.json);
+      }
+      const reservations = await read("IP_RESERVATION_LIST_GET");
+      const params = (JSON.parse(job.requestJson) as WriteBody).params;
+      // The guard's own rules against the fresh lists; the pool/address from before the write is
+      // "current" (the snapshot), as it was when the write was checked.
+      const state =
+        job.name === "DHCP_SET"
+          ? checkLanState(
+              "DHCP_SET",
+              params,
+              {
+                dhcp: old.get("DHCP_GET"),
+                lan: await read("LAN_IP_GET"),
+                reservations,
+                devices: await read("DEVICE_LIST_GET"),
+              },
+              deps.hostNets?.() ?? null,
+            )
+          : checkLanState(
+              "LAN_IP_SET",
+              params,
+              { lan: old.get("LAN_IP_GET"), reservations, ipv4: old.get("IPV4_GET") },
+              deps.hostNets?.() ?? null,
+            );
+      return state.ok ? null : `the lists it was checked against changed: ${state.why}`;
+    } catch (err) {
+      return `the setting could not be re-read (${errorText(err)})`;
+    }
+  }
+
+  // One re-read per job at a time, never more often than lanLateWatchGapMs: a call inside the
+  // gap shares the one in flight, or gets its result.
+  const keepReads = new Map<number, { at: number; result: Promise<string | null> }>();
+
+  async function keepChanges(id: number): Promise<WriteJobRow | undefined> {
+    const job = writeJobsRepo.get(db, id);
+    if (job?.rollbackState === "pending" && LAN_LATE_WRITES.has(job.name)) {
+      rollback.keepAllowed(id); // the wait and the connectivity check, before any read
+      let entry = keepReads.get(id);
+      if (!entry || now() - entry.at >= limits.lanLateWatchGapMs) {
+        entry = { at: now(), result: lanKeepProblem(job) };
+        keepReads.set(id, entry);
+      }
+      const why = await entry.result;
+      if (why) throw new GateRefusedError("lan_changed", `${why}; Revert, or wait and try again`);
+    }
+    const kept = rollback.keep(id);
+    if (kept) keepReads.delete(id);
+    return kept;
+  }
+
   return {
     submit: (spec) => submitSpec(spec, false),
     check: (spec) => void policyFor(spec),
-    keepChanges: (id) => rollback.keep(id),
+    keepChanges,
     drain: () => void (draining = true),
     createdIds: () => created,
     revertTurnsIpv6On,

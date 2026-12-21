@@ -31,6 +31,10 @@ export type GateRefusal =
   | "bad_spec"
   // Keep Changes while the connectivity check has not passed (failing or unknown).
   | "check_not_passed"
+  // Keep Changes on a LAN IP / DHCP change before the Deco's late apply window has passed.
+  | "lan_not_settled"
+  // Keep Changes on a LAN IP / DHCP change whose setting or guard lists read differently now.
+  | "lan_changed"
   // The gate is draining after an interrupt: only its own undo jobs go out.
   | "draining";
 

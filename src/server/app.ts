@@ -24,7 +24,7 @@ import { getEntry } from "./deco/registry.ts";
 import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
 import { auditRepo } from "./repos/auditRepo.ts";
 import { writeJobsRepo, type WriteJobRow } from "./repos/writeJobsRepo.ts";
-import { parseCheck } from "./gate/rollback.ts";
+import { lanKeepOpensAt, parseCheck } from "./gate/rollback.ts";
 import { GateRefusedError } from "./gate/policy.ts";
 
 export type AppOptions = {
@@ -150,6 +150,10 @@ export function createApp(env: Env, options: AppOptions = {}) {
               deadline: job.rollbackDeadline,
               reason: job.rollbackReason,
               restoreJobId: job.rollbackJobId,
+              keepNotBefore:
+                job.rollbackState === "pending" && Number.isFinite(lanKeepOpensAt(job) ?? NaN)
+                  ? lanKeepOpensAt(job)
+                  : null,
               check: parseCheck(job.rollbackCheckJson),
               revertConfirm:
                 job.rollbackState === "pending" && options.gate?.revertTurnsIpv6On?.(job)
@@ -179,10 +183,15 @@ export function createApp(env: Env, options: AppOptions = {}) {
         let done;
         if (action === "keep") {
           try {
-            done = gate.keepChanges(job.id);
+            done = await gate.keepChanges(job.id);
           } catch (err) {
-            // The latest connectivity check has not passed: never kept.
-            if (err instanceof GateRefusedError && err.reason === "check_not_passed") {
+            // The latest connectivity check has not passed, or a LAN change is not settled: never kept.
+            if (
+              err instanceof GateRefusedError &&
+              (err.reason === "check_not_passed" ||
+                err.reason === "lan_not_settled" ||
+                err.reason === "lan_changed")
+            ) {
               return c.json({ error: err.message, reason: err.reason }, 409);
             }
             throw err;

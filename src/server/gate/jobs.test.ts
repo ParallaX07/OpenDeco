@@ -590,7 +590,7 @@ describe("write gate with a scripted port", () => {
     const job = await ok.gate.submit(ipv6Spec()).finished;
     expect(job.state).toBe("done");
     // IPV6_SET is watched (no restore given here: its revert would fail and stop writes)
-    expect(ok.gate.keepChanges(job.id)?.rollbackState).toBe("kept");
+    expect((await ok.gate.keepChanges(job.id))?.rollbackState).toBe("kept");
     // IPV6_GET, INTERNET_GET and the firewall list were snapshotted, not compared.
     expect(ok.readNames.slice(0, 5).toSorted()).toEqual([
       "INTERNET_GET",

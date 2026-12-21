@@ -524,8 +524,10 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
       // window of a lan write (lanRollbackConfirmMs = that wait + rollbackConfirmMs) starts
       // after the post-write lock, so at least rollbackConfirmMs is left at the check; if it
       // is not, the change is reverted instead of kept unchecked.
-      const checkAt = sentAt + limits.lanLateApplyWaitMs;
-      const deadline = writeJobsRepo.get(deps.db, job.id)?.rollbackDeadline ?? null;
+      // From the first send as the gate stored it on the job row, not this script's own clock.
+      const jobRow = writeJobsRepo.get(deps.db, job.id);
+      const checkAt = (jobRow?.firstSentAt ?? sentAt) + limits.lanLateApplyWaitMs;
+      const deadline = jobRow?.rollbackDeadline ?? null;
       if (deadline !== null && deadline - checkAt < limits.rollbackConfirmMs) {
         print(
           `Less than the usual Keep window would be left after the ${Math.round(limits.lanLateApplyWaitMs / 1000)} s late-apply check: reverting.`,

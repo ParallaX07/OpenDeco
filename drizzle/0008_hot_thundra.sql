@@ -1,0 +1,1 @@
+ALTER TABLE `write_jobs` ADD `first_sent_at` integer;

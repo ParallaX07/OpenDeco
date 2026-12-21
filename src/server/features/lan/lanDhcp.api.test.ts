@@ -3,7 +3,7 @@
 // Deco units, LAN IP vs the WAN side and reservations), the production gate's refusal, and the
 // automatic revert (timeout and failed check) of both writes.
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApp } from "../../app.ts";
 import { makeTempDb } from "../../db/testDb.ts";
 import { WRITE_APPLIERS } from "../../deco/fake/index.ts";
@@ -33,10 +33,20 @@ const DHCP_OLD = {
 
 // `hold`: the first write lands only after that many reads of its target (Infinity: never), as a
 // Deco that applies late; `readsFail`: reads of the target then throw once, on the second read after the write.
-type Hold = { hold?: number; readsFail?: boolean; holdWrite?: number; partial?: boolean };
+// `failAfterWrites`: every read of the LAN address throws once that many writes were sent.
+type Hold = {
+  hold?: number;
+  readsFail?: boolean;
+  holdWrite?: number;
+  partial?: boolean;
+  failAfterWrites?: number;
+  // ... except this many reads (the undo's own read-back)
+  okReads?: number;
+};
 function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late: Hold = {}) {
   const state = new Map<string, any>();
   const sent: { name: string; body: WriteBody }[] = [];
+  const readLog: string[] = [];
   const get = (name: string) => {
     if (!state.has(name)) {
       state.set(name, structuredClone(initial[name] ?? fixtures.reads.get(getEntry(name)!.opcode)));
@@ -47,9 +57,19 @@ function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late:
   let writes = 0;
   let heldDone = false;
   let readsAfterHeld = 0;
+  let failedReads = 0;
   const port: RouterPort = {
     async read(name) {
+      readLog.push(name);
       await Promise.resolve();
+      if (
+        late.failAfterWrites !== undefined &&
+        sent.length >= late.failAfterWrites &&
+        name === "LAN_IP_GET" &&
+        failedReads++ >= (late.okReads ?? 0)
+      ) {
+        throw new Error("link closed");
+      }
       if (held && held.target === name) {
         readsAfterHeld++;
         if (late.readsFail && readsAfterHeld === 2) throw new Error("link closed");
@@ -84,7 +104,7 @@ function memoryDeco(initial: Record<string, unknown> = {}, migrate = true, late:
       for (const [op, value] of Object.entries(moved)) state.set(readName(Number(op)), value);
     },
   };
-  return { port, sent, get };
+  return { port, sent, get, readLog };
 }
 
 let t: ReturnType<typeof makeTempDb>;
@@ -103,7 +123,7 @@ beforeEach(() => {
     lanReadbackSettleMs: 5,
     lanReadbackTries: 8,
     lanLateApplyWaitMs: 300,
-    lanRollbackConfirmMs: 150,
+    lanRollbackConfirmMs: 900,
     lanLateWatchGapMs: 5,
   });
 });
@@ -121,6 +141,8 @@ async function mk(
     migrate?: boolean;
     ok?: () => boolean;
     late?: Hold;
+    // The session stays aimed at the old address (a Deco that never moved).
+    stayAimed?: boolean;
   } = {},
 ) {
   const deco = memoryDeco(opts.initial, opts.migrate, opts.late);
@@ -136,7 +158,9 @@ async function mk(
     session: {
       status: () => session.status() as never,
       probeReachable: async () => true,
-      retarget: async (_from: string, to: string) => void (aimedAt = to),
+      retarget: async (_from: string, to: string) => {
+        if (!opts.stayAimed) aimedAt = to;
+      },
       currentHost: () => aimedAt,
     },
     hostNets: () => nets,
@@ -165,6 +189,10 @@ const until = async (fn: () => boolean, ms = 3_000) => {
     await new Promise((r) => setTimeout(r, 5));
   }
 };
+// Keep is refused until lanLateApplyWaitMs after the first send (and while the lists read differently).
+const keepWhenOpen = (gate: Gate, id: number) =>
+  vi.waitFor(() => gate.keepChanges(id), { timeout: 3_000, interval: 10 });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const row = (id: number) => writeJobsRepo.get(t.db, id)!;
 
 const dhcp = async (api: Api, over: Record<string, string> = {}, confirm = "dhcp") => {
@@ -227,7 +255,7 @@ describe("DHCP Server", () => {
     ]);
     expect(Object.keys(deco.sent[0]!.body.params as object)).not.toContain("lease_time");
     await until(() => row(jobId).rollbackCheckJson !== null);
-    gate.keepChanges(jobId);
+    await keepWhenOpen(gate, jobId);
   });
 
   it("needs the typed word", async () => {
@@ -366,7 +394,7 @@ describe("LAN IP", () => {
       },
     ]);
     await until(() => row(jobId).rollbackCheckJson !== null);
-    gate.keepChanges(jobId);
+    await keepWhenOpen(gate, jobId);
   });
 
   it("needs the typed word and the production gate refuses it", async () => {
@@ -507,7 +535,7 @@ describe("LAN IP", () => {
       gateway: "192.168.70.1",
     });
     await until(() => row(jobId).rollbackCheckJson !== null);
-    gate.keepChanges(jobId);
+    await keepWhenOpen(gate, jobId);
   });
 
   it("reverts at once when the DHCP pool is not inside the new network", async () => {
@@ -639,5 +667,163 @@ describe("a DHCP write the Deco applies late or never", () => {
     await until(() => row(row(jobId).rollbackJobId!).state === "done");
     expect(deco.get("DHCP_GET")).toEqual(DHCP_OLD);
     expect(gate.writesStopped()).toBeUndefined();
+  });
+});
+
+describe("Keep waits out the Deco's late apply", () => {
+  const NONE = { IP_RESERVATION_LIST_GET: { reservation_list: [] } };
+  const dhcpJob = async (m: Awaited<ReturnType<typeof mk>>) => {
+    const res = await dhcp(m.api, { startIp: "192.168.68.90" });
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).rollbackCheckJson !== null);
+    return jobId;
+  };
+  const lanJob = async (m: Awaited<ReturnType<typeof mk>>) => {
+    const res = await lanIp(m.api, "192.168.70.1");
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).rollbackCheckJson !== null);
+    return jobId;
+  };
+  const refused = (gate: Gate, id: number, reason: string, msg: RegExp) =>
+    expect(gate.keepChanges(id)).rejects.toMatchObject({
+      reason,
+      message: expect.stringMatching(msg),
+    });
+
+  it("DHCP_SET: refused with the seconds left before lanLateApplyWaitMs, accepted after", async () => {
+    const m = await mk();
+    const id = await dhcpJob(m);
+    expect(row(id).firstSentAt).not.toBeNull();
+    await refused(m.gate, id, "lan_not_settled", /Keep opens in \d+ s/);
+    const view = await json(m.api, `/api/jobs/${id}`);
+    expect(view.rollback.keepNotBefore).toBe(row(id).firstSentAt! + 300);
+    const res = await post(m.api, `/api/jobs/${id}/keep`, {});
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { reason: string }).reason).toBe("lan_not_settled");
+    await keepWhenOpen(m.gate, id);
+    expect(row(id).rollbackState).toBe("kept");
+  });
+
+  it("LAN_IP_SET: refused before the wait, accepted after", async () => {
+    const m = await mk({ initial: NONE });
+    const id = await lanJob(m);
+    await refused(m.gate, id, "lan_not_settled", /Keep opens in/);
+    await keepWhenOpen(m.gate, id);
+    expect(row(id).rollbackState).toBe("kept");
+  });
+
+  it("the send time is on the job row, so a new gate on the same database still refuses", async () => {
+    const m = await mk();
+    const id = await dhcpJob(m);
+    const again = await mk(); // a restarted panel: new gate, same database
+    await refused(again.gate, id, "lan_not_settled", /Keep opens in/);
+  });
+
+  it("DHCP_SET: refused when it reads differently, and when a reservation now falls outside the pool", async () => {
+    const m = await mk();
+    const id = await dhcpJob(m);
+    await until(() => Date.now() >= row(id).firstSentAt! + 300);
+    m.deco.get("DHCP_GET").start_ip = "192.168.68.101";
+    await sleep(10);
+    await refused(m.gate, id, "lan_changed", /no longer reads what was written/);
+    m.deco.get("DHCP_GET").start_ip = "192.168.68.90";
+    await sleep(10);
+    m.deco.get("IP_RESERVATION_LIST_GET").reservation_list.push({
+      mac: "AA-BB-CC-DD-EE-01",
+      ip: "192.168.68.20",
+      name: "x",
+    });
+    await refused(m.gate, id, "lan_changed", /changed/);
+    m.deco.get("IP_RESERVATION_LIST_GET").reservation_list.pop();
+    await sleep(10);
+    await expect(m.gate.keepChanges(id)).resolves.toMatchObject({ rollbackState: "kept" });
+  });
+
+  it("LAN_IP_SET: refused when the address reads differently, and when the link is gone", async () => {
+    const m = await mk({ initial: NONE });
+    const id = await lanJob(m);
+    await until(() => Date.now() >= row(id).firstSentAt! + 300);
+    const was = structuredClone(m.deco.get("LAN_IP_GET").lan_ip);
+    m.deco.get("LAN_IP_GET").lan_ip = { ip: "192.168.70.9", mask: "255.255.255.0" };
+    await refused(m.gate, id, "lan_changed", /no longer reads what was written/);
+    m.deco.get("LAN_IP_GET").lan_ip = was;
+    await sleep(10);
+    await expect(m.gate.keepChanges(id)).resolves.toMatchObject({ rollbackState: "kept" });
+  });
+
+  it("a failed re-read refuses Keep too", async () => {
+    const late: Hold = {};
+    const m = await mk({ initial: NONE, late });
+    const id = await lanJob(m);
+    await until(() => Date.now() >= row(id).firstSentAt! + 300);
+    late.failAfterWrites = 1;
+    await refused(m.gate, id, "lan_changed", /could not be re-read/);
+    late.failAfterWrites = undefined;
+    await sleep(10);
+    await expect(m.gate.keepChanges(id)).resolves.toMatchObject({ rollbackState: "kept" });
+  });
+
+  it("LAN_IP_SET: a failed read while watching for a late landing says the Deco may have moved", async () => {
+    const m = await mk({
+      initial: NONE,
+      late: { hold: Infinity, readsFail: true, failAfterWrites: 2, okReads: 1 },
+      migrate: false,
+      stayAimed: true,
+    });
+    const res = await lanIp(m.api, "192.168.70.1");
+    const { jobId } = (await res.json()) as { jobId: number };
+    await until(() => row(jobId).state === "failed");
+    await until(
+      () => /could not be read after the undo/.test(m.gate.writesStopped()?.reason ?? ""),
+      5_000,
+    );
+    expect(m.gate.writesStopped()?.reason).toMatch(/may now be at 192\.168\.70\.1/);
+  });
+
+  it("a row with no send time opens Keep lanLateApplyWaitMs after its countdown starts, and never with no deadline", async () => {
+    const m = await mk();
+    const id = await dhcpJob(m);
+    const sql = (q: string) => t.db.$client.exec(q);
+    const deadline = Date.now() + 900 + 400;
+    sql(
+      `UPDATE write_jobs SET first_sent_at = NULL, rollback_deadline = ${deadline} WHERE id = ${id}`,
+    );
+    await refused(m.gate, id, "lan_not_settled", /Keep opens in/);
+    const view = await json(m.api, `/api/jobs/${id}`);
+    expect(view.rollback.keepNotBefore).toBe(deadline - 900 + 300);
+    sql(`UPDATE write_jobs SET rollback_deadline = NULL WHERE id = ${id}`);
+    await refused(m.gate, id, "lan_not_settled", /not known/);
+    expect((await json(m.api, `/api/jobs/${id}`)).rollback.keepNotBefore).toBeNull();
+    // countdown started 100 ms ago: still inside the wait
+    sql(`UPDATE write_jobs SET rollback_deadline = ${Date.now() + 800} WHERE id = ${id}`);
+    await refused(m.gate, id, "lan_not_settled", /Keep opens in/);
+    // countdown started 350 ms ago: past the wait
+    sql(`UPDATE write_jobs SET rollback_deadline = ${Date.now() + 550} WHERE id = ${id}`);
+    await expect(m.gate.keepChanges(id)).resolves.toMatchObject({ rollbackState: "kept" });
+  });
+
+  it("checks the wait before any read, and shares one re-read, at most one per lanLateWatchGapMs", async () => {
+    const m = await mk();
+    const id = await dhcpJob(m);
+    const reads = () => m.deco.readLog.filter((n) => n === "DHCP_GET").length;
+    const before = reads();
+    await refused(m.gate, id, "lan_not_settled", /Keep opens in/);
+    expect(reads()).toBe(before); // refused by the wait: nothing was read
+    await until(() => Date.now() >= row(id).firstSentAt! + 300);
+    const gap = overrideLimits({ lanLateWatchGapMs: 150 });
+    try {
+      // a change that makes the re-read refuse, so Keep is never accepted here
+      m.deco.get("DHCP_GET").start_ip = "192.168.68.101";
+      const calls = await Promise.allSettled([1, 2, 3].map(() => m.gate.keepChanges(id)));
+      expect(calls.every((c) => c.status === "rejected")).toBe(true);
+      expect(reads()).toBe(before + 1); // one read shared by three calls
+      await expect(m.gate.keepChanges(id)).rejects.toMatchObject({ reason: "lan_changed" });
+      expect(reads()).toBe(before + 1); // inside the gap: the last result
+      await sleep(170);
+      await expect(m.gate.keepChanges(id)).rejects.toMatchObject({ reason: "lan_changed" });
+      expect(reads()).toBe(before + 2);
+    } finally {
+      gap();
+    }
   });
 });

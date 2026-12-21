@@ -94,6 +94,9 @@ export const writeJobs = sqliteTable(
     hostKey: text("host_key"),
     // End of the post-write lockout while router_busy (UTC epoch ms).
     busyUntil: integer("busy_until"),
+    // When the first request went out (UTC epoch ms). The late-applying LAN writes wait and
+    // refuse Keep Changes until lanLateApplyWaitMs after it, so it must survive a restart.
+    firstSentAt: integer("first_sent_at"),
     // The restore is attempted once; this marks it so a restart never repeats it.
     restoreAttempted: integer("restore_attempted", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
