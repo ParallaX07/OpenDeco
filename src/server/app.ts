@@ -100,7 +100,8 @@ export function createApp(env: Env, options: AppOptions = {}) {
     // The ARP lookup only pairs with the real socket address; injected ones are fakes.
     const neighbourMac = options.neighbourMac ?? (options.requestIp ? undefined : arpNeighbourMac);
     mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
-    if (options.diagnostics) mountDiagnosticsRoutes(app, { diagnostics: options.diagnostics });
+    if (options.diagnostics)
+      mountDiagnosticsRoutes(app, { diagnostics: options.diagnostics, db, now });
     const submit = options.gate?.submit?.bind(options.gate);
     mountClientRoutes(app, {
       reads,

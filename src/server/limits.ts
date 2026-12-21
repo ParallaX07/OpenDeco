@@ -164,6 +164,25 @@ const values = {
   // A WAN link below this on a gigabit port is "low WAN speed" (Mb/s).
   diagWanFullSpeedMbps: 1000,
 
+  // --- Connection History (the probe loop behind the timeline) ---
+  // One light round every minute: 3 echoes to each target, one DNS lookup. ceiling: a
+  // minute resolves an outage to about a minute and costs under a KB a day per target
+  // of traffic; revisit only if short drops need to show.
+  diagHistoryIntervalMs: MINUTE,
+  diagHistoryPingCount: 3,
+  // A Deco internet status older than this (the cached INTERNET_GET, never a new read) is
+  // left out of the sample.
+  diagHistoryDecoMaxAgeMs: 2 * MINUTE,
+  // Samples further apart than this mean the panel was not running: shown as "no data",
+  // never as an outage.
+  diagHistoryGapMs: 3 * MINUTE,
+  // A month of minute samples is ~43k small rows.
+  diagHistoryRetentionMs: 30 * DAY,
+  // The API returns at most this many points for a range (it averages samples into buckets).
+  diagHistoryMaxPoints: 500,
+  // Range when the request gives none, and the longest one served.
+  diagHistoryDefaultRangeMs: DAY,
+
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).

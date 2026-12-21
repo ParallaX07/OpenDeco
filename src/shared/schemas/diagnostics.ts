@@ -93,3 +93,68 @@ export const clientDiagnosisSchema = z.object({
   stale: z.boolean(),
 });
 export type ClientDiagnosis = z.infer<typeof clientDiagnosisSchema>;
+
+// --- Connection History: GET /api/diagnostics/history ---
+// The probe loop's samples (UTC epoch ms), averaged into at most diagHistoryMaxPoints
+// buckets, the outages derived from them, and a summary. null: not measured.
+
+export const HISTORY_TARGETS = ["deco", "gateway", "dns", "v4", "v6"] as const;
+export const historyTargetSchema = z.enum(HISTORY_TARGETS);
+export type HistoryTarget = z.infer<typeof historyTargetSchema>;
+
+export const historyStatSchema = z.object({
+  ms: z.number().nullable(),
+  lossPct: z.number().nullable(),
+});
+export type HistoryStat = z.infer<typeof historyStatSchema>;
+
+export const historyPointSchema = z.object({
+  ts: z.number().int(),
+  // The Deco's IPv4 internet status; "offline" if any sample in the bucket said so.
+  inet: z.enum(["online", "offline"]).nullable(),
+  // True when any sample in the bucket was part of an outage.
+  down: z.boolean(),
+  deco: historyStatSchema,
+  gateway: historyStatSchema,
+  dns: historyStatSchema,
+  v4: historyStatSchema,
+  v6: historyStatSchema,
+});
+export type HistoryPoint = z.infer<typeof historyPointSchema>;
+
+export const historyOutageSchema = z.object({
+  start: z.number().int(),
+  // The end of the last bad sample's minute (or the next good sample); null while it goes on.
+  end: z.number().int().nullable(),
+  // The decision table's layer and title for the cause.
+  layer: diagLayerSchema,
+  cause: z.string(),
+  // deco_offline: the Deco says offline; internet_unreachable: every public target lost
+  // while the Deco answers; deco_unreachable: this computer lost the Deco too.
+  source: z.enum(["deco_offline", "internet_unreachable", "deco_unreachable"]),
+});
+export type HistoryOutage = z.infer<typeof historyOutageSchema>;
+
+export const historySummarySchema = z.object({
+  samples: z.number().int(),
+  // Share of samples that were not part of an outage; null with no samples.
+  uptimePct: z.number().nullable(),
+  outageCount: z.number().int(),
+  outageMs: z.number().int(),
+  // Per target: mean of the measured latency and loss (null: never measured).
+  targets: z.record(historyTargetSchema, historyStatSchema),
+});
+export type HistorySummary = z.infer<typeof historySummarySchema>;
+
+export const historyResultSchema = z.object({
+  from: z.number().int(),
+  to: z.number().int(),
+  bucketMs: z.number().int(),
+  intervalMs: z.number().int(),
+  points: z.array(historyPointSchema),
+  outages: z.array(historyOutageSchema),
+  // Spans where the panel was not running (or not sampling): "no data", not outages.
+  gaps: z.array(z.object({ from: z.number().int(), to: z.number().int() })),
+  summary: historySummarySchema,
+});
+export type HistoryResult = z.infer<typeof historyResultSchema>;

@@ -132,6 +132,7 @@ describe("device type through the service", () => {
       readAt: 1,
       stale: false,
     }),
+    peek: () => null,
     invalidate: () => {},
   };
   const specs: WriteSpec[] = [];

@@ -32,6 +32,7 @@ function sweep(): void {
       "retention sweep",
       `snapshots=${removed.snapshots}`,
       `events=${removed.events}`,
+      `diagSamples=${removed.diagSamples}`,
       `sessions=${removed.sessions}`,
     );
   } catch (err) {

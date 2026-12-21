@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import {
   ROLLBACK_STATES,
   WRITE_JOB_STATES,
@@ -164,3 +164,26 @@ export const events = sqliteTable(
   },
   (t) => [index("events_at_idx").on(t.at), index("events_kind_at_idx").on(t.kind, t.at)],
 );
+
+// Connection History: one row per probe round (features/diagnostics/historyLoop.ts).
+// Plain nullable columns, not JSON: the range queries and the retention sweep stay
+// simple SQL and a row is ~100 bytes. null = not measured (no ping binary, no address
+// to ping, the Deco could not be read), never "failed".
+export const diagSamples = sqliteTable("diag_samples", {
+  ts: integer("ts").primaryKey(), // UTC epoch ms
+  // The Deco's own IPv4 internet status from the cached INTERNET_GET.
+  inetStatus: text("inet_status"),
+  dialStatus: text("dial_status"),
+  linkStatus: text("link_status"),
+  // Per target: average round trip (ms) and packet loss (%).
+  decoMs: real("deco_ms"),
+  decoLoss: real("deco_loss"),
+  gatewayMs: real("gateway_ms"), // the ISP gateway / PPPoE peer
+  gatewayLoss: real("gateway_loss"),
+  dnsMs: real("dns_ms"), // one lookup; loss is 0 or 100
+  dnsLoss: real("dns_loss"),
+  v4Ms: real("v4_ms"), // public IPv4 targets together
+  v4Loss: real("v4_loss"),
+  v6Ms: real("v6_ms"), // only when the Deco has IPv6 on
+  v6Loss: real("v6_loss"),
+});

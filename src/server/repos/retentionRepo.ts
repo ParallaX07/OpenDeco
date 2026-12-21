@@ -2,6 +2,7 @@ import { and, inArray, lt } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { auditLog, events, sessions, snapshots, writeJobs } from "../db/schema.ts";
 import { limits } from "../limits.ts";
+import { diagSamplesRepo } from "./diagSamplesRepo.ts";
 
 export const retentionRepo = {
   // Deletes snapshots, events and finished write jobs (with their audit rows)
@@ -10,7 +11,13 @@ export const retentionRepo = {
   sweep(
     db: Db,
     now: number,
-  ): { snapshots: number; events: number; writeJobs: number; sessions: number } {
+  ): {
+    snapshots: number;
+    events: number;
+    writeJobs: number;
+    sessions: number;
+    diagSamples: number;
+  } {
     const s = db
       .delete(snapshots)
       .where(lt(snapshots.readAt, now - limits.snapshotRetentionMs))
@@ -34,7 +41,14 @@ export const retentionRepo = {
       db.delete(auditLog).where(inArray(auditLog.jobId, old)).run();
       db.delete(writeJobs).where(inArray(writeJobs.id, old)).run();
     }
+    const samples = diagSamplesRepo.deleteBefore(db, now - limits.diagHistoryRetentionMs);
     const expired = db.delete(sessions).where(lt(sessions.expiresAt, now)).run().changes;
-    return { snapshots: s.changes, events: e.changes, writeJobs: old.length, sessions: expired };
+    return {
+      snapshots: s.changes,
+      events: e.changes,
+      writeJobs: old.length,
+      sessions: expired,
+      diagSamples: samples,
+    };
   },
 };

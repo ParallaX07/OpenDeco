@@ -13,6 +13,7 @@ import {
   type DiagnosticsProbe,
 } from "./features/connectivity/connectivity.ts";
 import { createDiagnostics, type Diagnostics } from "./features/diagnostics/diagnostics.ts";
+import { createHistoryLoop } from "./features/diagnostics/historyLoop.ts";
 import { createSystemProbe } from "./features/connectivity/probe.ts";
 import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
@@ -99,6 +100,14 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const reads = createReads({ port, session: router.session, now: Date.now });
   // Start the ICMP self-test now so the first run does not wait for it.
   void probe.icmpMode();
+  const targets = {
+    publicV4: env.DIAG_PUBLIC_V4,
+    publicV6: env.DIAG_PUBLIC_V6,
+    dnsName: env.DIAG_DNS_NAME,
+  };
+  // Connection History: reads only the cache, so it adds no router traffic.
+  const history = createHistoryLoop({ db, probe, reads, targets, decoHost: env.DECO_HOST });
+  history.start();
   return {
     port,
     session: router.session,
@@ -108,13 +117,12 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
       reads,
       probe,
       hostNets: localHostNets,
-      targets: {
-        publicV4: env.DIAG_PUBLIC_V4,
-        publicV6: env.DIAG_PUBLIC_V6,
-        dnsName: env.DIAG_DNS_NAME,
-      },
+      targets,
       decoHost: env.DECO_HOST,
     }),
-    close: () => router.close(),
+    close() {
+      history.stop();
+      return router.close();
+    },
   };
 }

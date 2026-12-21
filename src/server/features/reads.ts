@@ -42,6 +42,8 @@ export type ReadsPort = RouterPort & { isStale?(name: string): boolean };
 
 export type Reads = {
   get(name: string): Promise<ReadResult>;
+  // The last cached answer and its age, with no router read at all (null: none yet).
+  peek(name: string): ReadResult | null;
   // Drops cached answers (after a write), so the next get() reads the Deco.
   invalidate(...names: string[]): void;
 };
@@ -110,6 +112,12 @@ export function createReads(deps: {
         inflight.delete(n);
         generation.set(n, genOf(n) + 1);
       }
+    },
+    peek(name) {
+      const e = entries.get(name);
+      if (!e) return null;
+      const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
+      return { value: e.value, readAt: e.readAt, stale: now() - e.readAt >= ttl };
     },
     async get(name) {
       const t = now();

@@ -1,0 +1,171 @@
+// Connection History, pure: what the samples say. Turns probe-loop rows into outage
+// intervals (the same layer wording as the decision table), "no data" gaps, the
+// averaged points the timeline draws and a summary. No clock, no SQL.
+
+import type {
+  DiagLayer,
+  HistoryOutage,
+  HistoryPoint,
+  HistoryStat,
+  HistorySummary,
+  HistoryTarget,
+} from "../../../shared/schemas/diagnostics.ts";
+import { HISTORY_TARGETS } from "../../../shared/schemas/diagnostics.ts";
+import type { DiagSample } from "../../repos/diagSamplesRepo.ts";
+import { NODE_CAUSES } from "./appWording.ts";
+
+type Down = { layer: DiagLayer; cause: string; source: HistoryOutage["source"] };
+
+const PEER_DOWN = 100;
+
+// Why this sample is an outage, or null when it is fine or says too little to tell
+// (nothing measured, or only some packets lost: that is slow, not down).
+export function classifySample(s: DiagSample): Down | null {
+  if (s.inetStatus === "offline") {
+    if (s.linkStatus === "unplugged") {
+      return { layer: "wan_port", cause: NODE_CAUSES.unplugged!.title, source: "deco_offline" };
+    }
+    if (s.dialStatus !== null && s.dialStatus !== "connected" && s.dialStatus !== "unknown") {
+      return { layer: "pppoe", cause: "No internet session", source: "deco_offline" };
+    }
+    return {
+      layer: "isp_gateway",
+      cause: "The ISP session is up but the internet is down",
+      source: "deco_offline",
+    };
+  }
+  // Every public target we could measure lost everything.
+  const publicLost = s.v4Loss === PEER_DOWN && (s.v6Loss === null || s.v6Loss === PEER_DOWN);
+  if (!publicLost) return null;
+  if (s.decoLoss === PEER_DOWN) {
+    return {
+      layer: "deco_lan",
+      cause: "The Deco can't be reached from this computer",
+      source: "deco_unreachable",
+    };
+  }
+  if (s.gatewayLoss === PEER_DOWN) {
+    return {
+      layer: "isp_gateway",
+      cause: "The ISP gateway doesn't answer",
+      source: "internet_unreachable",
+    };
+  }
+  if (s.gatewayLoss !== null) {
+    return { layer: "beyond", cause: "ISP upstream problem", source: "internet_unreachable" };
+  }
+  return { layer: "beyond", cause: "No internet beyond the Deco", source: "internet_unreachable" };
+}
+
+export type OutageOpts = {
+  intervalMs: number;
+  // Samples further apart than this: the panel was not running.
+  gapMs: number;
+  now: number;
+};
+
+export function deriveOutages(
+  samples: readonly DiagSample[],
+  { intervalMs, gapMs, now }: OutageOpts,
+): { outages: HistoryOutage[]; gaps: { from: number; to: number }[] } {
+  const raw: HistoryOutage[] = [];
+  const gaps: { from: number; to: number }[] = [];
+  let open: HistoryOutage | null = null;
+  let prev: DiagSample | undefined;
+  const close = (end: number | null) => {
+    if (open) raw.push({ ...open, end });
+    open = null;
+  };
+  for (const s of samples) {
+    if (prev && s.ts - prev.ts > gapMs) {
+      // The panel was down in between: the outage (if any) ends where the data does.
+      gaps.push({ from: prev.ts, to: s.ts });
+      close(prev.ts + intervalMs);
+    }
+    const down = classifySample(s);
+    if (down && !open) open = { start: s.ts, end: null, ...down };
+    else if (!down && open) close(s.ts);
+    prev = s;
+  }
+  if (open && prev) close(now - prev.ts <= gapMs ? null : prev.ts + intervalMs);
+
+  // Flapping: outages one healthy sample apart read as one.
+  const outages: HistoryOutage[] = [];
+  for (const o of raw) {
+    const last = outages.at(-1);
+    if (last && last.end !== null && o.start - last.end <= intervalMs) last.end = o.end;
+    else outages.push({ ...o });
+  }
+  return { outages, gaps };
+}
+
+const mean = (xs: (number | null)[]): number | null => {
+  const v = xs.filter((x): x is number => x !== null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
+
+const col = {
+  deco: ["decoMs", "decoLoss"],
+  gateway: ["gatewayMs", "gatewayLoss"],
+  dns: ["dnsMs", "dnsLoss"],
+  v4: ["v4Ms", "v4Loss"],
+  v6: ["v6Ms", "v6Loss"],
+} as const satisfies Record<HistoryTarget, readonly [keyof DiagSample, keyof DiagSample]>;
+
+const statOf = (rows: readonly DiagSample[], t: HistoryTarget): HistoryStat => {
+  const [ms, loss] = col[t];
+  return {
+    ms: round1(mean(rows.map((r) => r[ms] as number | null))),
+    lossPct: round1(mean(rows.map((r) => r[loss] as number | null))),
+  };
+};
+
+export const bucketSize = (from: number, to: number, intervalMs: number, maxPoints: number) =>
+  Math.max(intervalMs, Math.ceil((to - from) / maxPoints));
+
+// Averages the samples into buckets of `bucketMs` starting at `from`.
+export function downsample(
+  samples: readonly DiagSample[],
+  from: number,
+  bucketMs: number,
+): HistoryPoint[] {
+  const buckets = new Map<number, DiagSample[]>();
+  for (const s of samples) {
+    const i = Math.floor((s.ts - from) / bucketMs);
+    (buckets.get(i) ?? buckets.set(i, []).get(i)!).push(s);
+  }
+  return [...buckets.entries()]
+    .toSorted((a, b) => a[0] - b[0])
+    .map(([i, rows]) => {
+      const states = rows.map((r) => r.inetStatus);
+      return {
+        ts: from + i * bucketMs,
+        inet: states.includes("offline") ? "offline" : states.includes("online") ? "online" : null,
+        down: rows.some((r) => classifySample(r) !== null),
+        deco: statOf(rows, "deco"),
+        gateway: statOf(rows, "gateway"),
+        dns: statOf(rows, "dns"),
+        v4: statOf(rows, "v4"),
+        v6: statOf(rows, "v6"),
+      };
+    });
+}
+
+export function summarize(
+  samples: readonly DiagSample[],
+  outages: readonly HistoryOutage[],
+  now: number,
+): HistorySummary {
+  const downCount = samples.filter((s) => classifySample(s) !== null).length;
+  return {
+    samples: samples.length,
+    uptimePct: samples.length ? round1(100 * (1 - downCount / samples.length)) : null,
+    outageCount: outages.length,
+    outageMs: outages.reduce((sum, o) => sum + Math.max(0, (o.end ?? now) - o.start), 0),
+    targets: Object.fromEntries(HISTORY_TARGETS.map((t) => [t, statOf(samples, t)])) as Record<
+      HistoryTarget,
+      HistoryStat
+    >,
+  };
+}
