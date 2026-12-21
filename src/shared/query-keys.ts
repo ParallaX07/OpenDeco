@@ -19,6 +19,8 @@ export const queryKeys = {
   sipAlg: ["sip-alg"] as const,
   ddns: ["ddns"] as const,
   staticRoutes: ["static-routes"] as const,
+  dhcp: ["dhcp"] as const,
+  lanIp: ["lan-ip"] as const,
   wifi: ["wifi"] as const,
   wifiPasswords: ["wifi", "passwords"] as const,
   job: (id: number) => ["job", id] as const,

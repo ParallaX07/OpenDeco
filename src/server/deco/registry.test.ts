@@ -67,7 +67,7 @@ describe("registry", () => {
     for (const e of REGISTRY) {
       if (
         e.kind === "write" &&
-        ["wan", "ipv6", "mac-clone", "wan-port", "iptv"].includes(e.area!)
+        ["wan", "ipv6", "mac-clone", "wan-port", "iptv", "lan"].includes(e.area!)
       ) {
         expect(e.rollback, `${e.name} (area ${e.area}) needs rollback: true`).toBe(true);
       }
@@ -119,6 +119,8 @@ describe("registry", () => {
                 "IPV6_FIREWALL_LIST_MODIFY",
                 "DDNS_SET",
                 "ROUTE_STATIC_ADD",
+                "DHCP_SET",
+                "LAN_IP_SET",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",

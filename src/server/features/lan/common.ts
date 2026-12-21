@@ -8,10 +8,14 @@ import {
   dhcpResultSchema,
   ipv4ResultSchema,
   lanIpResultSchema,
+  reservationListResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
 import { getEntry } from "../../deco/registry.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
+import { dhcpReadSchema } from "../../../shared/schemas/dhcp.ts";
+import { inNetwork } from "../../../shared/lanRules.ts";
+import { keepList, type HostNet, type KeepItem } from "../../gate/lanBody.ts";
 import { refuse, type Started } from "../ipv6/ipv6.ts";
 import { tryGet, type ReadResult, type Reads } from "../reads.ts";
 
@@ -107,5 +111,50 @@ export async function loadLanFacts(reads: Reads): Promise<LanFacts> {
     decoIps: new Set(ips.filter((v): v is string => !!v)),
     known: lanRead?.success === true && nodes?.success === true,
     results: [lan, devices, ipv4, dhcp],
+  };
+}
+
+// What a DHCP pool change must keep inside it, wherever those addresses are now: every Address
+// Reservation, this computer and every Deco unit (gate/lanBody.ts keepList). `keep` is null when
+// something needed could not be read, or when this computer has no address on the Deco's network:
+// a change is then refused.
+export type KeepFacts = {
+  lan: { ip: string; mask: string } | null;
+  keep: KeepItem[] | null;
+  hostIps: string[];
+  results: (ReadResult | null)[];
+};
+
+export async function loadKeep(reads: Reads, nets: () => HostNet[]): Promise<KeepFacts> {
+  const [lan, resv, devices, dhcp] = await Promise.all([
+    tryGet(reads, "LAN_IP_GET"),
+    tryGet(reads, "IP_RESERVATION_LIST_GET"),
+    tryGet(reads, "DEVICE_LIST_GET"),
+    tryGet(reads, "DHCP_GET"),
+  ]);
+  const pool = dhcp ? dhcpReadSchema.safeParse(dhcp.value) : undefined;
+  const lanRead = lan ? lanIpResultSchema.safeParse(lan.value) : undefined;
+  const resvRead = resv ? reservationListResultSchema.safeParse(resv.value) : undefined;
+  const nodes = devices ? deviceListResultSchema.safeParse(devices.value) : undefined;
+  const results = [lan, resv, devices, dhcp];
+  const lanIp = lanRead?.success ? lanRead.data.lan_ip : null;
+  if (!lanIp || !resvRead?.success || !nodes?.success || !pool?.success) {
+    return { lan: lanIp, keep: null, hostIps: [], results };
+  }
+  const hostIps = nets()
+    .filter((n) => inNetwork(n.ip, lanIp))
+    .map((n) => n.ip);
+  if (hostIps.length === 0) return { lan: lanIp, keep: null, hostIps, results };
+  return {
+    lan: lanIp,
+    hostIps,
+    results,
+    keep: keepList({
+      reservations: resvRead.data.reservation_list.map((r) => r.ip),
+      hostIps,
+      nodeIps: nodes.data.device_list.flatMap((n) => (n.ip ? [n.ip] : [])),
+      lanIp: lanIp.ip,
+      pool: { start: pool.data.start_ip, end: pool.data.end_ip },
+    }),
   };
 }

@@ -10,6 +10,7 @@
 // all of that and refuses while the firmware is unverified or changed.
 
 import { ipv6ApkProblem } from "../gate/ipv6Body.ts";
+import { classifyDhcpParams, classifyLanIpParams } from "../gate/lanBody.ts";
 import { isDdnsOffParams } from "../gate/policy.ts";
 import { weakShapeProblem } from "../gate/shapeGrades.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
@@ -108,6 +109,16 @@ export function createLivePort(
       // Deco contact TP-Link or a third party with an account).
       if (name === "DDNS_SET" && !isDdnsOffParams(params)) {
         throw new PortRefusedError("bad_body", 'DDNS_SET body refused: only {"ddns_status":false}');
+      }
+      // DHCP_SET / LAN_IP_SET: only their whole templates (no lease_time, no extra keys).
+      const lan =
+        name === "DHCP_SET"
+          ? classifyDhcpParams(params)
+          : name === "LAN_IP_SET"
+            ? classifyLanIpParams(params)
+            : undefined;
+      if (lan?.kind === "refused") {
+        throw new PortRefusedError("bad_body", `${name} body refused: ${lan.why}`);
       }
       const lifted = opts.allowUnverified || opts.acceptUnverifiedShapes === true;
       const weak = lifted ? null : weakShapeProblem(name, params);

@@ -4,6 +4,8 @@
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
+import { dhcpSaveRequestSchema, dhcpViewSchema } from "../../../shared/schemas/dhcp.ts";
+import { lanIpSaveRequestSchema, lanIpViewSchema } from "../../../shared/schemas/lanIp.ts";
 import {
   ddnsOffRequestSchema,
   ddnsViewSchema,
@@ -23,6 +25,8 @@ import {
   staticRoutesViewSchema,
 } from "../../../shared/schemas/staticRoutes.ts";
 import type { Gate } from "../../gate/jobs.ts";
+import { localHostNets } from "../../hostNets.ts";
+import type { HostNet } from "../../gate/lanBody.ts";
 import type { HostSource } from "../clients/guard.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
@@ -38,6 +42,8 @@ import {
   loadStaticRoutes,
   removeStaticRoute,
 } from "./staticRoutes.ts";
+import { loadDhcp, saveDhcp } from "./dhcp.ts";
+import { loadLanIp, saveLanIp } from "./lanIp.ts";
 import { loadDdns, loadSwitch, saveSwitch, turnDdnsOff } from "./switches.ts";
 
 export type LanRouteDeps = {
@@ -46,10 +52,13 @@ export type LanRouteDeps = {
   // The port the panel listens on (a rule may never forward it) and the host's own addresses.
   panelPort: number;
   host?: HostSource;
+  // The panel host's IPv4 networks (the LAN IP and DHCP checks); the OS's by default.
+  hostNets?: () => HostNet[];
 };
 
 export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
   const { reads, gate, panelPort, host } = deps;
+  const hostNets = deps.hostNets ?? localHostNets;
   const pf = { reads, gate, panelPort, host };
   const plain = { reads, gate };
   const rt = { reads, gate, host };
@@ -114,4 +123,14 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
   post("/api/static-routes/remove", routeRemoveRequestSchema, (req) =>
     removeStaticRoute(plain, req),
   );
+
+  // LAN IP and DHCP Server: guarded, app-derived writes (the gate refuses them until verified).
+  app.get("/api/dhcp", (c) =>
+    respond(c, async () => c.json(dhcpViewSchema.parse(await loadDhcp(reads, hostNets)))),
+  );
+  post("/api/dhcp/save", dhcpSaveRequestSchema, (req) => saveDhcp({ ...plain, hostNets }, req));
+  app.get("/api/lan-ip", (c) =>
+    respond(c, async () => c.json(lanIpViewSchema.parse(await loadLanIp(reads, hostNets)))),
+  );
+  post("/api/lan-ip/save", lanIpSaveRequestSchema, (req) => saveLanIp({ ...plain, hostNets }, req));
 }

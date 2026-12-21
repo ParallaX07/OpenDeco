@@ -14,6 +14,7 @@ import {
   classifyVlanParams,
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
+import { LAN_SHAPE_GRADES, classifyDhcpParams, classifyLanIpParams } from "./lanBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
 
 export type GateRefusal =
@@ -151,6 +152,25 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${advanced.why}`);
     }
     const weak = advanced.shapes.filter((x) => ADVANCED_SHAPE_GRADES[x] !== "m4-verified");
+    if (weak.length > 0 && !input.allowUnverified) {
+      throw new GateRefusedError(
+        "unverified",
+        `${entry.name} shape ${weak.join(", ")} is below m4-verified`,
+      );
+    }
+  }
+  // The two LAN writes: each body must be its whole template (gate/lanBody.ts), graded per shape.
+  const lan =
+    entry.name === "DHCP_SET"
+      ? classifyDhcpParams(input.params)
+      : entry.name === "LAN_IP_SET"
+        ? classifyLanIpParams(input.params)
+        : undefined;
+  if (lan) {
+    if (lan.kind === "refused") {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${lan.why}`);
+    }
+    const weak = lan.shapes.filter((x) => LAN_SHAPE_GRADES[x] !== "m4-verified");
     if (weak.length > 0 && !input.allowUnverified) {
       throw new GateRefusedError(
         "unverified",

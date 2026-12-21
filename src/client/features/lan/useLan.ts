@@ -7,6 +7,8 @@ import {
   type PfEditRequest,
   type PfFields,
 } from "@shared/schemas/portForwarding";
+import { dhcpViewSchema, type DhcpFields } from "@shared/schemas/dhcp";
+import { lanIpViewSchema, type LanIpFields } from "@shared/schemas/lanIp";
 import { staticRoutesViewSchema, type RouteFields } from "@shared/schemas/staticRoutes";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
@@ -81,3 +83,27 @@ export const useAddRoute = () => usePost<RouteFields>("/api/static-routes", rtKe
 export const useEditRoute = () =>
   usePost<RouteFields & { id: string }>("/api/static-routes/edit", rtKey, id);
 export const useRemoveRoute = () => usePost<{ id: string }>("/api/static-routes/remove", rtKey, id);
+
+export const useDhcp = () =>
+  useQuery({
+    queryKey: queryKeys.dhcp,
+    queryFn: () => api("/api/dhcp", dhcpViewSchema),
+    ...common,
+  });
+export const useLanIp = () =>
+  useQuery({
+    queryKey: queryKeys.lanIp,
+    queryFn: () => api("/api/lan-ip", lanIpViewSchema),
+    ...common,
+  });
+// The save carries the version of the read the form was built on (the server refuses a stale one).
+export const useSaveDhcp = (version: string) =>
+  usePost<{ settings: DhcpFields; confirm: string }>("/api/dhcp/save", queryKeys.dhcp, (v) => ({
+    ...v,
+    version,
+  }));
+export const useSaveLanIp = (version: string) =>
+  usePost<{ settings: LanIpFields; confirm: string }>("/api/lan-ip/save", queryKeys.lanIp, (v) => ({
+    ...v,
+    version,
+  }));

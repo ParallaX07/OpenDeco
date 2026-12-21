@@ -140,6 +140,12 @@ export type LinkOptions = { existingLinkOnly?: boolean };
 
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
+const isHostOverride = (v: unknown): v is { from: string; to: string } =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { from?: unknown }).from === "string" &&
+  typeof (v as { to?: unknown }).to === "string";
+
 export class DecoSession {
   readonly #db: Db;
   readonly #config: SessionConfig;
@@ -150,6 +156,10 @@ export class DecoSession {
   readonly #singleLogin: boolean;
   readonly #probe: NonNullable<SessionDeps["probe"]>;
   #hadLink = false;
+  // The address the Deco answers at now. LAN_IP_SET moves it (retarget); the persisted override
+  // keeps the move across a restart, while DECO_HOST (config.host) stays as the way back.
+  #host: string | undefined;
+  #altHost: string | null = null;
 
   #link: DecoLink | undefined;
   #queue: Promise<unknown> = Promise.resolve();
@@ -174,6 +184,16 @@ export class DecoSession {
     this.#hostKeySetting = deps.hostKeySetting ?? HOST_KEY_SETTING;
     this.#singleLogin = deps.singleLogin ?? false;
     this.#probe = deps.probe ?? probePort;
+    this.#host = deps.config.host;
+    const moved = settingsRepo.get(deps.db, this.#overrideKey);
+    if (isHostOverride(moved) && moved.from === deps.config.host) {
+      this.#host = moved.to;
+      this.#altHost = moved.from;
+    }
+  }
+
+  get #overrideKey(): string {
+    return `${this.#hostKeySetting}.hostOverride`;
   }
 
   status(): SessionStatus {
@@ -275,11 +295,59 @@ export class DecoSession {
   // no SSH, no login, no session slot. For the gate's post-write waits; callers
   // space the calls at least `lockedPortProbeGapMs` apart.
   async probeReachable(): Promise<boolean> {
-    const host = this.#config.host;
-    if (!host || this.#closed) return false;
+    if (!this.#host || this.#closed) return false;
+    const found = await this.#find(this.#host);
+    if (!found?.tdp.sshAccess) return false;
+    return this.#probe(found.host, found.tdp.port, limits.probeConnectTimeoutMs);
+  }
+
+  // The gate calls this once a LAN_IP_SET (or its undo) was sent: the Deco answers at `to` from
+  // now on. A no-op unless the session is aimed at `from`. The link is dropped (the Deco
+  // re-addresses its LAN anyway); the next login finds the Deco by TDP at `to`, and if that
+  // finds nothing the old address is tried (a write the Deco never applied). The pinned SSH
+  // host key is still the identity check at either address.
+  retarget(from: string, to: string): Promise<void> {
+    return this.#serial(async () => {
+      if (this.#host !== from) {
+        // DECO_HOST is not the LAN address the Deco reported: the new address cannot be inferred.
+        log.warn("the Deco's LAN address changed, but the session is not aimed at the old one");
+        return;
+      }
+      if (from === to) return;
+      this.#altHost = from;
+      this.#moveTo(to);
+      this.#dropLink();
+      // (the 5 s gap since the write stays: the Deco's port shuts after a write)
+      log.info("the Deco's LAN address changed: now looking for it at the new address");
+    });
+  }
+
+  // The address the session is aimed at now (the gate checks it before a LAN IP change).
+  currentHost(): string | undefined {
+    return this.#host;
+  }
+
+  #moveTo(host: string): void {
+    this.#host = host;
+    if (host === this.#config.host) {
+      settingsRepo.remove(this.#db, this.#overrideKey);
+    } else {
+      const from = this.#config.host;
+      settingsRepo.set(this.#db, this.#overrideKey, { from, to: host }, Date.now());
+    }
+  }
+
+  // TDP discovery at `host`, else at the other address the Deco may be at.
+  async #find(host: string): Promise<{ host: string; tdp: TdpInfo } | null> {
     const tdp = await this.#discover(host);
-    if (!tdp?.sshAccess) return false;
-    return this.#probe(host, tdp.port, limits.probeConnectTimeoutMs);
+    if (tdp) return { host, tdp };
+    const alt = this.#altHost;
+    if (!alt || alt === host) return null;
+    const other = await this.#discover(alt);
+    if (!other) return null;
+    this.#altHost = host;
+    this.#moveTo(alt);
+    return { host: alt, tdp: other };
   }
 
   // "Release for the app": drop the Deco session now and stay away for
@@ -320,8 +388,8 @@ export class DecoSession {
   // --- internals ---
 
   #configured(): boolean {
-    const { host, email, password } = this.#config;
-    return Boolean(host && email && password);
+    const { email, password } = this.#config;
+    return Boolean(this.#host && email && password);
   }
 
   #serial<T>(task: () => Promise<T>): Promise<T> {
@@ -394,7 +462,8 @@ export class DecoSession {
 
   // One login attempt. The checks before it are the reasons not to try at all.
   async #login(): Promise<DecoLink> {
-    const { host, email, password } = this.#config;
+    const { email, password } = this.#config;
+    const host = this.#host;
     if (this.#singleLogin && this.#hadLink) throw new SingleLoginEndedError();
     if (!host || !email || !password) {
       throw new SessionUnavailableError(
@@ -449,8 +518,9 @@ export class DecoSession {
   }
 
   async #connectOnce(host: string, email: string, password: string): Promise<DecoLink> {
-    const tdp = await this.#discover(host);
-    if (!tdp) {
+    const found = await this.#find(host);
+    const tdp = found?.tdp;
+    if (!found || !tdp) {
       this.#problem = "unreachable";
       throw new SessionUnavailableError("unreachable", "the Deco did not answer discovery");
     }
@@ -463,7 +533,7 @@ export class DecoSession {
     let link: DecoLink;
     try {
       link = await this.#connect({
-        host,
+        host: found.host,
         port: tdp.port,
         username: sshUsername(email, tdp.needAccountDigest),
         password,

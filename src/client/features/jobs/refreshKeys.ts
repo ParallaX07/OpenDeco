@@ -16,6 +16,8 @@ export const JOB_END_REFRESH_KEYS = [
   queryKeys.sipAlg,
   queryKeys.ddns,
   queryKeys.staticRoutes,
+  queryKeys.dhcp,
+  queryKeys.lanIp,
   queryKeys.wifi,
 ] as const;
 

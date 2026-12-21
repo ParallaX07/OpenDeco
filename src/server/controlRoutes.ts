@@ -55,6 +55,14 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
   const writeInFlight = () =>
     writeJobsRepo.listByStates(db, IN_FLIGHT).some((j) => j.mode === env.DECO_MODE);
 
+  // A LAN IP change being watched: the Deco's host key must not be re-pinned meanwhile.
+  const lanIpWatched = () =>
+    writeJobsRepo
+      .listByStates(db, ["done"])
+      .some(
+        (j) => j.mode === env.DECO_MODE && j.name === "LAN_IP_SET" && j.rollbackState === "pending",
+      );
+
   app.get("/api/status", (c) => {
     const inFlight = writeJobsRepo.listByStates(db, IN_FLIGHT);
     const stopped = gate.writesStopped();
@@ -89,6 +97,12 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
     const body = await parseBody(c, acceptHostKeyRequestSchema);
     if (!body) return c.json({ error: "invalid request" }, 400);
     if (writeInFlight()) return c.json({ error: "a write is in flight; wait for it" }, 409);
+    if (lanIpWatched()) {
+      return c.json(
+        { error: "a LAN IP change is waiting for Keep Changes or Revert; decide that first" },
+        409,
+      );
+    }
     try {
       session.acceptHostKey(body.fingerprint);
     } catch (err) {

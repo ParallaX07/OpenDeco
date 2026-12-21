@@ -62,6 +62,8 @@ describe("more menu", () => {
       "iptv-vlan",
       "mac-clone",
       "ddns",
+      "lan-ip",
+      "dhcp-server",
       "address-reservation",
       "fast-roaming",
       "beamforming",

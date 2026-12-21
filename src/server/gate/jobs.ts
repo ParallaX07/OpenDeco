@@ -64,6 +64,8 @@ import { stripSnapshotSecrets } from "./snapshotSecrets.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
+import { lanIpResultSchema } from "../../shared/schemas/routerReads.ts";
+import { checkLanState, dhcpInNetworkProblem, isDerivedLanPath, type HostNet } from "./lanBody.ts";
 import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
@@ -166,7 +168,14 @@ export type GateDeps = {
   mode: "fake" | "live";
   // The raw port, not the cached one: the gate must see the router itself.
   port: RouterPort;
-  session: Pick<DecoSession, "status" | "probeReachable">;
+  // `retarget`: LAN_IP_SET moves the Deco's address; the gate tells the session where to look
+  // for it once the write (or its undo) was sent.
+  session: Pick<DecoSession, "status" | "probeReachable"> &
+    Partial<Pick<DecoSession, "retarget" | "currentHost">>;
+  // The panel host's own IPv4 networks (address, mask, interface). The LAN IP and DHCP checks need
+  // them (the host must be able to reach the Deco at the new address); without it those writes
+  // are refused.
+  hostNets?: () => HostNet[];
   lockout: Lockout;
   // DECO_WRITES, read on every submit.
   enabledAreas: readonly string[];
@@ -336,7 +345,11 @@ export function createGate(deps: GateDeps): Gate {
     if (!body) throw new Error("nothing to restore");
     // Verified after the undo: every leaf of the restore body, at its snapshot
     // value (so Manual DNS comes back with its servers).
-    const before = pickPaths(snap.json, leafPaths(body.params));
+    // (The DHCP restore echoes gateway and ip_amount_in_use: they follow the Deco, never compared.)
+    const before = pickPaths(
+      snap.json,
+      leafPaths(body.params).filter((p) => !isDerivedLanPath(job.name, p)),
+    );
     const paths = Object.keys(before).filter((p) => before[p] !== undefined);
     if (paths.length === 0) throw new Error("nothing to restore");
     // The undo may only run while nothing else changed: every field the restore
@@ -358,7 +371,7 @@ export function createGate(deps: GateDeps): Gate {
     const held: Record<string, unknown> = {};
     for (const p of leafPaths(body.params)) {
       const v = getPath(snap.json, p);
-      if (v !== undefined && !skip(p)) held[p] = v;
+      if (v !== undefined && !skip(p) && !isDerivedLanPath(job.name, p)) held[p] = v;
     }
     // MAC Clone turned on from off: the undo must not wipe a MAC the app set during
     // the watch, so the forward write's mode and MAC are held when the read reports them.
@@ -582,6 +595,17 @@ export function createGate(deps: GateDeps): Gate {
     return done;
   }
 
+  // LAN_IP_SET (and its undo) re-address the Deco: tell the session where it answers next. The
+  // old address is the LAN address the job's own fresh snapshot read; the session keeps it as the
+  // fallback for a write the Deco never applied.
+  async function retargetLan(job: WriteJobRow, write: string, body: WriteBody): Promise<void> {
+    if (write !== "LAN_IP_SET" || !session.retarget || job.snapshotId === null) return;
+    const from = (snapshotsRepo.get(db, job.snapshotId)?.json as { lan_ip?: { ip?: unknown } })
+      ?.lan_ip?.ip;
+    const to = (body.params as { lan_ip?: { ip?: unknown } }).lan_ip?.ip;
+    if (typeof from === "string" && typeof to === "string") await session.retarget(from, to);
+  }
+
   // Sends one write with a fresh ticket and starts the lock. Throws only when
   // nothing reached the router. Any other error means the Deco may or may not
   // have applied it, so the caller reads back: false then, true when acknowledged.
@@ -601,6 +625,7 @@ export function createGate(deps: GateDeps): Gate {
         ...(job.acceptUnverified && { acceptUnverifiedShapes: true }),
         existingLinkOnly,
       });
+      await retargetLan(job, write, body);
       return true;
     } catch (err) {
       // A reply with error_code != 0 means the Deco refused it: never a "done",
@@ -610,6 +635,8 @@ export function createGate(deps: GateDeps): Gate {
         throw err;
       }
       log.warn(`write ${job.name} (job ${job.id}) ended with an error: ${errorText(err)}`);
+      // Sent but not acknowledged: the Deco may already have moved.
+      await retargetLan(job, write, body);
       return false;
     }
   }
@@ -717,8 +744,24 @@ export function createGate(deps: GateDeps): Gate {
         // keep the first read-back: it decides
       }
     }
-    const customBad =
+    let customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
+    // A new LAN network must come with its DHCP pool and gateway: read them back too, else every
+    // device would be left without a usable lease (verify failed: the change is reverted at once).
+    if (
+      bad.length === 0 &&
+      !customBad &&
+      job.name === "LAN_IP_SET" &&
+      job.rollbackOf === null &&
+      !verifyOnly &&
+      !job.restoreAttempted
+    ) {
+      try {
+        customBad = dhcpInNetworkProblem(current, await port.read("DHCP_GET"));
+      } catch (err) {
+        customBad = `the DHCP settings could not be read back (${errorText(err)})`;
+      }
+    }
     if (bad.length === 0 && !customBad) {
       const guard = pppoeGuards.get(job.id);
       pppoeGuards.delete(job.id);
@@ -994,6 +1037,36 @@ export function createGate(deps: GateDeps): Gate {
       const state = checkWanPortState((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
       if (!state.ok) {
         return fail(job, `FIXED_WAN_PORT_SET refused against the Deco's state: ${state.why}`);
+      }
+    }
+    if ((job.name === "DHCP_SET" || job.name === "LAN_IP_SET") && spec.rollbackOf === undefined) {
+      // Against the Deco's own fresh reads: the range or address must meet every rule, and keep
+      // every reservation inside it. An undo is not held to this (the old state may not meet it).
+      const state = checkLanState(
+        job.name,
+        (JSON.parse(job.requestJson) as WriteBody).params,
+        {
+          dhcp: values.get("DHCP_GET"),
+          lan: values.get("LAN_IP_GET"),
+          reservations: values.get("IP_RESERVATION_LIST_GET"),
+          devices: values.get("DEVICE_LIST_GET"),
+          ipv4: values.get("IPV4_GET"),
+        },
+        deps.hostNets?.() ?? null,
+      );
+      if (!state.ok) return fail(job, `${job.name} refused against the Deco's state: ${state.why}`);
+    }
+    if (job.name === "LAN_IP_SET") {
+      // Before anything is sent: the session must be able to follow the Deco to its new address,
+      // and be aimed exactly at the address the fresh read reports (else it would look elsewhere).
+      const at = (
+        lanIpResultSchema.safeParse(snapshot).data as { lan_ip?: { ip?: string } } | undefined
+      )?.lan_ip?.ip;
+      if (!session.retarget || !session.currentHost || session.currentHost() !== at) {
+        return fail(
+          job,
+          `LAN_IP_SET refused: the session cannot follow the Deco to a new address (aimed at ${session.currentHost?.() ?? "nothing"}, the Deco reports ${at ?? "nothing"})`,
+        );
       }
     }
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {

@@ -200,6 +200,37 @@ describe("session controls", () => {
     expect(calls).toEqual([]);
   });
 
+  it("accept-host-key answers 409 while a LAN IP change waits for Keep Changes or Revert", async () => {
+    const calls: string[] = [];
+    const api = await mk(stubSession({ acceptHostKey: () => void calls.push("accept") }));
+    const id = writeJobsRepo.create(t.db, {
+      area: "lan",
+      name: "LAN_IP_SET",
+      opcode: 0x4212,
+      disruptive: true,
+      requestJson: "{}",
+      mode: "fake",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    writeJobsRepo.update(t.db, id, { state: "done", rollbackState: "pending" }, 2);
+    const res = await api("/api/session/accept-host-key", {
+      method: "POST",
+      body: { fingerprint: "SHA256:new" },
+    });
+    expect(res.status).toBe(409);
+    expect(calls).toEqual([]);
+    writeJobsRepo.update(t.db, id, { rollbackState: "kept" }, 3);
+    expect(
+      (
+        await api("/api/session/accept-host-key", {
+          method: "POST",
+          body: { fingerprint: "SHA256:new" },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
   it("release and accept-host-key answer 409 while a write of this mode is in flight", async () => {
     const calls: string[] = [];
     const api = await mk(

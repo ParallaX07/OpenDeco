@@ -22,6 +22,7 @@ import {
   encodeTmpData,
   parseBiz,
 } from "../frame.ts";
+import { intToIpv4, ipv4ToInt } from "../../../shared/ipv4.ts";
 import { REGISTRY } from "../registry.ts";
 import { sshUsername } from "../tdp.ts";
 import { loadFixtures, type Fixtures } from "./fixtures.ts";
@@ -63,6 +64,10 @@ type Applier = {
   read: number;
   apply: (cur: any, params: any) => unknown;
   result?: (cur: any, params: any) => unknown;
+  // Other reads the write moves too (given the current reads): a LAN IP change carries the DHCP pool
+  // and gateway into the new network. That is an assumption of the fake (docs/protocol/lan.md
+  // question 4: not known on a real Deco); tests that need a Deco that does not skip it.
+  also?: (get: (opcode: number) => unknown, params: any) => Record<number, unknown>;
 };
 const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur[key] : []);
 // The id the router gives the next list item: one past the largest numeric id.
@@ -104,6 +109,30 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
         (r) => r.port_forwarding_id !== p.port_forwarding_id,
       ),
     }),
+  },
+  // DHCP_SET {start_ip, end_ip, dns1, dns2, gateway, ip_amount_in_use} and LAN_IP_SET
+  // {lan_ip: {ip, mask}} merge into their reads (docs/protocol/lan.md sections 6 and 8). The fake
+  // keeps the rest as it was; a test moves the address the fake answers at (fake/address.ts).
+  0x4214: { read: 0x4213, apply: mergeDeep },
+  0x4212: {
+    read: 0x4211,
+    apply: mergeDeep,
+    also: (get, p) => {
+      const d = get(0x4213) as Record<string, string> | undefined;
+      const mask = ipv4ToInt(p.lan_ip.mask);
+      const lan = ipv4ToInt(p.lan_ip.ip);
+      if (!d || mask === null || lan === null) return {};
+      const network = (lan & mask) >>> 0;
+      const move = (ip: string) => intToIpv4((network | ((ipv4ToInt(ip) ?? 0) & ~mask)) >>> 0);
+      return {
+        0x4213: {
+          ...d,
+          start_ip: move(d.start_ip ?? ""),
+          end_ip: move(d.end_ip ?? ""),
+          gateway: p.lan_ip.ip,
+        },
+      };
+    },
   },
   // UPNP_SET / SIP_ALG_SET: {enable} merges into the read. DDNS_SET: {ddns_status} sets ddns_enable
   // (the read's name for it); the stored provider details stay.
@@ -362,6 +391,8 @@ export type FakeDeco = {
   set(change: Partial<FakeBehavior>): void;
   stats: FakeStats;
   resetStats(): void;
+  // The read as the fake holds it now (fixture plus applied writes), for tests.
+  readState(opcode: number): unknown;
   // Puts every read the writes changed back to its fixture and ends a lockout.
   resetState(): void;
   // SSH connections open right now.
@@ -503,6 +534,8 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
                 ? applier.apply(structuredClone(current), structuredClone(params))
                 : { ...current, ...structuredClone(params) },
             );
+            const moved = applier?.also?.((op) => structuredClone(reads.get(op)), params) ?? {};
+            for (const [op, value] of Object.entries(moved)) reads.set(Number(op), value);
           } catch {
             return json({ error_code: 1, msg: "invalid args" }); // params of the wrong shape
           }
@@ -712,6 +745,7 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
     resetStats: () => {
       stats = newStats();
     },
+    readState: (opcode) => reads.get(opcode),
     resetState: () => {
       reads = new Map(fixtures.reads);
       writesByOpcode = {};

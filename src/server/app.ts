@@ -15,6 +15,7 @@ import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
 import { arpNeighbourMac, type NeighbourMac } from "./features/clients/neighbour.ts";
 import type { Gate } from "./gate/jobs.ts";
+import type { HostNet } from "./gate/lanBody.ts";
 import { mountControl, type GateControl, type SessionControl } from "./controlRoutes.ts";
 import type { Env } from "./env.ts";
 import { limits } from "./limits.ts";
@@ -51,6 +52,8 @@ export type AppOptions = {
   // The panel host's own MACs and IPs for the block guard (the OS's by
   // default), and the request-address reader. Tests only.
   hostIdentity?: HostSource;
+  // The panel host's IPv4 networks for the LAN IP and DHCP checks (the OS's by default). Tests only.
+  hostNets?: () => HostNet[];
   requestIp?: (c: Context) => string | undefined;
   neighbourMac?: NeighbourMac;
   // Clock, for tests of session expiry and lockouts.
@@ -124,6 +127,7 @@ export function createApp(env: Env, options: AppOptions = {}) {
         gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },
         panelPort: env.PORT,
         host: options.hostIdentity,
+        hostNets: options.hostNets,
       });
     }
   }

@@ -32,6 +32,7 @@ const passwordString = z
 // `nat` (Port Forwarding, UPnP, SIP ALG), `ddns` (turn-off only) and `routes` (Static Routing):
 // reversible writes from docs/protocol/lan.md, below m4-verified, so the gate refuses them until a
 // live run promotes them.
+// `lan` (LAN IP, DHCP Server): guarded writes, app-derived, not in ENABLED_GUARDED: the gate refuses all of it.
 export const WRITE_AREAS = [
   "led",
   "ipv6",
@@ -45,6 +46,7 @@ export const WRITE_AREAS = [
   "nat",
   "ddns",
   "routes",
+  "lan",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 

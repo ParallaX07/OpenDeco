@@ -15,6 +15,7 @@ export const AREA_LABEL: Record<string, string> = {
   nat: "NAT Forwarding",
   ddns: "DDNS",
   routes: "Static Routing",
+  lan: "LAN IP and DHCP Server",
 };
 
 export const writesOffText = (area: string): string =>

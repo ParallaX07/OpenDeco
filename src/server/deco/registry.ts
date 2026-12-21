@@ -254,6 +254,41 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "inferred",
   ),
+  // LAN IP and DHCP Server (docs/protocol/lan.md sections 6 and 8; area lan). Both guarded, NOT enabled
+  // (ENABLED_GUARDED) and `inferred`: app-derived (3.10.795), never run on any Deco, so the gate refuses
+  // them until a live run and an amendment. Each re-addresses the LAN or re-applies the DHCP
+  // server, so each is disruptive and watched (Keep Changes / Revert) with a restore built from
+  // the snapshot. The shape is graded per body (gate/lanBody.ts). Smart DHCP 0x4093 stays unregistered.
+  write(
+    "DHCP_SET",
+    0x4214,
+    {
+      area: "lan",
+      disruptive: true,
+      reads: [
+        "DHCP_GET",
+        "LAN_IP_GET",
+        "IP_RESERVATION_LIST_GET",
+        "DEVICE_LIST_GET",
+        "CLIENT_LEASE_GET",
+      ],
+      confirm: "dhcp",
+      rollback: true,
+    },
+    "inferred",
+  ),
+  write(
+    "LAN_IP_SET",
+    0x4212,
+    {
+      area: "lan",
+      disruptive: true,
+      reads: ["LAN_IP_GET", "DHCP_GET", "IP_RESERVATION_LIST_GET", "IPV4_GET"],
+      confirm: "lan-ip",
+      rollback: true,
+    },
+    "inferred",
+  ),
   // NAT Forwarding, DDNS and Static Routing (docs/protocol/lan.md): reversible writes, none
   // m4-verified yet, so the gate refuses them until a live run promotes them (the screens show the
   // reads and say "not verified"). Each snapshots its own list read, and the read-back is that read.

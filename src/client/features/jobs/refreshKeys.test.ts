@@ -11,6 +11,8 @@ describe("refresh keys", () => {
       queryKeys.wanPort,
       queryKeys.iptv,
       queryKeys.wifi,
+      queryKeys.dhcp,
+      queryKeys.lanIp,
     ]) {
       expect(JOB_END_REFRESH_KEYS).toContain(key);
     }
