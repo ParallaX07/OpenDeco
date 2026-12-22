@@ -42,6 +42,8 @@ const passwordString = z
 // `eco` (ECO Mode): on (all_day) and off are m4-verified (2026-12-22); a time change is refused.
 // `wps` (WPS): every shape is below m4-verified and WPS_SET is not in ENABLED_GUARDED, so the
 // gate refuses all of it.
+// `reboot`: one satellite Deco, m4-verified (job 111, 2026-12-22), guarded with the word `reboot`
+// every time; the main Deco and several at once are refused.
 // `optimization` (Network Optimization): the scan is m4-read and Optimize m4-verified
 // (2026-12-22), so the panel sends both once the area is enabled.
 // `qos` (bandwidth) and `report` (the Monthly Report switch): `upstream-verified`, refused until a

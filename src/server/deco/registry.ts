@@ -353,8 +353,8 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // Deco nodes (docs/protocol/nodes.md).
   // Location: a preset only (custom names are refused). Cosmetic, restorable.
   write("NICKNAME_SET", 0x4003, { area: "nodes", reads: ["DEVICE_LIST_GET"] }, "m4-verified"),
-  // Reboot a Deco ({device_list:[{device_id}]}). Guarded and enabled (satellite only), but
-  // `inferred`, so the panel still refuses it.
+  // Reboot a Deco ({device_list:[{device_id}]}). Guarded and enabled: one satellite only, proven
+  // on our M4 (job 111, 2026-12-22). The gate refuses the main Deco and longer lists.
   {
     ...write(
       "DEVICE_LIST_REBOOT",
@@ -365,7 +365,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
         reads: ["DEVICE_LIST_GET", "CLIENT_LIST_GET", "IPV4_GET"],
         confirm: "reboot",
       },
-      "inferred",
+      "m4-verified",
     ),
     effect: "reboot",
   },

@@ -20,6 +20,7 @@ import {
   possibleScheduleShapes,
   nicknameProblem,
   rebootProblem,
+  rebootShapeProblem,
 } from "./nodeBody.ts";
 import { LAN_SHAPE_GRADES, classifyDhcpParams, classifyLanIpParams } from "./lanBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
@@ -201,6 +202,10 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
     if (CLIENT_REMOVE_GRADES[shape] !== "m4-verified") {
       throw new GateRefusedError("unverified", `${entry.name} shape ${shape} is below m4-verified`);
     }
+  }
+  if (entry.name === "DEVICE_LIST_REBOOT" && !input.allowUnverified) {
+    const why = rebootShapeProblem(input.params);
+    if (why) throw new GateRefusedError("unverified", `${entry.name}: ${why}`);
   }
   const word = clientWord(entry.name, input.params);
   if (word && input.confirm !== word) {

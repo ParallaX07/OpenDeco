@@ -214,9 +214,9 @@ describe("the schedule write-back shape", () => {
 });
 
 describe("gate refusals", () => {
-  it("refuses below m4-verified, guarded and wrong-word writes from the panel", () => {
+  it("refuses guarded and wrong-word writes", () => {
     const panel = scripted({ enabledGuarded: new Set(), allowUnverified: false });
-    expect(refusal(() => panel.gate.submit(rebootSpec([SATELLITE])))).toBe("unverified");
+    expect(refusal(() => panel.gate.submit(rebootSpec([SATELLITE])))).toBe("guarded");
     const live = scripted({ enabledGuarded: new Set() });
     expect(refusal(() => live.gate.submit(rebootSpec([SATELLITE])))).toBe("guarded");
     const enabled = scripted();
@@ -230,12 +230,18 @@ describe("gate refusals", () => {
     expect([...panel.sent, ...live.sent, ...enabled.sent]).toEqual([]);
   });
 
-  // The tier is open (amendment 2026-12-22), the grade is not: the panel is still refused.
-  it("refuses the enabled but unverified writes from the panel with the real tier", () => {
+  it("sends one satellite from the panel, and refuses a list, the main Deco or none", async () => {
     const panel = scripted({ enabledGuarded: ENABLED_GUARDED, allowUnverified: false });
     expect(ENABLED_GUARDED.has(0x4016) && ENABLED_GUARDED.has(0x42e1)).toBe(true);
-    expect(refusal(() => panel.gate.submit(rebootSpec([SATELLITE])))).toBe("unverified");
+    expect(refusal(() => panel.gate.submit(rebootSpec([MAIN, SATELLITE])))).toBe("unverified");
+    expect(refusal(() => panel.gate.submit(rebootSpec([SATELLITE, "DEVICE-00000003"])))).toBe(
+      "unverified",
+    );
+    expect(refusal(() => panel.gate.submit(rebootSpec([])))).toBe("bad_spec");
+    expect((await panel.gate.submit(rebootSpec([MAIN])).finished).state).toBe("failed");
     expect(panel.sent).toEqual([]);
+    await panel.gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(panel.sent).toHaveLength(1);
   });
 
   it("refuses to reboot a Deco that is not connected", async () => {

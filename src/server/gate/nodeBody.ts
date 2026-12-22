@@ -29,6 +29,15 @@ export function rebootProblem(params: unknown): string | null {
   return ok ? null : "device_list must hold distinct {device_id} entries";
 }
 
+// Only the reboot of one Deco is m4-verified (job 111, 2026-12-22); a longer list is its own
+// ungraded shape. That the one Deco is a satellite is the gate's check against its fresh read.
+export function rebootShapeProblem(params: unknown): string | null {
+  const why = rebootProblem(params);
+  if (why) return why;
+  const n = (params as { device_list: unknown[] }).device_list.length;
+  return n === 1 ? null : "rebooting several Decos at once is below m4-verified";
+}
+
 // Reboot Schedule shapes, graded one by one. Promote only with the evidence in
 // docs/capabilities.md.
 // "writeback": an exact echo of the Deco's fresh read while the schedule is off (only the gate,

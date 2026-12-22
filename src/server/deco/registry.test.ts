@@ -123,6 +123,7 @@ describe("registry", () => {
           "DHCP_SET",
           "NICKNAME_SET",
           "NETWORK_OPTIMIZATION_OPTIMIZE",
+          "DEVICE_LIST_REBOOT", // one satellite (gate/nodeBody.ts)
         ].includes(w.name)
           ? "m4-verified"
           : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).
@@ -133,7 +134,6 @@ describe("registry", () => {
                 "IPV6_FIREWALL_LIST_MODIFY",
                 "DDNS_SET",
                 "LAN_IP_SET",
-                "DEVICE_LIST_REBOOT",
                 "REBOOT_SCHEDULE_SET",
                 // held at inferred until a live run here (0x4303's X60 evidence is write-back only)
                 "CLIENT_ISOLATION_SET",

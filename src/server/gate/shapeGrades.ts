@@ -12,7 +12,12 @@ import {
 } from "./clientBody.ts";
 import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
-import { SCHEDULE_SHAPE_GRADES, classifySchedule, possibleScheduleShapes } from "./nodeBody.ts";
+import {
+  SCHEDULE_SHAPE_GRADES,
+  classifySchedule,
+  rebootShapeProblem,
+  possibleScheduleShapes,
+} from "./nodeBody.ts";
 import {
   ADVANCED_SHAPE_GRADES,
   classifyMacCloneParams,
@@ -107,6 +112,10 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
     return cls.kind === "main"
       ? null
       : weak(cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified"));
+  }
+  if (name === "DEVICE_LIST_REBOOT") {
+    const why = rebootShapeProblem(params);
+    return why && `${name} body refused: ${why}`;
   }
   if (name === "REBOOT_SCHEDULE_SET") {
     const cls = classifySchedule(params);

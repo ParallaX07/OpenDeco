@@ -48,7 +48,9 @@ export function RebootButton(p: {
         description={
           <p>
             Devices connected through this Deco lose their connection for a few minutes. A reboot
-            cannot be undone. Keep the Deco app ready on a phone.
+            cannot be undone. The computer running the panel must be wired to the main Deco. Keep
+            the Deco app ready on a phone. If the satellite does not come back, switch its power off
+            and on.
           </p>
         }
         expected={REBOOT_CONFIRM}
