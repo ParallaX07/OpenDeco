@@ -5,7 +5,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { maskMac, runClientsVerify, THROWAWAY_MAC } from "../../../scripts/live/clients-verify.ts";
+import {
+  maskMac,
+  runClientsVerify,
+  SWITCH_LEFT_ON,
+  THROWAWAY_MAC,
+} from "../../../scripts/live/clients-verify.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { policyRepo } from "../gate/policy.ts";
@@ -342,58 +347,143 @@ describe("live:clients-verify (against the fake Deco)", () => {
     return String(map.find((m: { mac: string }) => m.mac.endsWith(tail)).index);
   };
 
-  it.each([
-    ["isolation", "enable_isolation", "isolation"],
-    ["mesh", "client_mesh", "mesh"],
-  ])("%s: write-back, change, restore", async (name, key, field) => {
+  it("mesh: write-back, change, restore", async () => {
     const target = await onlineIndex("0012");
-    expect((await step(`${name}-writeback`, { target })).exitCode).toBe(0);
-    const change = await step(name, { target });
+    expect((await step("mesh-writeback", { target })).exitCode).toBe(0);
+    const change = await step("mesh", { target });
     expect(change.exitCode).toBe(0);
     const sent = change.bodies[0]!.params as { client_list: Record<string, unknown>[] };
     expect(sent.client_list[0]!.user_set_name_type).toBe(false);
     const changed = saved(change).postRead.target;
-    expect(changed[field]).toBe(sent.client_list[0]![key]);
+    expect(changed.mesh).toBe(sent.client_list[0]!.client_mesh);
     // the name is untouched by a user_set_name_type false write
     expect(changed.name).toBe("Device-4");
-    const back = await step(`${name}-restore`, { target });
+    const back = await step("mesh-restore", { target });
     expect(back.exitCode).toBe(0);
-    expect(saved(back).postRead.target[field]).toBe(!changed[field]);
+    expect(saved(back).postRead.target.mesh).toBe(!changed.mesh);
     expect(fake!.stats.writes).toBe(3);
   });
 
-  const globalOn = async () => {
+  // A Deco like ours: the flag is ignored while the switch is off.
+  const isolationDeco = async (
+    over: { enable?: boolean; flagged?: string[]; writesStick?: boolean } = {},
+  ) => {
     await fake!.stop();
     const base = loadFixtures();
     const reads = new Map(base.reads);
-    reads.set(0x4302, { enable: true });
-    fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
+    if (over.enable !== undefined) reads.set(0x4302, { enable: over.enable });
+    if (over.flagged) {
+      const list = structuredClone(reads.get(0x4012)) as { client_list: { mac: string }[] };
+      list.client_list = list.client_list.map((c) =>
+        over.flagged!.includes(c.mac) ? { ...c, enable_isolation: true } : c,
+      );
+      reads.set(0x4012, list);
+    }
+    fake = await startFakeDeco({
+      fixtures: { reads, tdp: base.tdp },
+      behavior: { isolationNeedsSwitch: true, writesStick: over.writesStick ?? true },
+    });
   };
+  const pendingKinds = () =>
+    (JSON.parse(readFileSync(join(out, "pending.local.json"), "utf8")) as { kind: string }[]).map(
+      (p) => p.kind,
+    );
 
-  it("global isolation: only for the one device the isolation step listed", async () => {
-    expect((await step("global-off")).exitCode).toBe(2);
-    expect((await step("global-writeback")).exitCode).toBe(0);
-    const none = await step("global-on");
-    expect(none.exitCode).toBe(1);
-    expect(lines.join("\n")).toMatch(/exactly the one device/);
+  it("isolation: switch on, flag, flag off, switch off, one job each", async () => {
+    await isolationDeco();
     const target = await onlineIndex("0012");
-    expect((await step("isolation", { target })).exitCode).toBe(0);
+    // the flag needs the switch
+    expect((await step("isolation", { target })).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/run --step global-on first/);
+    expect(fake!.stats.writes).toBe(0);
+
     const on = await step("global-on");
     expect(on.exitCode).toBe(0);
     expect(on.bodies[0]).toEqual({ operation: "set", params: { enable: true } });
-    expect(lines.join("\n")).toMatch(/on the isolation list: Device-4/);
-    expect(lines.join("\n")).not.toContain("MAC-00000012");
-    expect((await step("global-off")).exitCode).toBe(0);
+    expect(lines).toContain(SWITCH_LEFT_ON);
+    const flag = await step("isolation", { target });
+    expect(flag.exitCode).toBe(0);
+    expect(saved(flag).postRead.target.isolation).toBe(true);
+    // the switch cannot go off and leave the device on the list unnoticed
+    expect((await step("global-off")).exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(2);
+    const unflag = await step("isolation-restore", { target });
+    expect(unflag.exitCode).toBe(0);
+    expect(saved(unflag).postRead.target.isolation).toBe(false);
+    lines = [];
+    const off = await step("global-off");
+    expect(off.exitCode).toBe(0);
+    expect(saved(off).postRead).toEqual({ enabled: false, isolated: 0 });
+    expect(lines).not.toContain(SWITCH_LEFT_ON);
+    expect(pendingKinds()).toEqual([]);
     expect(fake!.stats.writes).toBe(4);
+    expect(lines.join("\n")).not.toContain("MAC-00000012");
   });
 
-  it("while the switch is on, neither isolation nor global-writeback sends", async () => {
-    await globalOn();
+  it("the switch only goes on with an empty list, and nothing is added to a list in use", async () => {
+    await isolationDeco({ flagged: ["MAC-00000013"] });
+    expect((await step("global-on")).exitCode).toBe(1);
+    await isolationDeco({ enable: true, flagged: ["MAC-00000013"] });
     const target = await onlineIndex("0012");
     expect((await step("isolation", { target })).exitCode).toBe(1);
     expect((await step("global-writeback")).exitCode).toBe(1);
     expect(lines.join("\n")).toMatch(/ask the user/);
     expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("global-off --leave-flagged turns the switch off with a warning", async () => {
+    await isolationDeco({ enable: true, flagged: ["MAC-00000012"] });
+    const record = { kind: "global", mac: "", masked: "", original: "false", set: "true", at: 1 };
+    writeFileSync(join(out, "pending.local.json"), JSON.stringify([record]));
+    expect((await step("global-off")).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/--leave-flagged/);
+    expect(fake!.stats.writes).toBe(0);
+    const off = await step("global-off", { leaveFlagged: true });
+    expect(off.exitCode).toBe(0);
+    expect(lines.join("\n")).toMatch(/WARNING: Device-4 .* stays on the isolation list/);
+    expect(saved(off).postRead).toEqual({ enabled: false, isolated: 1 });
+    expect(fake!.stats.writes).toBe(1);
+  });
+
+  it("isolation-restore with the switch off points to the Deco app", async () => {
+    await isolationDeco({ flagged: ["MAC-00000012"] });
+    const record = {
+      kind: "isolation",
+      mac: "MAC-00000012",
+      masked: maskMac("MAC-00000012"),
+      original: "false",
+      set: "true",
+      at: 1,
+    };
+    writeFileSync(join(out, "pending.local.json"), JSON.stringify([record]));
+    const target = await onlineIndex("0012").catch(() => null);
+    expect(target).toBeNull(); // shape is refused while the record is there
+    writeFileSync(
+      join(out, "targets.local.json"),
+      JSON.stringify([
+        {
+          index: 0,
+          mac: "MAC-00000012",
+          masked: maskMac("MAC-00000012"),
+          nameB64: "RGV2aWNlLTQ=",
+          name: "Device-4",
+          clientType: "phone",
+          blocked: false,
+          online: true,
+        },
+      ]),
+    );
+    expect((await step("isolation-restore", { target: "0" })).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/remove it in the Deco app/);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("a flag that does not stick stops writes and says the switch is still on", async () => {
+    await isolationDeco({ enable: true, writesStick: false });
+    const target = await onlineIndex("0012");
+    expect((await step("isolation", { target })).exitCode).toBe(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+    expect(lines).toContain(SWITCH_LEFT_ON);
   });
 
   it("a restore of something already back clears the record and sends nothing", async () => {
@@ -472,6 +562,7 @@ describe("live:clients-verify (against the fake Deco)", () => {
   });
 
   it("the panel host and this device are refused", async () => {
+    await isolationDeco({ enable: true });
     const target = await onlineIndex("0012");
     const r = await step("isolation", {
       target,
@@ -479,13 +570,5 @@ describe("live:clients-verify (against the fake Deco)", () => {
     });
     expect(r.exitCode).toBe(1);
     expect(fake!.stats.writes).toBe(0);
-  });
-
-  it("an acknowledged write that does not stick stops writes", async () => {
-    await fake!.stop();
-    fake = await startFakeDeco({ behavior: { writesStick: false } });
-    const target = await onlineIndex("0012");
-    expect((await step("isolation", { target })).exitCode).toBe(1);
-    expect(policyRepo.stopped(t.db)).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@
 //   vp run live:clients-verify -- --step type-writeback|type-restore --target <i> ...
 //   vp run live:clients-verify -- --step global-writeback|global-on|global-off ...
 //   vp run live:clients-verify -- --step isolation-writeback|isolation|isolation-restore --target <i> ...
+//   vp run live:clients-verify -- --step global-off --leave-flagged ...        (emergency, see below)
 //   vp run live:clients-verify -- --step mesh-writeback|mesh|mesh-restore --target <i> ...
 //   vp run live:clients-verify -- --step link-writeback|link-pin|link-auto --target <i> ...
 //   vp run live:clients-verify -- --step remove --target <offline index> ...   (no undo)
@@ -31,6 +32,12 @@
 // with a separate go-ahead) type. Then each client setting, each with its own
 // go-ahead: write-back, change, restore. remove and clear-all come last: they
 // cannot be undone.
+//
+// Device Isolation is four steps in the app's order, each its own job and go-ahead:
+// global-on (nobody flagged), isolation (switch on), isolation-restore (switch on),
+// global-off (nobody flagged). The Deco ignored the flag while the switch was off.
+// If a flag cannot be removed, global-off --leave-flagged still turns the switch
+// off: with the switch off nobody is isolated.
 //
 // Safety: every write goes through the write gate (snapshot, send, lockout,
 // read-back verify, audit). The block guard and reservation checks of the
@@ -278,6 +285,11 @@ const CHANGES = {
 } as const;
 const SWITCH_KEY = { isolation: "enable_isolation", mesh: "client_mesh" } as const;
 
+export const SWITCH_LEFT_ON =
+  "Device Isolation is (or may be) still ON. Turn it off in the Deco app (More -> Device " +
+  "Isolation), or run --step global-off here (after the writes stop is cleared; add " +
+  "--leave-flagged if a device's flag could not be removed).";
+
 export type VerifyDeps = {
   env: Env;
   // Tests: whether a panel server is running (default: its port on this host answers).
@@ -294,6 +306,8 @@ export type VerifyDeps = {
   confirm?: string;
   link?: string;
   dryRun?: boolean;
+  // global-off only: turn the switch off although a device is still flagged.
+  leaveFlagged?: boolean;
   makeSession?: () => DecoSession;
   // The panel host's own addresses (the block guard needs one on the Deco's LAN).
   host?: HostSource;
@@ -487,6 +501,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       if (dryRun) throw DRY_RUN;
       sentBodies.push(spec.body);
       sentWrite = spec.write;
+      if (step === "global-on") switchLeftOn = true;
       return realGate.submit(spec);
     },
   };
@@ -509,6 +524,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   let firmware: string | null = null;
   const summary: Obj = {};
   let job: { id: number; state: string; error: string | null } | null = null;
+  // Set once the switch is seen on, or a write to turn it on is about to go.
+  let switchLeftOn = false;
   const haltIfSent = stopAfterSend(deps.db, now, () => realGate.createdIds());
   // Ctrl-C or kill: revert any pending change, persist the stop, let go of the session.
   const offInterrupt = onInterrupt({
@@ -524,6 +541,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     // A run that queued a write really stops the gate; a printed line is not a stop.
     const halted = haltIfSent(why);
     if (halted) print(halted);
+    if (switchLeftOn) print(SWITCH_LEFT_ON);
   };
 
   try {
@@ -644,6 +662,9 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
           updatePending(target, step);
         }
       }
+      // A switch that reads off again is not left on.
+      if (step === "global-on" && job?.state === "restored") switchLeftOn = false;
+      if (step === "global-off" && job?.state === "done") switchLeftOn = false;
       if (job?.state !== "done") stop("the job did not finish as done");
       else if (job.error?.startsWith(REMOVE_UNPROVEN)) {
         stop(`the removal is ${job.error}; do not promote it on this run`);
@@ -709,6 +730,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     );
   }
   if (exitCode !== 0) print(RUNBOOK);
+  else if (switchLeftOn) print(SWITCH_LEFT_ON);
   print(`results: ${file}`);
   print("session released");
   return { exitCode, file, bodies: sentBodies };
@@ -753,28 +775,44 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     writeFileSync(pendingFile, `${JSON.stringify(records, null, 2)}\n`);
   }
 
-  // The Device Isolation switch isolates the whole list, so it is only turned on for the one
-  // device this script put there, and nothing is added to the list while it is on.
+  // The Device Isolation switch isolates the whole list, so it goes on with an empty list and
+  // off with an empty list; only the one target is added while it is on.
   async function switchBlocker(ctx: ClientsContext): Promise<string | null> {
-    if (step === "isolation") {
-      return (await globalEnabled()) ? "Device Isolation is on: turn it off first" : null;
-    }
     if (step === "global-writeback") {
       return (await globalEnabled())
         ? "Device Isolation is on and this script did not check who it isolates: ask the user"
         : null;
     }
-    if (step !== "global-on") return null;
+    if (!["global-on", "global-off", "isolation", "isolation-restore"].includes(step!)) return null;
     const flagged = ctx.clients.filter((c) => c.enable_isolation === true);
-    print(
-      `on the isolation list: ${flagged.map((c) => `${unb64(c.name)} ${maskMac(c.mac)}`).join(", ") || "none"}`,
-    );
-    const mine = pending.filter((p) => p.kind === "isolation" && p.set === "true");
-    return mine.length === 1 &&
-      flagged.length === 1 &&
-      macKey(flagged[0]!.mac) === macKey(mine[0]!.mac)
-      ? null
-      : "the isolation list must hold exactly the one device --step isolation put there";
+    const list = flagged.map((c) => `${unb64(c.name)} ${maskMac(c.mac)}`).join(", ");
+    print(`on the isolation list: ${list || "none"}`);
+    if (step === "global-on") {
+      return flagged.length > 0
+        ? "the isolation list is not empty: turning the switch on would isolate it (ask the user)"
+        : null;
+    }
+    if (step === "global-off") {
+      switchLeftOn = !dryRun;
+      if (flagged.length === 0) return null;
+      if (!deps.leaveFlagged) {
+        return "a device is still on the isolation list: run --step isolation-restore first, or add --leave-flagged";
+      }
+      print(
+        `WARNING: ${list} stays on the isolation list and will be isolated if the switch is turned on again; remove it in the Deco app`,
+      );
+      return null;
+    }
+    if (!(await globalEnabled())) {
+      return step === "isolation"
+        ? "Device Isolation is off and the Deco ignores the flag then: run --step global-on first"
+        : "Device Isolation is off and the Deco ignores the flag then: remove it in the Deco app";
+    }
+    switchLeftOn = !dryRun;
+    // A flag that is already there is the user's, the target's included.
+    return step === "isolation" && flagged.length > 0
+      ? "the isolation list is not empty (ask the user)"
+      : null;
   }
 
   function runAction(): Promise<Started> {
@@ -1046,6 +1084,7 @@ async function main(): Promise<void> {
       confirm: arg("--confirm"),
       link: arg("--link"),
       dryRun: args.includes("--dry-run"),
+      leaveFlagged: args.includes("--leave-flagged"),
       outDir: join(env.DATA_DIR, "clients-verify"),
     });
     process.exitCode = exitCode;

@@ -391,6 +391,9 @@ export type FakeBehavior = {
   // false: a write is acknowledged but its read does not change (a write that
   // "doesn't stick"), for the gate's verify-mismatch tests.
   writesStick: boolean;
+  // Our M4 (22 Dec 2026): a per-client enable_isolation is acknowledged but not
+  // applied while the Device Isolation switch (0x4302) is off.
+  isolationNeedsSwitch: boolean;
   // The 19 Dec 2026 outage: while IPV6_GET says IPv6 is on, INTERNET_GET's IPv4 is
   // disconnected/offline; turning IPv6 off brings it back (connected/online).
   ipv6OnDropsIpv4: boolean;
@@ -429,6 +432,7 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   lockoutMs: 0,
   lockoutCloseAfterMs: 50,
   writesStick: true,
+  isolationNeedsSwitch: false,
   ipv6OnDropsIpv4: false,
   rejectWriteNumber: {},
   scanNeedsOptimize: true,
@@ -619,6 +623,12 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
             : WRITE_APPLIERS[opcode];
         const target = applier?.read ?? WRITE_APPLIES_TO_READ[opcode];
         const current = target === undefined ? undefined : reads.get(target);
+        const global = reads.get(0x4302) as { enable?: unknown } | undefined;
+        if (behavior.isolationNeedsSwitch && opcode === 0x4013 && global?.enable !== true) {
+          for (const e of (params.client_list ?? []) as Record<string, unknown>[]) {
+            delete e.enable_isolation;
+          }
+        }
         let result: unknown = {};
         try {
           result = applier?.result?.(structuredClone(current), params) ?? {};
