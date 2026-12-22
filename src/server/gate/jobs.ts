@@ -38,6 +38,7 @@ import { PortRefusedError, type RouterPort, type WriteBody } from "../deco/port.
 import { getEntry } from "../deco/registry.ts";
 import {
   SingleLoginEndedError,
+  SessionRefusedError,
   SessionUnavailableError,
   failedBeforeSending,
   type DecoSession,
@@ -47,6 +48,7 @@ import { mintGateTicket } from "../deco/ticket.ts";
 import { limits } from "../limits.ts";
 import { log, redact } from "../log.ts";
 import { snapshotsRepo } from "../repos/snapshotsRepo.ts";
+import { auditRepo } from "../repos/auditRepo.ts";
 import { writeJobsRepo, type WriteJobPatch, type WriteJobRow } from "../repos/writeJobsRepo.ts";
 import { writeAudit } from "./audit.ts";
 import {
@@ -133,6 +135,10 @@ import {
 // from before the wrapper hold the bare body.
 // Areas whose writes the Deco applies after it answers (see limits.lanReadbackSettleMs).
 const LATE_APPLY_AREAS: ReadonlySet<string> = new Set(["nat", "ddns", "routes", "lan"]);
+// A WAN or IPv6 change can still land for minutes after its read-back showed the old values.
+const WAN_AREAS: ReadonlySet<string> = new Set(["wan", "ipv6", "mac-clone", "iptv", "wan-port"]);
+// The audit row that says the check after a job's revert ran and its owed stop was set.
+const REVERT_CHECKED = "rollback: checked after the revert";
 
 export function parseRestore(json: string | null): {
   body?: WriteBody;
@@ -351,6 +357,13 @@ const fatalWait = (err: unknown) =>
   err instanceof SingleLoginEndedError ||
   (err instanceof SessionUnavailableError && FATAL_STATES.includes(err.state));
 
+// Nothing was sent and the link may come back. A refusal (the port's, the session's) stays.
+const waitingClears = (err: unknown) =>
+  notSent(err) &&
+  !(err instanceof PortRefusedError) &&
+  !(err instanceof SessionRefusedError) &&
+  !fatalWait(err);
+
 // The Deco's -3501 on a client write is "bandwidth unset": priority before QoS is set up.
 const jobErrorText = (job: Pick<WriteJobRow, "name">, err: unknown) =>
   job.name === "CLIENT_LIST_SET" &&
@@ -410,6 +423,8 @@ export function createGate(deps: GateDeps): Gate {
   const pppoeGuards = new Map<number, PppoeBefore>();
   // Every job this gate created (its undo jobs included), for a live script's own bookkeeping.
   const created = new Set<number>();
+  // Jobs whose undo is made after a restart, when the user may have changed settings since.
+  const afterRestart = new Set<number>();
   // Jobs whose Revert the user confirmed with the IPV6_SET word (while it is sent).
   const confirmedOn = new Set<number>();
   // The bodies to send for a job whose stored copy had a PPPoE password taken out
@@ -527,13 +542,14 @@ export function createGate(deps: GateDeps): Gate {
     // written field must be the old value or the one the write set. Anything else was set by
     // someone else and is never overwritten.
     const settled = [...written].filter((p) => !isDerivedLanPath(job.name, p) && !skip(p));
-    const neitherOldNorOurs = (fresh: unknown) => {
-      const ours = JSON.parse(job.expectedJson) as Record<string, unknown>;
+    // `also`: other values each field may hold (what was sent, what the read-back showed).
+    const neitherOldNorOurs = (fresh: unknown, ...also: Record<string, unknown>[]) => {
+      const ours = [JSON.parse(job.expectedJson) as Record<string, unknown>, ...also];
       const off = settled.filter((p) => {
         const got = getPath(fresh, p);
         const old = getPath(snap.json, p);
         if (got === undefined && old === undefined) return false;
-        return !sameAt(p, got, old) && !(p in ours && sameAt(p, got, ours[p]));
+        return !sameAt(p, got, old) && !ours.some((o) => p in o && sameAt(p, got, o[p]));
       });
       return off.length === 0
         ? null
@@ -556,6 +572,28 @@ export function createGate(deps: GateDeps): Gate {
     if (!confirmed && ipv6RestoreSetsOn(write ?? job.name, body, lead)) {
       values.enable_ipv6 = true;
     }
+    // The same for QoS: an unpressed undo carrying enable: true may only run while the undo's
+    // own fresh read shows QoS on. Judged by the precondition, which says why.
+    const onlyWhileQosOn =
+      !confirmed &&
+      job.name === "BANDWIDTH_SET" &&
+      (body.params as { enable?: unknown }).enable === true;
+    let qosLeftOff = false;
+    const precondition = (fresh: unknown) => {
+      if (onlyWhileQosOn && getPath(fresh, "enable") !== true) {
+        qosLeftOff = true;
+        return QOS_NO_AUTO_ON;
+      }
+      // Turning IPv6 off is the safe way whatever else reads differently.
+      if (offOnly) return null;
+      if (reason === "unverified") return neitherOldNorOurs(fresh);
+      // Made after a restart: a value set in the Deco app since is never overwritten.
+      if (afterRestart.has(job.id) && (reason === "partial" || reason === "verify_failed")) {
+        const seen = auditRepo.lastAfter(db, job.id, "mismatch") ?? {};
+        return neitherOldNorOurs(fresh, set, seen);
+      }
+      return null;
+    };
     const writeName = write ?? job.name;
     const { jobId, finished } = submitSpec(
       {
@@ -570,10 +608,9 @@ export function createGate(deps: GateDeps): Gate {
         allowNewKeys: true,
         confirm: getEntry(writeName)?.confirmWord,
         expectedPaths: { read: job.readName, values, ifReported },
-        ...(reason === "unverified" && {
-          precondition: { read: job.readName, check: neitherOldNorOurs },
-          ...(!LATE_APPLY_AREAS.has(job.area) && { nothingToSend: alreadyBack }),
-        }),
+        precondition: { read: job.readName, check: precondition },
+        ...(reason === "unverified" &&
+          !LATE_APPLY_AREAS.has(job.area) && { nothingToSend: alreadyBack }),
         stopOnFailure: true,
         rollbackOf: job.id,
         ...(job.acceptUnverified && { acceptUnverified: true }),
@@ -587,6 +624,24 @@ export function createGate(deps: GateDeps): Gate {
     // Every revert is checked: once it is done and the lock has cleared (the queue's
     // own settle runs first), the line must be up, else writes stop. Appended to the
     // queue, so the next job waits for it; it never throws into the queue.
+    checkAfterUndo(job, finished, stopAfter, login, () => qosLeftOff);
+  }
+
+  // Why writes stop after an undo. One that found nothing to send says so.
+  function owedStop(undo: WriteJobRow | undefined, stopAfter: string | undefined) {
+    return undo?.state === "done" && undo.firstSentAt === null
+      ? stopAfter?.replace(/; its settings from before were (sent|put) back/, NOTHING_SENT_BACK)
+      : stopAfter;
+  }
+
+  // Appended to the queue, so the next job waits for it; it never throws into the queue.
+  function checkAfterUndo(
+    job: WriteJobRow,
+    finished: Promise<WriteJobRow>,
+    stopAfter: string | undefined,
+    login: boolean,
+    qosLeftOff: () => boolean = () => false,
+  ): void {
     tailWork++;
     tail = tail
       .then(async () => {
@@ -597,12 +652,20 @@ export function createGate(deps: GateDeps): Gate {
             stopWrites(row, `the line is not back after the revert of job ${job.id} (${bad})`);
           }
         } // else a failed revert has stopped writes already
+        if (qosLeftOff()) {
+          update(job.id, {
+            rollbackState: "revert_failed",
+            error: `the revert was not sent: ${QOS_NO_AUTO_ON}`,
+          });
+        }
+        const owed = owedStop(row, stopAfter);
         const stopped = policyRepo.stopped(db);
-        if (stopAfter && !stopped) stopWrites(row ?? job, stopAfter);
+        if (owed && !stopped) stopWrites(row ?? job, owed);
         // A reverted PPPoE login always names itself, whatever else stopped writes first.
         else if (login && stopped && !stopped.reason.startsWith(PPPOE_LOGIN_REVERTED)) {
           stopWrites(row ?? job, `${PPPOE_LOGIN_REVERTED}; ${stopped.reason}`);
         }
+        audit(job, REVERT_CHECKED, {}, {});
         await watchLateLanding(job);
       })
       .catch((err) => log.error(`the check after a revert failed: ${errorText(err)}`))
@@ -644,6 +707,9 @@ export function createGate(deps: GateDeps): Gate {
     }
   }
 
+  const NOTHING_SENT_BACK =
+    "; the Deco already showed the settings from before, so nothing was sent: check the Deco app";
+
   // Why writes stop once the undo of a change that did not verify has run.
   const stopAfterUndo = (job: WriteJobRow, reason: string | null) =>
     reason === "verify_failed"
@@ -662,6 +728,7 @@ export function createGate(deps: GateDeps): Gate {
     // Kept on the row, so another restart counts the grace from the same moment.
     job = update(id, { rollbackDeadline: decided, rollbackJobId: null });
     const reason = job.rollbackReason as RollbackReason;
+    afterRestart.add(id);
     const lost = (why: string) => {
       const failed = update(id, {
         rollbackState: "revert_failed",
@@ -1260,7 +1327,8 @@ export function createGate(deps: GateDeps): Gate {
     const w = lateWatch.get(job.id);
     lateWatch.delete(job.id);
     if (!w) return;
-    const until = (writeJobsRepo.get(db, job.id)?.firstSentAt ?? now()) + limits.lanLateApplyWaitMs;
+    const wait = WAN_AREAS.has(job.area) ? limits.wanLateApplyWaitMs : limits.lanLateApplyWaitMs;
+    const until = (writeJobsRepo.get(db, job.id)?.firstSentAt ?? now()) + wait;
     while (now() < until) {
       await new Promise((resolve) =>
         setTimeout(resolve, Math.min(limits.lanLateWatchGapMs, Math.max(0, until - now()))),
@@ -1349,6 +1417,8 @@ export function createGate(deps: GateDeps): Gate {
 
   // Why a spec's preconditions fail on these reads, or null.
   function unmet(spec: WriteSpec, read: (name: string) => unknown): string | null {
+    const why = spec.precondition?.check(read(spec.precondition.read));
+    if (why) return `${why}; nothing sent`;
     if (spec.expectedPaths) {
       const fresh = read(spec.expectedPaths.read);
       const { values: must, ifReported = {} } = spec.expectedPaths;
@@ -1363,8 +1433,7 @@ export function createGate(deps: GateDeps): Gate {
         return `${spec.expectedPaths.read} no longer holds ${off.join(", ")}; nothing sent`;
       }
     }
-    const why = spec.precondition?.check(read(spec.precondition.read));
-    return why ? `${why}; nothing sent` : null;
+    return null;
   }
 
   async function execute(id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> {
@@ -1380,6 +1449,7 @@ export function createGate(deps: GateDeps): Gate {
       }
       // A restart between the requests of one job: never assume nothing was sent.
       if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
+        afterRestart.add(job.id);
         return partway(job, "a restart interrupted it between its requests");
       }
       return confirm(job, verifyOnly);
@@ -1475,6 +1545,15 @@ export function createGate(deps: GateDeps): Gate {
       );
     }
     if (spec.nothingToSend?.(values.get(job.readName))) {
+      // A WAN or IPv6 change may still land: the check after the undo keeps watching for it.
+      const orig = WAN_AREAS.has(job.area) && writeJobsRepo.get(db, spec.rollbackOf!);
+      if (orig) {
+        lateWatch.set(orig.id, {
+          paths: JSON.parse(orig.pathsJson) as string[],
+          expected: JSON.parse(orig.expectedJson) as Record<string, unknown>,
+          undone: false,
+        });
+      }
       job = update(id, { state: "done" });
       audit(job, "done: the Deco already holds the settings from before; nothing sent", {}, {});
       return job;
@@ -1732,9 +1811,11 @@ export function createGate(deps: GateDeps): Gate {
     const sendFirst = async (): Promise<boolean> => {
       for (;;) {
         try {
-          return await send(job, requests[0]!);
+          // An undo only on the link its reads just used: a dead one is waited for below,
+          // with a probe first, never logged in to from here.
+          return await send(job, requests[0]!, job.rollbackOf !== null);
         } catch (err) {
-          if (undoBy === null || !notSent(err) || now() >= undoBy) throw err;
+          if (undoBy === null || !waitingClears(err) || now() >= undoBy) throw err;
           log.warn(`undo job ${id} not sent yet, waiting: ${errorText(err)}`);
           // Nothing left: a restart during the wait must find it unsent.
           job = update(id, { state: "snapshotting", firstSentAt: null });
@@ -2364,19 +2445,34 @@ export function createGate(deps: GateDeps): Gate {
           .map((j) => [j.id, undefined]),
       );
       for (const u of unsent) lost.set(u.rollbackOf!, u.createdAt);
+      // Undos that finished just before the restart, whose line check and owed stop were lost.
+      const unchecked = writeJobsRepo
+        .listByStates(db, ["done", "failed"])
+        .filter((j) => j.mode === deps.mode && j.rollbackState === "reverted")
+        .flatMap((j) => {
+          const u = j.rollbackJobId === null ? undefined : writeJobsRepo.get(db, j.rollbackJobId);
+          const recent = u && now() - u.updatedAt <= limits.rollbackBootGraceMs;
+          return recent && (u.state === "done" || u.state === "failed") ? [u] : [];
+        })
+        .filter((u) => !auditRepo.has(db, u.rollbackOf!, REVERT_CHECKED));
       // Queued before the unsent rows are ended, so a restart in between still finds them.
       for (const [id, madeAt] of lost) await requeueRevert(id, madeAt);
       for (const u of unsent) fail(u, "interrupted by a restart before the write was sent");
       const rest = jobs.filter((j) => !unsent.includes(j));
       await Promise.all(rest.map((j) => enqueue(() => run(j.id, undefined, true))));
-      // An undo that may have been sent is only read back; the stop it owed is set again.
-      for (const u of rest.filter((j) => j.rollbackOf !== null)) {
+      // An undo that may have been sent is only read back. For it and for one that had
+      // finished, the stop it owed is set again and the line is checked.
+      for (const u of [...unchecked, ...rest.filter((j) => j.rollbackOf !== null)]) {
         const forward = writeJobsRepo.get(db, u.rollbackOf!);
-        const why =
-          forward &&
-          (stopAfterUndo(forward, forward.rollbackReason) ??
-            (sentPppoeLogin(forward) ? PPPOE_LOGIN_REVERTED : undefined));
-        if (why && !policyRepo.stopped(db)) stopWrites(u, why);
+        if (!forward) continue;
+        const undo = writeJobsRepo.get(db, u.id)!;
+        const login = sentPppoeLogin(forward);
+        const stopAfter =
+          stopAfterUndo(forward, forward.rollbackReason) ??
+          (login ? PPPOE_LOGIN_REVERTED : undefined);
+        const why = owedStop(undo, stopAfter);
+        if (why && !policyRepo.stopped(db)) stopWrites(undo, withLogin(undo, why));
+        checkAfterUndo(forward, Promise.resolve(undo), stopAfter, login);
       }
       await rollback.resume();
     },

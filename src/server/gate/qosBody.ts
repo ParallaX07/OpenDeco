@@ -1,7 +1,7 @@
 // The body checks of BANDWIDTH_SET and MONTHLY_REPORT_MGR_SET (docs/protocol/qos.md,
 // docs/protocol/report.md). Pure.
 
-import { bandwidthIsSet, QOS_KBPS_PER_MBPS } from "../../shared/schemas/qos.ts";
+import { bandwidthIsSet, QOS_KBPS_PER_MBPS, QOS_KEPT_OFF } from "../../shared/schemas/qos.ts";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -33,8 +33,7 @@ export function bandwidthProblem(params: unknown): string | null {
 
 export const QOS_ON_UNSET =
   "the Deco reports QoS on with no bandwidth set: fix it in the Deco app first";
-export const QOS_NO_AUTO_ON =
-  "undoing this would turn QoS back on, which only a Revert you press may do: QoS stays off, turn it on yourself if you want it";
+export const QOS_NO_AUTO_ON = `undoing this would turn QoS back on, which only a Revert you press may do: ${QOS_KEPT_OFF}, turn it on yourself if you want it`;
 
 // The write switched QoS off from on, so sending the snapshot back switches it on.
 export function bandwidthRevertTurnsOn(params: unknown, snapshot: unknown): boolean {

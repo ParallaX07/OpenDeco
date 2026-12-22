@@ -760,3 +760,139 @@ describe("the live scripts' stop helper with a real gate", () => {
     expect(policyRepo.stopped(t.db)).toBeTruthy();
   });
 });
+
+describe("an IPv6 undo after a restart", () => {
+  const slow = () => overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
+  const merge = (a: any, b: any): any =>
+    a && b && typeof a === "object" && typeof b === "object"
+      ? Object.fromEntries(
+          [...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [
+            k,
+            k in b ? merge(a[k], b[k]) : a[k],
+          ]),
+        )
+      : b;
+
+  // Off -> on, both requests acknowledged, then the panel goes down (or goes blind) before a
+  // read-back. `applied` false: the Deco acknowledged and has not applied it (yet).
+  function cut(o: { applied: boolean; mode: "restart" | "blind" }) {
+    const state = { cut: false, mangle: false, landed: false, sent: {} as object, id: 0 };
+    let writes = 0;
+    const wrap = (p: RouterPort): RouterPort => ({
+      ...p,
+      write: async (name, body, opts) => {
+        const n = ++writes;
+        if (n <= 2) state.sent = merge(state.sent, body.params);
+        if (o.applied || n > 2) await p.write(name, body, opts);
+        if (n === 2) state.cut = true;
+      },
+      read: async (name, opts) => {
+        if (state.cut) {
+          if (o.mode === "restart") return new Promise(() => {});
+          if (job(state.id).state !== "failed") throw new Error("no answer");
+          state.cut = false;
+          state.mangle = true;
+        }
+        const r = (await p.read(name, opts)) as Record<string, any>;
+        if (name !== "IPV6_GET") return r;
+        if (state.landed) return merge(r, state.sent);
+        return state.mangle ? { ...r, wan: { ...r.wan, dial_type: "dhcpv6" } } : r;
+      },
+    });
+    return { state, wrap };
+  }
+
+  // `mangle`: from the restart on, the read-back shows another field stored differently.
+  const restarted = async (mkGate: () => ReturnType<typeof createGate>, state: any) => {
+    await vi.waitFor(() => expect(state.cut).toBe(true), { timeout: 5_000 });
+    state.cut = false;
+    state.mangle = true;
+    const gate = mkGate();
+    await gate.resume();
+    await gate.settled();
+    return gate;
+  };
+
+  it.each(["restart", "blind"] as const)(
+    "turns IPv6 off though the Deco stores another field differently (%s)",
+    async (mode) => {
+      const restore = slow();
+      try {
+        const { state, wrap } = cut({ applied: true, mode });
+        const { gate, mkGate, port, change } = await setup(OFF, {}, wrap);
+        state.id = await change((s) => ({ ...s, enabled: true }));
+        if (mode === "restart") {
+          await restarted(mkGate, state);
+        } else {
+          await settle(gate, () => rollbackOf(job(state.id))?.state === "done");
+        }
+        state.mangle = false;
+        expect(rollbackOf(job(state.id))).toMatchObject({ state: "done" });
+        expect(fake!.stats.writes).toBe(3);
+        expect(((await port.read("IPV6_GET")) as any).enable_ipv6).toBe(false);
+        expect(policyRepo.stopped(t.db)).toBeDefined();
+      } finally {
+        restore();
+      }
+    },
+    20_000,
+  );
+
+  it("with nothing to send back, watches for the change still landing and says so", async () => {
+    const restore = overrideLimits({
+      rollbackConfirmMs: 60_000,
+      ipv6RollbackConfirmMs: 60_000,
+      wanLateApplyWaitMs: 4_000,
+      lanLateWatchGapMs: 20,
+    });
+    try {
+      const { state, wrap } = cut({ applied: false, mode: "restart" });
+      const { mkGate, change } = await setup(OFF, {}, wrap);
+      state.id = await change((s) => ({ ...s, enabled: true }));
+      await vi.waitFor(() => expect(state.cut).toBe(true), { timeout: 5_000 });
+      state.cut = false;
+      const gate = mkGate();
+      await gate.resume();
+      await vi.waitFor(() => expect(policyRepo.stopped(t.db)).toBeDefined(), { timeout: 5_000 });
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(/nothing was sent: check the Deco app/);
+      state.landed = true;
+      await gate.settled();
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(/landed after/);
+      expect(policyRepo.stopped(t.db)!.reason).toMatch(/nothing was sent/);
+      expect(fake!.stats.writes).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it("a part-way undo does not overwrite a value set in the Deco app since", async () => {
+    let n = 0;
+    let user = false;
+    const lan = (ON as { lan: Record<string, unknown> }).lan;
+    const { mkGate, change } = await setup(
+      { ...ON, lan: { ...lan, assigned_type: "rdnss" } },
+      {},
+      (p) => ({
+        ...p,
+        read: async (name, o) => {
+          const r = (await p.read(name, o)) as Record<string, any>;
+          return name === "IPV6_GET" && user
+            ? { ...r, lan: { ...r.lan, assigned_type: "dhcpv6" } }
+            : r;
+        },
+        write: (name, body, o) =>
+          name === "IPV6_SET" && ++n === 2 ? new Promise(() => {}) : p.write(name, body, o),
+      }),
+    );
+    const id = await change((s) => ({ ...s, assignedType: "slaac" }));
+    await vi.waitFor(() => expect(job(id).requestsSent).toBe(1), { timeout: 5_000 });
+    user = true;
+    const gate = mkGate();
+    await gate.resume();
+    await gate.settled();
+    expect(rollbackOf(job(id))).toMatchObject({ state: "failed" });
+    expect(rollbackOf(job(id))!.error).toMatch(/nothing sent/);
+    expect(fake!.stats.writes).toBe(1);
+    expect(policyRepo.stopped(t.db)).toBeDefined();
+  });
+});

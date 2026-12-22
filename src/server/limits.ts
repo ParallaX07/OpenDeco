@@ -77,6 +77,9 @@ const values = {
   // upper bound seen; revisit once the DHCP and LAN IP delays are timed live. The watch reads
   // no faster than lanLateWatchGapMs (the polite-client floor for a Deco that may be busy).
   lanLateApplyWaitMs: LAN_LATE_APPLY_WAIT_MS,
+  // The same watch after a WAN or IPv6 undo that found nothing to send. ceiling: no late
+  // landing has been seen on these; revisit with one measured live.
+  wanLateApplyWaitMs: LAN_LATE_APPLY_WAIT_MS,
   // Their Keep window: the wait plus the usual one (cadence.ts has the arithmetic).
   lanRollbackConfirmMs: LAN_ROLLBACK_CONFIRM_MS,
   lanLateWatchGapMs: 10 * SECOND,
@@ -136,11 +139,11 @@ const values = {
   rollbackBootGraceMs: 10 * MINUTE,
   // live:ipv4 looks at the job's rollback state this often while it waits for the
   // Keep/Revert answer (the gate's own timer decides). ceiling: local SQLite read.
+  liveKeepPollMs: 500,
   // live:more: wait before reading a new priority again (is remain_time seconds?), and how old
   // a priority-on record may be for priority-off to still take it as its own.
   livePriorityRecheckMs: 90_000,
   livePriorityUndoMaxAgeMs: 60 * 60_000,
-  liveKeepPollMs: 500,
 
   // --- Connectivity check probes (from the panel host) ---
   // ceiling: one ICMP echo / one DNS lookup, 3 s each; the check retries.

@@ -1,4 +1,5 @@
 import type { WriteJobState } from "@shared/schemas/jobs";
+import { QOS_KEPT_OFF } from "@shared/schemas/qos";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeJob } from "@/test/fixtures";
@@ -64,6 +65,23 @@ describe("showJobToast", () => {
     expect(opts).toMatchObject({ duration: Infinity, closeButton: true });
     opts.onDismiss?.({} as never);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("says QoS stays off when its undo was deliberately not sent", () => {
+    const rollback = {
+      state: "revert_failed" as const,
+      deadline: null,
+      reason: "timeout" as const,
+      restoreJobId: null,
+      keepNotBefore: null,
+      check: null,
+      revertConfirm: null,
+    };
+    const error = `the revert was not sent: undoing this would turn QoS back on: ${QOS_KEPT_OFF}`;
+    showJobToast(makeJob({ state: "done", error, rollback }), null, () => {});
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toMatch(
+      /: QoS stays off; writes are stopped until you clear the stop$/,
+    );
   });
 
   it("a pending rollback shows the check, the countdown and Keep Changes / Revert", () => {

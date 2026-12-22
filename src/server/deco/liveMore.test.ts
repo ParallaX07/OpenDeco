@@ -148,7 +148,7 @@ describe("runMore", () => {
     expect((await run("qos-off")).exitCode, lines.join("\n")).toBe(0);
     expect((fake!.readState(0x4219) as { enable: boolean }).enable).toBe(false);
     expect(`${lines.join("\n")}\n${records()}`).not.toContain(DEVICE);
-  });
+  }, 20_000); // five script runs in a row
 
   it("a revert at the prompt leaves nothing for the restore step to undo", async () => {
     await start();

@@ -86,13 +86,21 @@ afterEach(() => {
   t.cleanup();
 });
 
-async function mk(opts: { areas?: string[]; production?: boolean; lineDown?: boolean } = {}) {
-  const deco = memoryDeco();
+async function mk(
+  opts: {
+    areas?: string[];
+    production?: boolean;
+    lineDown?: boolean;
+    wrap?: (p: RouterPort) => RouterPort;
+    deco?: ReturnType<typeof memoryDeco>;
+  } = {},
+) {
+  const deco = opts.deco ?? memoryDeco();
   const session = stubSession();
   const gate = createGate({
     db: t.db,
     mode: "fake",
-    port: deco.port,
+    port: opts.wrap?.(deco.port) ?? deco.port,
     session: { status: () => session.status() as never, probeReachable: async () => true },
     lockout: createLockout(),
     enabledAreas: opts.areas ?? ["qos", "report", "clients"],
@@ -342,6 +350,154 @@ describe("turning QoS off", () => {
     );
     await done(writeJobsRepo.get(t.db, m.id)!.rollbackJobId!);
     expect(m.deco.get("BANDWIDTH_GET").enable).toBe(true);
+  });
+});
+
+// QoS was on and only its rates changed, then something switched it off: no undo nobody pressed
+// may send the snapshot's enable: true.
+describe("a rate change, with QoS switched off since", () => {
+  const RATES = {
+    enable: true,
+    has_set_bandwidth: true,
+    upstream_bandwidth: 20_480,
+    downstream_bandwidth: 40_960,
+  };
+  const req = { enable: true, downMbps: 100, upMbps: 50, confirm: "qos" };
+  const state = (id: number) => writeJobsRepo.get(t.db, id)!.rollbackState;
+  const rateChange = async (deco: ReturnType<typeof memoryDeco>) => {
+    Object.assign(deco.get("BANDWIDTH_GET"), RATES);
+  };
+  const staysOff = async (deco: ReturnType<typeof memoryDeco>, id: number) => {
+    await until(() => state(id) === "revert_failed");
+    expect(deco.sent).toHaveLength(1);
+    expect(deco.get("BANDWIDTH_GET").enable).toBe(false);
+    expect(writeJobsRepo.get(t.db, id)!.error).toMatch(/QoS stays off/);
+    expect(policyRepo.stopped(t.db)).toBeDefined();
+  };
+
+  it("the write did not verify", async () => {
+    const { deps, deco } = await mk();
+    await rateChange(deco);
+    deco.flags.mangle = () => void (deco.get("BANDWIDTH_GET").enable = false);
+    const id = idOf(await setBandwidth(deps, req));
+    await done(id);
+    await staysOff(deco, id);
+  });
+
+  it("the write could not be verified", async () => {
+    let blind = false;
+    const { deps, deco } = await mk({
+      wrap: (p) => ({
+        read: async (name, o) => {
+          if (blind && writeJobsRepo.get(t.db, 1)!.state !== "failed") throw new Error("no answer");
+          return p.read(name, o);
+        },
+        write: async (name, body, o) => {
+          await p.write(name, body, o);
+          blind = true;
+          deco.get("BANDWIDTH_GET").enable = false;
+        },
+      }),
+    });
+    await rateChange(deco);
+    const id = idOf(await setBandwidth(deps, req));
+    await done(id);
+    expect(writeJobsRepo.get(t.db, id)!.rollbackReason).toBe("unverified");
+    await staysOff(deco, id);
+  });
+
+  it("the panel restarted during the watch", async () => {
+    const first = await mk();
+    await rateChange(first.deco);
+    const id = idOf(await setBandwidth(first.deps, req));
+    await done(id);
+    await until(() => writeJobsRepo.get(t.db, id)!.rollbackDeadline !== null);
+    first.gate.dispose();
+    first.deco.get("BANDWIDTH_GET").enable = false;
+    // due while the panel was down
+    writeJobsRepo.update(t.db, id, { rollbackDeadline: Date.now() - 1 }, Date.now());
+    const next = await mk({ deco: first.deco });
+    await next.gate.resume();
+    await next.gate.settled();
+    expect(writeJobsRepo.get(t.db, id)!.rollbackReason).toBe("boot");
+    await staysOff(first.deco, id);
+  });
+
+  it("a pressed Revert of turning it off is not carried over a restart", async () => {
+    let stuck = false;
+    const first = await mk({
+      wrap: (p) => ({
+        read: (name, o) => (stuck ? new Promise<never>(() => {}) : p.read(name, o)),
+        write: (name, body, o) => p.write(name, body, o),
+      }),
+    });
+    await rateChange(first.deco);
+    const id = idOf(await setBandwidth(first.deps, { enable: false, confirm: "qos" }));
+    await done(id);
+    await until(() => writeJobsRepo.get(t.db, id)!.rollbackDeadline !== null);
+    stuck = true;
+    await first.gate.revertChanges(id, { pressed: true });
+    first.gate.dispose();
+    const next = await mk({ deco: first.deco });
+    await next.gate.resume();
+    await next.gate.settled();
+    await staysOff(first.deco, id);
+  });
+});
+
+// A rate change that did not verify: its undo is queued, the panel dies before sending it.
+describe("a verify_failed undo made again after a restart", () => {
+  async function stuckUndo() {
+    let stuck = false;
+    const first = await mk({
+      wrap: (p) => ({
+        read: async (name, o) => {
+          if (stuck) return new Promise<never>(() => {});
+          const value = await p.read(name, o);
+          // the next read, the undo's snapshot, never answers
+          stuck = first.deco.sent.length === 1 && writeJobsRepo.get(t.db, 1)!.state === "failed";
+          return value;
+        },
+        write: (name, body, o) => p.write(name, body, o),
+      }),
+    });
+    Object.assign(first.deco.get("BANDWIDTH_GET"), {
+      enable: true,
+      has_set_bandwidth: true,
+      upstream_bandwidth: 20_480,
+      downstream_bandwidth: 40_960,
+    });
+    // The Deco stores another download rate than the one sent.
+    first.deco.flags.mangle = () =>
+      void (first.deco.get("BANDWIDTH_GET").downstream_bandwidth = 99_328);
+    const req = { enable: true, downMbps: 100, upMbps: 50, confirm: "qos" };
+    const id = idOf(await setBandwidth(first.deps, req));
+    await until(() => stuck && writeJobsRepo.get(t.db, id)!.rollbackJobId !== null);
+    first.gate.dispose();
+    return { id, deco: first.deco };
+  }
+  const restart = async (deco: ReturnType<typeof memoryDeco>) => {
+    const next = await mk({ deco });
+    await next.gate.resume();
+    await next.gate.settled();
+  };
+
+  it("sends the old rates back over the value the read-back showed", async () => {
+    const { id, deco } = await stuckUndo();
+    await restart(deco);
+    expect(deco.sent).toHaveLength(2);
+    expect(deco.get("BANDWIDTH_GET")).toMatchObject({ downstream_bandwidth: 40_960 });
+    expect(writeJobsRepo.get(t.db, id)!.rollbackState).toBe("reverted");
+  });
+
+  it("never overwrites a rate set in the Deco app since", async () => {
+    const { id, deco } = await stuckUndo();
+    deco.get("BANDWIDTH_GET").downstream_bandwidth = 77_824;
+    await restart(deco);
+    expect(deco.sent).toHaveLength(1);
+    expect(deco.get("BANDWIDTH_GET").downstream_bandwidth).toBe(77_824);
+    expect(writeJobsRepo.get(t.db, id)!.rollbackState).toBe("revert_failed");
+    expect(policyRepo.stopped(t.db)).toBeDefined();
   });
 });
 

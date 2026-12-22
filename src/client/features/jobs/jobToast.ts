@@ -1,4 +1,5 @@
 import { DONE_LINGER_MS } from "@shared/polling";
+import { QOS_KEPT_OFF } from "@shared/schemas/qos";
 import type { JobView } from "@shared/schemas/jobs";
 import { REBOOT_UNPROVEN } from "@shared/schemas/nodes";
 import { toast } from "sonner";
@@ -143,14 +144,18 @@ function showRollbackToast(
         { id, duration: DONE_LINGER_MS, closeButton: false },
       );
       return;
-    case "revert_failed":
-      toast.error(`${what}: could not revert${job.error ? `, ${job.error}` : ""}`, {
+    case "revert_failed": {
+      const why = job.error?.includes(QOS_KEPT_OFF)
+        ? `${QOS_KEPT_OFF}; writes are stopped until you clear the stop`
+        : `could not revert${job.error ? `, ${job.error}` : ""}`;
+      toast.error(`${what}: ${why}`, {
         id,
         duration: Infinity,
         closeButton: true,
         onDismiss: onClose,
       });
       return;
+    }
     case "expired":
       toast.info(`${what}: changes kept (the revert window passed while the panel was down)`, {
         id,

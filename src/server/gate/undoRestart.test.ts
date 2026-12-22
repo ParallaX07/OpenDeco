@@ -6,10 +6,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { makeTempDb } from "../db/testDb.ts";
 import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "../deco/fake/index.ts";
 import { loadFixtures } from "../deco/fake/fixtures.ts";
-import { createLivePort, type RouterPort } from "../deco/port.ts";
+import { createLivePort, PortRefusedError, type RouterPort } from "../deco/port.ts";
 import { getEntry } from "../deco/registry.ts";
 import { DecoSession, SessionUnavailableError } from "../deco/session.ts";
 import { discover } from "../deco/tdp.ts";
+import type { ConnectivityResult } from "../../shared/schemas/connectivity.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { createGate, type Gate, type WriteSpec } from "./jobs.ts";
@@ -41,6 +42,7 @@ beforeEach(() => {
     requestTimeoutMs: 2_000,
     rollbackConfirmMs: 60_000,
     rollbackCheckRetryMs: 20,
+    rollbackCheckSettleMs: 50,
     rollbackBootGraceMs: 60_000,
   });
   (getEntry("AUTO_LED_SET") as { rollback?: boolean }).rollback = true;
@@ -65,7 +67,13 @@ const hang = () => new Promise<never>(() => {});
 const row = (id: number) => writeJobsRepo.get(t.db, id)!;
 const led = () => fake.readState(0x401a) as Record<string, unknown>;
 
-function setup(wrap: (p: RouterPort) => RouterPort = (p) => p, areas = ["led"]) {
+const lineUp = async () => ({ checkedAt: 1, ok: true, steps: [] });
+
+function setup(
+  wrap: (p: RouterPort) => RouterPort = (p) => p,
+  areas = ["led"],
+  connectivityCheck: () => Promise<ConnectivityResult> = lineUp,
+) {
   const session = new DecoSession({
     db: t.db,
     config: { host: fake.host, email: fake.email, password: fake.password },
@@ -81,7 +89,7 @@ function setup(wrap: (p: RouterPort) => RouterPort = (p) => p, areas = ["led"]) 
     lockout: createLockout(),
     enabledAreas: areas,
     allowUnverified: true,
-    connectivityCheck: async () => ({ checkedAt: 1, ok: true, steps: [] }),
+    connectivityCheck,
   });
   gates.push(gate);
   return { gate, session };
@@ -281,11 +289,110 @@ describe("a change nobody could read back gets its old settings sent back", () =
     const { jobId, gate } = await interrupted({ enable: false }, false);
     expect(fake.stats.writes).toBe(0);
     expect(row(row(jobId).rollbackJobId!).state).toBe("done");
-    expect(gate.writesStopped()).toBeDefined();
+    expect(gate.writesStopped()!.reason).toMatch(/nothing was sent: check the Deco app/);
   });
 });
 
+describe("a restart during the line check after an undo", () => {
+  // Reads stop answering after the first write, so the undo owes a stop; its check hangs.
+  async function hungCheck() {
+    let sent = 0;
+    let checking = false;
+    const s = setup(
+      (p) => ({
+        read: async (name, o) => {
+          if (sent === 1 && row(1).state !== "failed") throw new Error("no answer");
+          return p.read(name, o);
+        },
+        write: async (name, body, o) => {
+          await p.write(name, body, o);
+          sent++;
+        },
+      }),
+      ["led"],
+      () => {
+        checking = true;
+        return hang();
+      },
+    );
+    const { jobId } = s.gate.submit(spec());
+    await until(() => checking);
+    s.gate.dispose();
+    expect(s.gate.writesStopped()).toBeUndefined();
+    return jobId;
+  }
+
+  it("the owed stop is set and the line checked again, once", async () => {
+    const jobId = await hungCheck();
+    let checks = 0;
+    const check = async () => {
+      checks++;
+      return lineUp();
+    };
+    const next = setup((p) => p, ["led"], check);
+    await next.gate.resume();
+    await next.gate.settled();
+    expect(next.gate.writesStopped()!.reason).toMatch(/could not be verified/);
+    expect(checks).toBe(1);
+    expect(fake.stats.writes).toBe(2);
+    // Cleared by the user: another restart does not bring it back.
+    next.gate.clearWritesStopped();
+    const again = setup((p) => p, ["led"], check);
+    await again.gate.resume();
+    await again.gate.settled();
+    expect(again.gate.writesStopped()).toBeUndefined();
+    expect(checks).toBe(1);
+    expect(row(jobId).rollbackState).toBe("reverted");
+  });
+
+  it("a Revert whose line does not come back stops writes", async () => {
+    let checking = false;
+    const first = setup(
+      (p) => p,
+      ["led"],
+      () => {
+        if (!checking) return lineUp();
+        return hang();
+      },
+    );
+    const id = await watched(first.gate);
+    checking = true;
+    await first.gate.revertChanges(id);
+    await until(() => row(row(id).rollbackJobId!).state === "done");
+    first.gate.dispose();
+    const next = setup(
+      (p) => p,
+      ["led"],
+      async () => ({ checkedAt: 1, ok: false, steps: [] }),
+    );
+    await next.gate.resume();
+    await next.gate.settled();
+    expect(next.gate.writesStopped()!.reason).toMatch(/line is not back after the revert/);
+  });
+});
+
+it("an undo the port refuses ends at once", async () => {
+  let refuse = false;
+  let tries = 0;
+  const s = setup((p) => ({
+    read: (name, o) => p.read(name, o),
+    write: async (name, body, o) => {
+      if (!refuse) return p.write(name, body, o);
+      tries++;
+      throw new PortRefusedError("guarded", "refused");
+    },
+  }));
+  const id = await watched(s.gate);
+  refuse = true;
+  await s.gate.revertChanges(id);
+  await s.gate.settled();
+  expect(tries).toBe(1);
+  expect(row(row(id).rollbackJobId!).state).toBe("failed");
+  expect(s.gate.writesStopped()).toBeDefined();
+});
+
 it("a link that drops between the undo's snapshot and its send: waits and sends once", async () => {
+  const linkOnly: (boolean | undefined)[] = [];
   let undo = false;
   let session: DecoSession | undefined;
   const s = setup((p) => ({
@@ -298,13 +405,18 @@ it("a link that drops between the undo's snapshot and its send: waits and sends 
       }
       return value;
     },
-    write: (name, body, o) => p.write(name, body, o),
+    write: (name, body, o) => {
+      linkOnly.push(o.existingLinkOnly);
+      return p.write(name, body, o);
+    },
   }));
   session = s.session;
   const id = await watched(s.gate);
   undo = true;
   await s.gate.revertChanges(id);
   await s.gate.settled();
+  // The undo never logs in from the send: only on the link its reads used.
+  expect(linkOnly.slice(1).every((x) => x === true)).toBe(true);
   expect(row(row(id).rollbackJobId!).error).toBeNull();
   expect(led().enable).toBe(true);
   expect(fake.stats.writes).toBe(2);

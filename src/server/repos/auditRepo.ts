@@ -1,4 +1,4 @@
-import { desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { auditLog, writeJobs } from "../db/schema.ts";
 
@@ -41,6 +41,23 @@ export const auditRepo = {
       })
       .returning({ id: auditLog.id })
       .get().id;
+  },
+
+  // Whether the job has a row with this result.
+  has(db: Db, jobId: number, result: string): boolean {
+    return auditRepo.lastAfter(db, jobId, result) !== undefined;
+  },
+
+  // The changed fields' values on the job's newest row with this result.
+  lastAfter(db: Db, jobId: number, result: string): Record<string, unknown> | undefined {
+    const row = db
+      .select({ after: auditLog.afterJson })
+      .from(auditLog)
+      .where(and(eq(auditLog.jobId, jobId), eq(auditLog.result, result)))
+      .orderBy(desc(auditLog.id))
+      .limit(1)
+      .get();
+    return row && (parse(row.after) as Record<string, unknown>);
   },
 
   // Newest first; `before` is an audit id to page from.

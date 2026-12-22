@@ -6,6 +6,8 @@ export const QOS_KBPS_PER_MBPS = 1024;
 export const QOS_MIN_MBPS = 1;
 export const QOS_MAX_MBPS = 1000;
 export const QOS_CONFIRM = "qos";
+// In the error of an undo that was not sent because it would have turned QoS back on.
+export const QOS_KEPT_OFF = "QoS stays off";
 
 export const bandwidthReadSchema = z.looseObject({
   enable: z.boolean(),
