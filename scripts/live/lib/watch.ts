@@ -78,7 +78,6 @@ export async function keepOrRevert(o: {
   const row = () => writeJobsRepo.get(db, jobId);
   if (row()?.rollbackState === "pending" && o.forceRevert) {
     await gate.revertChanges(jobId);
-    await gate.settled();
   } else if (row()?.rollbackState === "pending") {
     print(
       `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(remainingMs(row()) / 1000)} s; no answer reverts.`,
@@ -148,8 +147,9 @@ export async function keepOrRevert(o: {
         await gone;
       }
     }
-    await gate.settled();
   }
+  // Also when the gate decided before this was reached (a failed check): its undo may still run.
+  await gate.settled();
   const final = row();
   const state = final?.rollbackState ?? null;
   const out: WatchOutcome = {

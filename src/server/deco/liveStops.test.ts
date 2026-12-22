@@ -427,13 +427,18 @@ describe("keepOrRevert: REVERTED is a claim only when the revert job is done and
     );
     return { t, id };
   };
-  const watch = (t: ReturnType<typeof makeTempDb>, id: number, internet: () => Promise<unknown>) =>
+  const watch = (
+    t: ReturnType<typeof makeTempDb>,
+    id: number,
+    internet: () => Promise<unknown>,
+    settled = async () => {},
+  ) =>
     keepOrRevert({
       db: t.db,
       gate: {
         keepChanges: async () => undefined,
         revertChanges: async () => undefined,
-        settled: async () => {},
+        settled,
       },
       jobId: id,
       ask: async () => "",
@@ -447,6 +452,20 @@ describe("keepOrRevert: REVERTED is a claim only when the revert job is done and
     t.cleanup();
     expect(r.reverted).toBe(false);
     expect(r.problem).toMatch(/did not finish as done/);
+  });
+
+  it("a revert that began before the question is waited for, not judged half-way", async () => {
+    const { t, id } = setup("failed");
+    const undo = writeJobsRepo.get(t.db, id)!.rollbackJobId!;
+    writeJobsRepo.update(t.db, undo, { state: "snapshotting" }, 2);
+    const r = await watch(
+      t,
+      id,
+      async () => up,
+      async () => void writeJobsRepo.update(t.db, undo, { state: "done" }, 3),
+    );
+    t.cleanup();
+    expect(r).toMatchObject({ reverted: true, problem: null });
   });
 
   it("no revert job at all is a problem", async () => {
