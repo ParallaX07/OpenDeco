@@ -31,7 +31,7 @@ import { api } from "@/lib/api";
 import { toastFirstFieldError } from "@/lib/forms";
 import { priorityText } from "../clients/ClientSettingsRows";
 import { usePost, useSetPriority } from "../clients/useClientActions";
-import { useSpeedTests } from "../diagnostics/useSpeedOnu";
+import { useSpeedTests } from "../diagnostics/useSpeed";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "../wifi/NotVerified";
 import { SpeedTestFill } from "./SpeedFill";

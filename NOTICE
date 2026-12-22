@@ -37,8 +37,3 @@ Files ported or copied (details in docs/reuse.md):
   cloudflare/speedtest (BandwidthEngine, defaultConfig), rewritten for Node. Copyright (c) 2023 Cloudflare, Inc. MIT
   License. Permission is granted, free of charge, to use, copy, modify and distribute it, provided
   this copyright and permission notice is kept. It is provided "as is", without warranty of any kind.
-- src/server/features/diagnostics/onu/client.ts and parse.ts: the login flow, page names and field
-  positions follow numanx11/ha-ONU vendor-ont (Copyright (c) numanx11) and M4t30A/ONU vendor-gpon-inspector
-  (Copyright (c) M4t30A), both MIT License, rewritten in TypeScript. Permission is granted, free of
-  charge, to use, copy, modify and distribute them, provided their copyright and permission notice is
-  kept. They are provided "as is", without warranty of any kind.

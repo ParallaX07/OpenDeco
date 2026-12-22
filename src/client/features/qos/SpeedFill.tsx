@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatClock, formatDate } from "@/lib/format";
-import { notConfigured, useRunSpeedTest, useSpeedTests } from "../diagnostics/useSpeedOnu";
+import { notConfigured, useRunSpeedTest, useSpeedTests } from "../diagnostics/useSpeed";
 
 // A little under the line's speed, so the queue builds in the Deco, where priority works.
 const SHARE = 0.9;

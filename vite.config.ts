@@ -18,7 +18,6 @@ function honoDevServer(): Plugin {
         reads: unknown;
         diagnostics: unknown;
         speedtest: unknown;
-        onu: unknown;
         close(): Promise<void>;
       }>
     | undefined;
@@ -44,9 +43,9 @@ function honoDevServer(): Plugin {
           // Port, session and gate built as index.ts builds them, kept across requests.
           const { createWiring } = await ssr.runner.import("/src/server/wiring.ts");
           wiring ??= createWiring(env, db) as NonNullable<typeof wiring>;
-          const { port, session, gate, reads, diagnostics, speedtest, onu } = await wiring;
+          const { port, session, gate, reads, diagnostics, speedtest } = await wiring;
           await getRequestListener(
-            createApp(env, { db, port, session, gate, reads, diagnostics, speedtest, onu }).fetch,
+            createApp(env, { db, port, session, gate, reads, diagnostics, speedtest }).fetch,
           )(req, res);
         } catch (err) {
           server.ssrFixStacktrace(err as Error);

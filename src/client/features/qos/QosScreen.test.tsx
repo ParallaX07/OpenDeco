@@ -6,7 +6,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children?: React.ReactNode }) => <a href="/">{children}</a>,
 }));
 
-vi.mock("../diagnostics/useSpeedOnu", () => ({
+vi.mock("../diagnostics/useSpeed", () => ({
   notConfigured: () => false,
   useSpeedTests: () => ({ data: { results: [], running: false }, isPending: false }),
   useRunSpeedTest: () => ({ isPending: false, mutate: vi.fn() }),

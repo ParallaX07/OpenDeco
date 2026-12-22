@@ -8,7 +8,6 @@ export const queryKeys = {
   clientDetail: (mac: string) => ["clients", "detail", mac.toLowerCase()] as const,
   diagnostics: ["diagnostics"] as const,
   diagnosticsSpeedTest: ["diagnostics", "speedtest"] as const,
-  diagnosticsOnu: ["diagnostics", "onu"] as const,
   diagnosticsHistory: (range: string) => ["diagnostics", "history", range] as const,
   clientDiagnosis: (mac: string) => ["clients", "diagnosis", mac.toLowerCase()] as const,
   blocked: ["clients", "blocked"] as const,

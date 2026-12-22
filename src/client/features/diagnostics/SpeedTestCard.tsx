@@ -7,8 +7,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import { formatClock } from "@/lib/format";
 import { formatDateTime } from "./DiagnosticsScreen";
-import { formatMbps, formatMs } from "./speedOnuFormat";
-import { notConfigured, useRunSpeedTest, useSpeedTests } from "./useSpeedOnu";
+import { formatMbps, formatMs } from "./speedFormat";
+import { notConfigured, useRunSpeedTest, useSpeedTests } from "./useSpeed";
 
 const RECENT = 5;
 

@@ -59,20 +59,16 @@ describe("DIAG_* targets", () => {
   });
 });
 
-describe("SPEEDTEST_PROVIDER and the ONU settings", () => {
-  it("default to cloudflare and no ONU", () => {
-    const e = parseEnv({});
-    expect(e.SPEEDTEST_PROVIDER).toBe("cloudflare");
-    expect([e.ONU_HOST, e.ONU_USERNAME, e.ONU_PASSWORD]).toEqual([undefined, undefined, undefined]);
-  });
-  it("accept off, and an IPv4 ONU_HOST only", () => {
+describe("SPEEDTEST_PROVIDER", () => {
+  it("defaults to cloudflare and accepts off", () => {
+    expect(parseEnv({}).SPEEDTEST_PROVIDER).toBe("cloudflare");
     expect(parseEnv({ SPEEDTEST_PROVIDER: "off" }).SPEEDTEST_PROVIDER).toBe("off");
     expect(() => parseEnv({ SPEEDTEST_PROVIDER: "ookla" })).toThrow();
-    expect(parseEnv({ ONU_HOST: "192.168.100.1" }).ONU_HOST).toBe("192.168.100.1");
-    expect(() => parseEnv({ ONU_HOST: "onu.example.com" })).toThrow();
-    expect(parseEnv({ ONU_HOST: "" }).ONU_HOST).toBeUndefined();
-    // Leading zeros are ambiguous (octal in some parsers): refused.
-    expect(() => parseEnv({ ONU_HOST: "192.168.100.01" })).toThrow();
-    expect(() => parseEnv({ ONU_HOST: "010.0.0.1" })).toThrow();
+  });
+
+  // The ONU status read was removed; an older .env may still carry its settings.
+  it("starts with leftover ONU_* settings, ignoring them", () => {
+    const e = parseEnv({ ONU_HOST: "not-an-ip", ONU_USERNAME: "a", ONU_PASSWORD: "b" });
+    expect(Object.keys(e).filter((k) => k.startsWith("ONU"))).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ const speed = vi.hoisted(() => ({ results: [] as unknown[], run: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children?: React.ReactNode }) => <a href="/">{children}</a>,
 }));
-vi.mock("../diagnostics/useSpeedOnu", () => ({
+vi.mock("../diagnostics/useSpeed", () => ({
   notConfigured: () => false,
   useSpeedTests: () => ({ data: { results: speed.results, running: false }, isPending: false }),
   useRunSpeedTest: () => ({ isPending: false, mutate: speed.run }),

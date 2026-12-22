@@ -13,7 +13,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatClock, formatDate } from "@/lib/format";
 import { cn } from "cn";
 import { measuredValues } from "./formatValues";
-import { OnuCard } from "./OnuCard";
 import { SpeedTestCard } from "./SpeedTestCard";
 import { useLastDiagnostics, useRunDiagnostics } from "./useDiagnostics";
 
@@ -178,7 +177,6 @@ export function DiagnosticsScreen() {
           </p>
         )}
         <SpeedTestCard />
-        <OnuCard />
       </div>
     </div>
   );

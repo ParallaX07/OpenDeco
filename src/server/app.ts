@@ -15,8 +15,6 @@ import { mountOptimizationRoutes } from "./features/optimization/routes.ts";
 import { mountScheduleRoutes } from "./features/schedules/routes.ts";
 import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
 import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
-import { mountOnuRoutes } from "./features/diagnostics/onu/routes.ts";
-import type { Onu } from "./features/diagnostics/onu/service.ts";
 import type { SpeedTest } from "./features/diagnostics/speedtest.ts";
 import { mountSpeedTestRoutes } from "./features/diagnostics/speedtestRoutes.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
@@ -70,10 +68,8 @@ export type AppOptions = {
   reads?: Reads;
   // Network Diagnostics (createWiring). Its routes are mounted only when given.
   diagnostics?: Diagnostics;
-  // Speed Test (Cloudflare) and the ONU status read: each mounted only when given
-  // (SPEEDTEST_PROVIDER not off; ONU_HOST and its login set).
+  // Speed Test (Cloudflare): mounted only when given (SPEEDTEST_PROVIDER not off).
   speedtest?: SpeedTest;
-  onu?: Onu;
   // The panel host's own MACs and IPs for the block guard (the OS's by
   // default), and the request-address reader. Tests only.
   hostIdentity?: HostSource;
@@ -134,7 +130,6 @@ export function createApp(env: Env, options: AppOptions = {}) {
       now,
     });
     if (options.speedtest) mountSpeedTestRoutes(app, options.speedtest);
-    if (options.onu) mountOnuRoutes(app, options.onu);
     const submit = options.gate?.submit?.bind(options.gate);
     mountClientRoutes(app, {
       reads,

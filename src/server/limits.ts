@@ -237,26 +237,6 @@ const values = {
   // How many past runs the API returns.
   speedTestListMax: 20,
 
-  // --- ONU status read (ONU vendor ONU web UI, on-link only; diagnostics.md 3) ---
-  // One HTTP request to the ONU. ceiling: it is on the same wire, so a few seconds is a hang.
-  onuRequestTimeoutMs: 8 * SECOND,
-  // The whole read (login, three pages, logout).
-  onuRunTimeoutMs: 40 * SECOND,
-  // The ONU allows one admin web session: user-triggered reads, this far apart.
-  onuMinReadGapMs: 30 * SECOND,
-  // A page larger than this is not a status page.
-  onuMaxBodyBytes: 1_000_000,
-  // `ip route get` (a local lookup, no packet leaves the host).
-  onuRouteLookupTimeoutMs: 3 * SECOND,
-  // A reading older than this is not used as evidence in a diagnostics run.
-  onuEvidenceMaxAgeMs: 10 * MINUTE,
-  // Rx power (dBm): outside fail is a fault (GPON class B+ works to about -27, overloads near
-  // -8); outside warn is marginal (M4t30A's "optimal" window).
-  onuRxFailMinDbm: -27,
-  onuRxFailMaxDbm: -8,
-  onuRxWarnMinDbm: -25,
-  onuRxWarnMaxDbm: -12,
-
   // --- TDP discovery (UDP 20002) ---
   // Total wait for the reply. A LAN Deco answers in milliseconds, so 6 s only
   // covers a busy node (same value as the probe and spike tools).

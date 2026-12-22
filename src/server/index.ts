@@ -59,7 +59,6 @@ const app = createApp(env, {
   reads: wiring.reads,
   diagnostics: wiring.diagnostics,
   speedtest: wiring.speedtest,
-  onu: wiring.onu,
 });
 
 serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {

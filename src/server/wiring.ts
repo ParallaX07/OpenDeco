@@ -14,9 +14,6 @@ import {
   type DiagnosticsProbe,
 } from "./features/connectivity/connectivity.ts";
 import { createDiagnostics, type Diagnostics } from "./features/diagnostics/diagnostics.ts";
-import { createOnu, type Onu } from "./features/diagnostics/onu/service.ts";
-import { cachedDecoIp } from "./features/diagnostics/onu/decoIp.ts";
-import { localGuardNets, systemRouteLookup } from "./features/diagnostics/onu/guard.ts";
 import { createSpeedTest, type SpeedTest } from "./features/diagnostics/speedtest.ts";
 import { createLineLoad } from "./gate/lineLoad.ts";
 import { createHistoryLoop } from "./features/diagnostics/historyLoop.ts";
@@ -37,7 +34,6 @@ export type Wiring = {
   diagnostics: Diagnostics;
   // Off (undefined) unless enabled by the environment.
   speedtest?: SpeedTest;
-  onu?: Onu;
   close(): Promise<void>;
 };
 
@@ -152,28 +148,6 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     env.SPEEDTEST_PROVIDER === "cloudflare"
       ? createSpeedTest({ db, lineLoad, gateBusy: () => gate.busy() })
       : undefined;
-  // Opt-in: only with ONU_HOST and its login. The Deco's LAN address (for the guard) comes from
-  // the read layer, else DECO_HOST.
-  const onuConfig =
-    env.ONU_HOST && env.ONU_USERNAME && env.ONU_PASSWORD
-      ? { host: env.ONU_HOST, username: env.ONU_USERNAME, password: env.ONU_PASSWORD }
-      : undefined;
-  // The lock keeps a keyed hash of the failed password, so SESSION_SECRET is required: without
-  // one the feature stays off (never a fixed key).
-  if (onuConfig && !env.SESSION_SECRET) {
-    log.warn("ONU status read is off: ONU_HOST is set but SESSION_SECRET is not");
-  }
-  const onu =
-    onuConfig && env.SESSION_SECRET
-      ? createOnu({
-          db,
-          config: onuConfig,
-          nets: localGuardNets,
-          decoIp: cachedDecoIp(reads, env.DECO_HOST),
-          hashSalt: env.SESSION_SECRET,
-          route: systemRouteLookup,
-        })
-      : undefined;
   return {
     port,
     session: router.session,
@@ -185,10 +159,8 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
       hostNets: localHostNets,
       targets,
       decoHost: env.DECO_HOST,
-      onu,
     }),
     speedtest,
-    onu,
     close() {
       history.stop();
       schedules.stop();

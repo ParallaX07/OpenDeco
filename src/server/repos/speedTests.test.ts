@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { makeTempDb } from "../db/testDb.ts";
 import { limits } from "../limits.ts";
-import { onuLockRepo } from "./onuLockRepo.ts";
 import { retentionRepo } from "./retentionRepo.ts";
 import { speedTestsRepo } from "./speedTestsRepo.ts";
 
@@ -36,26 +35,5 @@ describe("speedTestsRepo", () => {
     expect(speedTestsRepo.latest(t.db)?.id).toBe(c.id);
     expect(retentionRepo.sweep(t.db, now).speedTests).toBe(1);
     expect(speedTestsRepo.recent(t.db, 10)).toHaveLength(2);
-  });
-});
-
-describe("onuLockRepo", () => {
-  it("is unlocked by default, survives reopening, and clears", () => {
-    const t = makeTempDb();
-    expect(onuLockRepo.get(t.db)).toEqual({
-      locked: false,
-      reason: null,
-      lockedAt: null,
-    });
-    onuLockRepo.set(t.db, "login_refused", 99);
-    const reopened = t.reopen();
-    cleanup = () => t.cleanup(reopened);
-    expect(onuLockRepo.get(reopened)).toEqual({
-      locked: true,
-      reason: "login_refused",
-      lockedAt: 99,
-    });
-    onuLockRepo.clear(reopened);
-    expect(onuLockRepo.get(reopened).locked).toBe(false);
   });
 });

@@ -207,15 +207,6 @@ export const speedTests = sqliteTable("speed_tests", {
   blockedUntil: integer("blocked_until"), // Cloudflare's retry-after, as an instant
 });
 
-// ONU login state: a single row (id = 1), like login_lock. Set by one rejected or unanswered
-// ONU login ("login_refused": the ONU answered no; "login_no_answer": it never answered); cleared only by the user (POST /api/diagnostics/onu/unlock).
-export const onuLock = sqliteTable("onu_lock", {
-  id: integer("id").primaryKey(),
-  locked: integer("locked", { mode: "boolean" }).notNull().default(false),
-  reason: text("reason"),
-  lockedAt: integer("locked_at"),
-});
-
 // Panel-side schedules (features/schedules): the panel sends an already verified
 // write at a set time. Devices are held as hashes of their MAC, like device_meta.
 export const schedules = sqliteTable("schedules", {

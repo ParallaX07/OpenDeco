@@ -48,15 +48,3 @@ describe("redact", () => {
     expect(redact("user Mixed.Case@Example.com failed")).not.toContain("Mixed.Case@Example.com");
   });
 });
-
-describe("ONU secrets", () => {
-  it("masks the ONU password and the base64 form its login form carries", () => {
-    registerSecrets({ ONU_USERNAME: "onu-admin-x", ONU_PASSWORD: "onu-pass-123" });
-    const b64 = Buffer.from("onu-pass-123").toString("base64");
-    const out = redact({ a: "onu-pass-123", b: b64, c: "onu-admin-x", d: encodeURIComponent(b64) });
-    expect(out).not.toContain("onu-pass-123");
-    expect(out).not.toContain(b64);
-    expect(out).not.toContain(encodeURIComponent(b64));
-    expect(out).not.toContain("onu-admin-x");
-  });
-});
