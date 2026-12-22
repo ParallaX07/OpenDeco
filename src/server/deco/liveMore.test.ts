@@ -182,6 +182,23 @@ describe("runMore", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   }, 20_000);
 
+  it("the check still has its link when the session would go idle before a full lock ends", async () => {
+    await start();
+    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
+    Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
+    // As on the real Deco: idle release (2 min) before the full lockout, port never closed.
+    const undo = overrideLimits({
+      sessionIdleReleaseMs: 500,
+      postWriteLockoutMs: 1_500,
+      rollbackConfirmMs: 2_000,
+    });
+    const r = await run("qos-writeback", { down: "150", up: "150" });
+    undo();
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    expect(jobs()[0]!.rollbackState).toBe("kept");
+  });
+
   it("qos-rates only follows a kept write-back, and a revert puts the old rates back", async () => {
     await start();
     writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));

@@ -192,7 +192,9 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
     enabledAreas: ["report", "qos", "clients"],
     hostMacs: deps.hostMacs ?? (() => [...localHostIdentity().macs]),
     allowUnverified: true, // scripts/live only
-    holdFullWhenNeverClosed: true,
+    // Not for QoS: a full lock outlasts sessionIdleReleaseMs, and the check that Keep needs
+    // only reads on a live link (jobs 120 and 122 timed out on that).
+    holdFullWhenNeverClosed: area !== "qos",
     connectivityCheck: liveConnectivityCheck(inner, lockout, deps.probe ?? createSystemProbe()),
   });
   const ask: Ask =
