@@ -7,12 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { Redactor } from "../../../scripts/fixtures/redact.ts";
 import { LOCK_MESSAGE } from "../../../scripts/live/snapshot.ts";
-import {
-  ONLY_WHEN_NAMED,
-  SWEEP_READS,
-  runSweep,
-  type SweepDeps,
-} from "../../../scripts/live/sweep.ts";
+import { SWEEP_READS, runSweep, type SweepDeps } from "../../../scripts/live/sweep.ts";
 import { makeTempDb } from "../db/testDb.ts";
 import { parseEnv } from "../env.ts";
 import { overrideLimits } from "../testing/limits.ts";
@@ -28,9 +23,12 @@ import { Transport } from "./transport.ts";
 const LIVE = parseEnv({ DECO_MODE: "live" });
 const OP_ALLOC = 1;
 const OP_DEVICES = 0x400f; // the session's firmware check on connect
-const OP_VPN = 0x4361;
+const OP_MESSAGES = 0x4028;
+const OP_WEBSITES = 0x403a;
+const ALL = ["MESSAGE_LIST_GET", "DEFAULT_WEBSITE_APP_GET"];
 
-const VPN = {
+// A reply stuffed with everything the strict redactor must not let through.
+const PRIVATE = {
   name: Buffer.from("Example home VPN").toString("base64"),
   type: "openvpn",
   private_key: "cGsta2V5LXZhbHVl",
@@ -51,7 +49,7 @@ const VPN = {
 };
 const LEAKS = [
   "Example home",
-  VPN.name,
+  PRIVATE.name,
   "cGsta2V5",
   "cHViLWtle",
   "psk-value",
@@ -60,13 +58,13 @@ const LEAKS = [
   "realuser",
   "hunter2",
   "Kid iPad",
-  VPN.client_list[0]!.name,
+  PRIVATE.client_list[0]!.name,
   "AA-BB",
   "private-site",
   "owner@",
   "49.12.7.99",
   "Nadia",
-  VPN.custom_info,
+  PRIVATE.custom_info,
   "10.9.8",
   "fd12:3456",
   "2a02:908",
@@ -83,7 +81,8 @@ let sent: { opcode: number; body?: Record<string, unknown>; timeoutMs?: number }
 beforeEach(async () => {
   const fixtures = loadFixtures();
   const reads = new Map(fixtures.reads);
-  for (const e of SWEEP_READS) reads.set(e.opcode, e.opcode === OP_VPN ? VPN : { enable: true });
+  for (const e of SWEEP_READS)
+    reads.set(e.opcode, e.opcode === OP_MESSAGES ? PRIVATE : { enable: true });
   fake = await startFakeDeco({ fixtures: { reads, tdp: fixtures.tdp } });
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-sweep-"));
@@ -123,11 +122,10 @@ const run = (over: Partial<SweepDeps> = {}) =>
     outRoot: out,
     print: (line) => lines.push(line),
     makeSession: (extra) => session(extra),
+    only: ALL,
     ...over,
   });
 
-const DEFAULT_READS = SWEEP_READS.filter((e) => !ONLY_WHEN_NAMED.has(e.name));
-const requestCount = DEFAULT_READS.reduce((n, e) => n + (e.params?.length ?? 1), 0);
 const exported = (dir: string) =>
   readdirSync(dir)
     .map((f) => readFileSync(join(dir, f), "utf8"))
@@ -141,48 +139,31 @@ describe("live:sweep (against the fake Deco)", () => {
     for (const e of SWEEP_READS) expect(denyReason(e.opcode), e.name).toBeNull();
   });
 
-  it("sends each listed read once with its fixed body over one login, and no write", async () => {
+  it("sends each named read once with its fixed body over one login, and no write", async () => {
     const result = await run();
     expect(result.exitCode).toBe(0);
-    expect(result.rows.map((r) => r.outcome)).toEqual(Array(requestCount).fill("answered"));
-    expect(fake.stats).toMatchObject({ connections: 1, logins: 1, writes: 0 });
-    const allowed = new Set([...SWEEP_READS.map((e) => e.opcode), OP_ALLOC, OP_DEVICES]);
-    for (const op of Object.keys(fake.stats.requests)) expect(allowed.has(Number(op))).toBe(true);
-    const sweep = sent.filter((s) => s.opcode !== OP_DEVICES);
-    expect(sweep).toHaveLength(requestCount);
-    // the firmware check comes before any unverified read; the slow rule list is last
-    expect(sent[0]!.opcode).toBe(OP_DEVICES);
-    expect(sweep.at(-1)).toMatchObject({ opcode: 0x4202, timeoutMs: 60_000 });
-    expect(sweep.slice(0, -1).every((s) => s.timeoutMs === undefined)).toBe(true);
-    expect(sweep.map((s) => s.opcode)).not.toContain(0x4028);
-    expect(sweep.map((s) => s.opcode)).not.toContain(0x403a);
-    expect(lines).toContain(`firmware: ${EXPECTED_FIRMWARE}`);
-    expect(JSON.parse(readFileSync(join(result.dir!, "summary.json"), "utf8"))).toMatchObject({
-      firmware: EXPECTED_FIRMWARE,
-    });
-    const bodies = (opcode: number) => sweep.filter((s) => s.opcode === opcode).map((s) => s.body);
-    expect(bodies(0x40e0)).toEqual([undefined]);
-    expect(bodies(0x4201)).toEqual([
-      { config_version: expect.any(Number), params: { version: 0 } },
-    ]);
-    expect(bodies(OP_VPN).map((b) => (b as { params: unknown }).params)).toEqual([
-      { type: "openvpn" },
-      { type: "pptpvpn" },
-      { type: "l2tpvpn" },
-      { type: "wireguardvpn" },
-    ]);
-    // one file per request plus the summary
-    expect(readdirSync(result.dir!)).toHaveLength(requestCount + 1);
-    await expect.poll(() => fake.openConnections()).toBe(0);
-    expect(lines.at(-1)).toBe("session released");
-  });
-
-  it("sends the message list and the default website list only when named", async () => {
-    const result = await run({ only: ["MESSAGE_LIST_GET", "DEFAULT_WEBSITE_APP_GET"] });
     expect(result.rows.map((r) => [r.opcode, r.outcome])).toEqual([
       ["0x4028", "answered"],
       ["0x403a", "answered"],
     ]);
+    expect(fake.stats).toMatchObject({ connections: 1, logins: 1, writes: 0 });
+    const allowed = new Set([OP_MESSAGES, OP_WEBSITES, OP_ALLOC, OP_DEVICES]);
+    for (const op of Object.keys(fake.stats.requests)) expect(allowed.has(Number(op))).toBe(true);
+    // the firmware check comes before any unverified read
+    expect(sent.map((s) => s.opcode)).toEqual([OP_DEVICES, OP_DEVICES, OP_MESSAGES, OP_WEBSITES]);
+    expect(sent[2]!.body).toBeUndefined();
+    expect(sent[3]!.body).toEqual({
+      config_version: expect.any(Number),
+      params: { version: 4390, start_index: 0, version_list: [4390, 1176] },
+    });
+    expect(lines).toContain(`firmware: ${EXPECTED_FIRMWARE}`);
+    expect(JSON.parse(readFileSync(join(result.dir!, "summary.json"), "utf8"))).toMatchObject({
+      firmware: EXPECTED_FIRMWARE,
+    });
+    // one file per request plus the summary
+    expect(readdirSync(result.dir!)).toHaveLength(3);
+    await expect.poll(() => fake.openConnections()).toBe(0);
+    expect(lines.at(-1)).toBe("session released");
   });
 
   it("stops before any unverified read on another firmware", async () => {
@@ -202,17 +183,17 @@ describe("live:sweep (against the fake Deco)", () => {
       lockedPortProbeGapMs: 0,
       requestTimeoutMs: 300,
     });
-    fake.set({ silentOpcodes: [0x4201] });
+    fake.set({ silentOpcodes: [OP_MESSAGES] });
     const result = await run();
     expect(result.exitCode).toBe(1);
     expect(result.stoppedBecause).toMatch(/timed out/);
-    expect(result.rows.at(-1)).toMatchObject({ opcode: "0x4201", outcome: "error" });
-    expect(sent.at(-1)!.opcode).toBe(0x4201);
+    expect(result.rows.at(-1)).toMatchObject({ opcode: "0x4028", outcome: "error" });
+    expect(sent.at(-1)!.opcode).toBe(OP_MESSAGES);
     expect(fake.stats).toMatchObject({ connections: 1, authAttempts: 1 });
   });
 
   it("keeps secrets, names, MACs, public addresses and typed text out of files and output", async () => {
-    const result = await run({ only: ["VPN_SERVER_GET"] });
+    const result = await run({ only: ["MESSAGE_LIST_GET"] });
     const all = `${exported(result.dir!)}\n${lines.join("\n")}`;
     for (const leak of LEAKS) expect(all, leak).not.toContain(leak);
     expect(all).toContain('"type": "openvpn"');
@@ -224,13 +205,14 @@ describe("live:sweep (against the fake Deco)", () => {
   });
 
   it("records an absent and a refused opcode and carries on", async () => {
-    fake.set({ absentOpcodes: [0x40e0], rejectOpcodes: { 0x4265: 1 } });
+    fake.set({ absentOpcodes: [OP_MESSAGES], rejectOpcodes: { [OP_WEBSITES]: 1 } });
     const result = await run();
-    expect(result.exitCode).toBe(0);
-    expect(result.rows).toHaveLength(requestCount);
-    const row = (name: string) => result.rows.find((r) => r.name === name);
-    expect(row("MONTHLY_REPORT_GET")).toMatchObject({ outcome: "absent", errorCode: 12 });
-    expect(row("AVIRA_SCAN_INFO_GET")).toMatchObject({ outcome: "rejected", errorCode: 1 });
+    expect(result.exitCode).toBe(1); // nothing answered
+    expect(result.stoppedBecause).toBeNull();
+    expect(result.rows).toMatchObject([
+      { name: "MESSAGE_LIST_GET", outcome: "absent", errorCode: 12 },
+      { name: "DEFAULT_WEBSITE_APP_GET", outcome: "rejected", errorCode: 1 },
+    ]);
   });
 
   it("stops when the link drops, without a second login", async () => {
@@ -265,7 +247,12 @@ describe("live:sweep (against the fake Deco)", () => {
     const none = () => {
       throw new Error("must not build a session");
     };
-    for (const over of [{ env: parseEnv({ DECO_MODE: "fake" }) }, { only: ["AUTO_LED_SET"] }]) {
+    for (const over of [
+      { env: parseEnv({ DECO_MODE: "fake" }) },
+      { only: ["AUTO_LED_SET"] },
+      { only: ["VPN_SERVER_GET"] }, // answered on our M4 since: no longer a sweep read
+      { only: undefined },
+    ]) {
       expect((await run({ ...over, makeSession: none })).exitCode).toBe(2);
     }
     expect(fake.stats).toMatchObject({ connections: 0, tdpRequests: 0 });
@@ -274,8 +261,8 @@ describe("live:sweep (against the fake Deco)", () => {
   it("a session without the sweep's flag (the panel) refuses these reads and sends nothing", async () => {
     const panel = session();
     const port = createLivePort(panel);
-    await expect(port.read("VPN_SERVER_GET")).rejects.toMatchObject({ reason: "unverified" });
-    await expect(panel.read(0x40e0)).rejects.toMatchObject({ reason: "unverified" });
+    await expect(port.read("MESSAGE_LIST_GET")).rejects.toMatchObject({ reason: "unverified" });
+    await expect(panel.read(OP_WEBSITES)).rejects.toMatchObject({ reason: "unverified" });
     expect(fake.stats).toMatchObject({ connections: 0, tdpRequests: 0 });
     await panel.close();
   });

@@ -78,7 +78,7 @@ describe("registry", () => {
     const rows = [...capabilities.matchAll(/^\| 0x([0-9A-F]{4}) \| `[^`]+` \| m4-read/gm)].map(
       (m) => parseInt(m[1]!, 16),
     );
-    expect(rows).toHaveLength(63);
+    expect(rows).toHaveLength(66);
     const registered = new Map(REGISTRY.map((e) => [e.opcode, e]));
     const missing = rows.filter((op) => !registered.has(op));
     // the three the denylist's opcode-table rule refuses: not in deco-opcodes.json

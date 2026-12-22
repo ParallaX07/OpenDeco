@@ -1,0 +1,94 @@
+[
+  {
+    "calculate_daily_flow": {
+      "flow_count_list": [1000, 2000, 3000],
+      "total_flow": 6000,
+      "client_flow_list": [
+        {
+          "mac": "MAC-00000001",
+          "name": "RGV2aWNlLTE=",
+          "flow": 3000
+        },
+        {
+          "mac": "MAC-00000002",
+          "name": "RGV2aWNlLTI=",
+          "flow": 2000
+        },
+        {
+          "mac": "MAC-00000003",
+          "name": "RGV2aWNlLTM=",
+          "flow": 1000
+        }
+      ]
+    },
+    "year": 2026,
+    "month": 11,
+    "network_optimization": {
+      "scan_count": 0,
+      "optimize_count": 0
+    },
+    "parental_control": {
+      "has_app_filter": false,
+      "owners": []
+    },
+    "calculat_daily_clients": {
+      "client_count_list": [1, 2, 3],
+      "new_client_list": [
+        {
+          "date": "2026-11-2",
+          "name": "RGV2aWNlLTE=",
+          "mac": "MAC-00000001"
+        }
+      ]
+    },
+    "security": {
+      "security_issue_list": []
+    }
+  },
+  {
+    "calculate_daily_flow": {
+      "flow_count_list": [500, 1000, 1500],
+      "total_flow": 3000,
+      "client_flow_list": [
+        {
+          "mac": "MAC-00000001",
+          "name": "RGV2aWNlLTE=",
+          "flow": 1500
+        },
+        {
+          "mac": "MAC-00000002",
+          "name": "RGV2aWNlLTI=",
+          "flow": 1000
+        },
+        {
+          "mac": "MAC-00000003",
+          "name": "RGV2aWNlLTM=",
+          "flow": 500
+        }
+      ]
+    },
+    "year": 2026,
+    "month": 12,
+    "network_optimization": {
+      "scan_count": 0,
+      "optimize_count": 0
+    },
+    "parental_control": {
+      "has_app_filter": false,
+      "owners": []
+    },
+    "calculat_daily_clients": {
+      "client_count_list": [1, 2, 3],
+      "new_client_list": [
+        {
+          "date": "2026-12-2",
+          "name": "RGV2aWNlLTE=",
+          "mac": "MAC-00000001"
+        }
+      ]
+    },
+    "security": {
+      "security_issue_list": []
+    }
+  }
+]

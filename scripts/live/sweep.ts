@@ -1,12 +1,12 @@
-// live:sweep -- ONE login to the real Deco for the parity sweep's reads that have never
-// been answered on our M4: the registry's `inferred` reads, each with the registry's fixed
-// body (none, or the app's own). One redacted JSON file per request under data/sweep/<iso>/
-// and a summary table; raw replies are never printed or stored (VPN servers carry accounts
-// and keys, so nothing goes to the snapshots table either).
+// live:sweep -- ONE login to the real Deco for the reads that have never been answered on our
+// M4: the registry's `inferred` reads, each with the registry's fixed body (none, or the app's
+// own). One redacted JSON file per request under data/sweep/<iso>/ and a summary table; raw
+// replies are never printed or stored (some carry accounts and typed text, so nothing goes to
+// the snapshots table either).
 //
-//   vp run live:sweep [--only VPN_SERVER_GET,MESSAGE_LIST_GET]
-//                               (MESSAGE_LIST_GET, which may mark messages as read, and
-//                                DEFAULT_WEBSITE_APP_GET are sent only when named here)
+//   vp run live:sweep --only MESSAGE_LIST_GET,DEFAULT_WEBSITE_APP_GET
+//                               (--only is required: each read left is sent only when named,
+//                                and MESSAGE_LIST_GET may mark messages as read)
 //                               (needs DECO_MODE=live, DECO_HOST, DECO_EMAIL,
 //                                DECO_PASSWORD; close the Deco app first)
 //
@@ -41,12 +41,6 @@ import { Redactor } from "../fixtures/redact.ts";
 import { LOCK_MESSAGE, isRejection, type SnapshotOutcome } from "./snapshot.ts";
 
 export const SWEEP_READS = REGISTRY.filter((e) => e.kind === "read" && e.grade === "inferred");
-
-// Sent only when named in --only.
-export const ONLY_WHEN_NAMED: ReadonlySet<string> = new Set([
-  "MESSAGE_LIST_GET",
-  "DEFAULT_WEBSITE_APP_GET",
-]);
 
 export type SweepRow = {
   opcode: string;
@@ -100,9 +94,9 @@ export async function runSweep(deps: SweepDeps): Promise<SweepResult> {
     return refused();
   }
   const unknown = (deps.only ?? []).filter((n) => !SWEEP_READS.some((e) => e.name === n));
-  if (deps.only && (deps.only.length === 0 || unknown.length > 0)) {
+  if (!deps.only?.length || unknown.length > 0) {
     print(
-      `--only takes a comma-separated list of: ${SWEEP_READS.map((e) => e.name).join(", ")}. ` +
+      `--only is required and takes a comma-separated list of: ${SWEEP_READS.map((e) => e.name).join(", ")}. ` +
         "Nothing was sent.",
     );
     return refused();
@@ -118,11 +112,9 @@ export async function runSweep(deps: SweepDeps): Promise<SweepResult> {
     deps.outRoot ?? join("data", "sweep"),
     new Date((deps.now ?? Date.now)()).toISOString().replace(/[:.]/g, "-"),
   );
-  // The slow read (its own long timeout) goes last.
-  const requests = SWEEP_READS.filter((e) =>
-    deps.only ? deps.only.includes(e.name) : !ONLY_WHEN_NAMED.has(e.name),
-  )
-    .toSorted((a, b) => Number(!!a.timeout) - Number(!!b.timeout) || a.opcode - b.opcode)
+  const only = deps.only;
+  const requests = SWEEP_READS.filter((e) => only.includes(e.name))
+    .toSorted((a, b) => a.opcode - b.opcode)
     .flatMap((entry) =>
       (entry.params ?? [null]).map((body, variant) => ({ entry, body, variant })),
     );
@@ -160,8 +152,8 @@ export async function runSweep(deps: SweepDeps): Promise<SweepResult> {
       try {
         const doc = redactor.redact(await port.read(entry.name, { variant }));
         row.keys = topKeys(doc);
-        // one file per request: the VPN type tells the variants apart
-        const suffix = typeof body?.type === "string" ? `_${body.type}` : "";
+        // one file per request
+        const suffix = variant > 0 ? `_${variant}` : "";
         mkdirSync(dir, { recursive: true });
         writeFileSync(
           join(dir, `${opcode}_${entry.name}${suffix}.json`),
