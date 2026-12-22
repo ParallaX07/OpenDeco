@@ -64,7 +64,7 @@ function scripted(
     allowUnverified?: boolean;
     // No live link and a shut port for this many probes, from the send on.
     shutPolls?: number;
-    // Ping answers in turn (last one repeats); none: the gate has no ping.
+    // Ping answers in turn (last one repeats); none: always a reply.
     pings?: ("reply" | "no_reply" | "unavailable")[];
     // The main Deco's answers, the same way; it replies unless said otherwise.
     mainPings?: ("reply" | "no_reply")[];
@@ -77,7 +77,7 @@ function scripted(
   const states = [...(opts.states ?? ["connected"])];
   let nodeReads = 0;
   const pinged: string[] = [];
-  const pings = [...(opts.pings ?? [])];
+  const pings = [...(opts.pings ?? ["reply" as const])];
   const mainPings = [...(opts.mainPings ?? ["reply" as const])];
   const port = {
     read: async (name: string, readOpts?: unknown) => {
@@ -112,13 +112,11 @@ function scripted(
       probeReachable: async () => shut === 0 || --shut === 0,
     },
     lockout: createLockout(),
-    ping: opts.pings
-      ? async (host) => {
-          pinged.push(host);
-          const from = host === "192.168.68.1" ? mainPings : pings;
-          return (from.length > 1 ? from.shift() : from[0])!;
-        }
-      : undefined,
+    ping: async (host) => {
+      pinged.push(host);
+      const from = host === "192.168.68.1" ? mainPings : pings;
+      return (from.length > 1 ? from.shift() : from[0])!;
+    },
     enabledAreas: AREAS,
     enabledGuarded: opts.enabledGuarded ?? GUARDED,
     allowUnverified: opts.allowUnverified ?? true,
@@ -278,7 +276,7 @@ describe("the reboot job", () => {
     expect(sent).toHaveLength(1);
     expect(new Set(pinged)).toEqual(new Set(["192.168.68.1", "192.168.68.250"]));
     expect(auditRepo.list(t.db, { limit: 20 }).map((r) => r.result)).toContainEqual(
-      expect.stringMatching(/^done: seen away from .+, back by /),
+      expect.stringMatching(/^done: seen away \(ping\) from .+, back by /),
     );
     expect(gate.writesStopped()).toBeUndefined();
     // The pings end with the job.
@@ -298,6 +296,19 @@ describe("the reboot job", () => {
     expect(job.state).toBe("done");
     expect(job.error).toMatch(/^unproven: /);
   });
+
+  it.each(["no_reply", "unavailable"] as const)(
+    "a return only the node list saw stays unproven (ping: %s)",
+    async (ping) => {
+      const { gate } = scripted({
+        states: ["connected", "disconnected", "connected"],
+        pings: [ping],
+      });
+      const job = await gate.submit(rebootSpec([SATELLITE])).finished;
+      expect(job.state).toBe("done");
+      expect(job.error).toMatch(/^unproven: .*does not answer a ping/);
+    },
+  );
 
   it("takes no evidence from misses while the main Deco misses too", async () => {
     const lost = ["reply", ...Array<"no_reply">(8).fill("no_reply"), "reply"] as const;

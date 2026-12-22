@@ -80,6 +80,8 @@ export function watchPings(
   return {
     // When a Deco that had replied first stopped, for rebootPingMisses counted misses in a row.
     awayAt: () => awayAt,
+    // Every Deco replied, and is replying now.
+    replying: () => seen.length > 0 && seen.every((s) => s.answered && !s.silent),
     // A Deco that had replied is not replying now.
     silent: () => seen.some((s) => s.silent),
     stop() {

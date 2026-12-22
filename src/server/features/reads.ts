@@ -98,7 +98,7 @@ export function createReads(deps: {
       return { value, readAt, stale: false };
     } catch (err) {
       // A dead link is no reason to hold back a reader that may log in.
-      if (!existingLinkOnly) failedAt.set(name, now());
+      if (!existingLinkOnly || !(err instanceof SessionUnavailableError)) failedAt.set(name, now());
       const st = session.status();
       const state = err instanceof SessionUnavailableError ? err.state : st.state;
       log.warn(`read ${name} failed`, err instanceof Error ? err.name : "error");
@@ -109,7 +109,7 @@ export function createReads(deps: {
       );
     } finally {
       // Only our own entry: invalidate() may have dropped it for a newer read.
-      if (gen === genOf(name)) inflight.delete(name);
+      if (!existingLinkOnly && gen === genOf(name)) inflight.delete(name);
     }
   }
 
@@ -144,7 +144,8 @@ export function createReads(deps: {
         return fallback(name, st.state, st.retryAt);
       }
       const p = fetchOne(name, existingLinkOnly);
-      inflight.set(name, p);
+      // Not shared: a reader that may log in must not fail with one that may not.
+      if (!existingLinkOnly) inflight.set(name, p);
       return p;
     },
   };

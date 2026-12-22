@@ -2044,8 +2044,13 @@ export function createGate(deps: GateDeps): Gate {
       if (pings.silent()) continue;
       const awayAt = pings.awayAt() ?? listAwayAt;
       if (awayAt === null) return done(`${REBOOT_UNPROVEN}the Deco was not seen to go offline`);
+      // The list alone can be stale, so it cannot vouch for the return.
+      if (!pings.replying()) {
+        return done(`${REBOOT_UNPROVEN}the Deco does not answer a ping, so check it is back`);
+      }
       const at = (ms: number) => new Date(ms).toISOString();
-      return done(null, `seen away from ${at(awayAt)}, back by ${at(now())}`);
+      const by = pings.awayAt() === null ? "node list" : "ping";
+      return done(null, `seen away (${by}) from ${at(awayAt)}, back by ${at(now())}`);
     }
     return fail(job, "the reboot was sent but the Deco has not come back online; check it", {
       stop: true,

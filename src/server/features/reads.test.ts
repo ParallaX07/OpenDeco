@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { withReadCache } from "../deco/cachedPort.ts";
 import type { RouterPort } from "../deco/port.ts";
+import { SessionUnavailableError } from "../deco/session.ts";
 import { createReads } from "./reads.ts";
 
 const session = { status: () => ({ state: "connected", retryAt: null }) as never };
@@ -38,6 +39,22 @@ describe("reads cache and invalidate", () => {
     expect((await reads.get("X")).value).toBe(2);
     expect((await reads.get("X")).value).toBe(2);
     expect(calls).toBe(2);
+  });
+
+  it("a reader that may log in does not share the fate of one that may not", async () => {
+    const port: RouterPort = {
+      read: async (_name, o) => {
+        await Promise.resolve();
+        if (o?.existingLinkOnly) throw new SessionUnavailableError("unreachable", "no link");
+        return "v";
+      },
+      write: async () => undefined,
+    };
+    const reads = createReads({ port, session, now: () => 0 });
+    const linkOnly = reads.get("X", { existingLinkOnly: true });
+    const normal = reads.get("X");
+    await expect(linkOnly).rejects.toThrow();
+    expect((await normal).value).toBe("v");
   });
 
   it("a dropped entry served from the port's cache keeps the time it was really read", async () => {
