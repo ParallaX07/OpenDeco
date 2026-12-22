@@ -37,6 +37,8 @@ export type MenuItem = {
   icon: LucideIcon;
   status: MenuStatus;
   children?: MenuItem[];
+  // Why an unavailable item is not here, when the usual reason doesn't fit.
+  note?: string;
 };
 
 const item = (
@@ -45,7 +47,8 @@ const item = (
   icon: LucideIcon,
   status: MenuStatus,
   children?: MenuItem[],
-): MenuItem => ({ id, title, icon, status, children });
+  extra?: Pick<MenuItem, "note">,
+): MenuItem => ({ id, title, icon, status, children, ...extra });
 
 // Sub-rows share one generic icon; the parent carries the identity.
 const sub = (id: string, title: string, status: MenuStatus = "coming", children?: MenuItem[]) =>
@@ -53,10 +56,12 @@ const sub = (id: string, title: string, status: MenuStatus = "coming", children?
 
 export const moreMenu = {
   tiles: [
-    item("deco-lab", "Deco Lab", FlaskConical, "coming"),
-    item("monthly-report", "Monthly Report", ChartColumn, "coming"),
+    item("deco-lab", "Deco Lab", FlaskConical, "unavailable", undefined, {
+      note: "Its cards need TP-Link's cloud, newer Deco hardware or the VPN Client, which this panel doesn't have.",
+    }),
+    item("monthly-report", "Monthly Report", ChartColumn, "built"),
     item("eco-mode", "ECO Mode", Leaf, "built"),
-    item("qos", "QoS", Gauge, "coming"),
+    item("qos", "QoS", Gauge, "built"),
   ],
   group1: [
     item("wifi-settings", "Wi-Fi Settings", Wifi, "built"),
@@ -74,7 +79,9 @@ export const moreMenu = {
     item("connection-history", "Connection History", History, "built"),
     item("vpn", "VPN", KeyRound, "coming"),
     item("advanced", "Advanced", SlidersHorizontal, "built", [
-      sub("operation-mode", "Operation Mode"),
+      item("operation-mode", "Operation Mode", Cog, "unavailable", undefined, {
+        note: "Changing it reboots the whole mesh, so this panel never does. Use the Deco app.",
+      }),
       sub("wan-port", "WAN Port", "built"),
       sub("static-routing", "Static Routing", "built"),
       sub("iptv-vlan", "IPTV/VLAN", "built"),

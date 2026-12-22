@@ -52,7 +52,9 @@ describe("more menu", () => {
         .filter((i) => i.status === "built")
         .map((i) => i.id),
     ).toEqual([
+      "monthly-report",
       "eco-mode",
+      "qos",
       "wifi-settings",
       "guest-network",
       "iot-network",
@@ -96,5 +98,9 @@ describe("more menu", () => {
     const hit = filterMenu(moreMenu.group1, "port forw");
     expect(ids(hit)).toEqual(["advanced"]);
     expect(filterMenu(moreMenu.group1, "zzz")).toEqual([]);
+    // The tiles and third-level rows are found too.
+    expect(filterMenu(moreMenu.tiles, "month").map((i) => i.id)).toEqual(["monthly-report"]);
+    expect(filterMenu(moreMenu.tiles, "qos").map((i) => i.id)).toEqual(["qos"]);
+    expect(filterMenu(moreMenu.group1, "upnp")[0]?.children?.[0]?.children?.[0]?.id).toBe("upnp");
   });
 });

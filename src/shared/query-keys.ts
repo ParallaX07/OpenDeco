@@ -36,6 +36,8 @@ export const queryKeys = {
   optimization: ["optimization"] as const,
   wifiPasswords: ["wifi", "passwords"] as const,
   wifiEco: ["wifi", "eco"] as const,
+  qos: ["qos"] as const,
+  report: ["report"] as const,
   wifiWps: ["wifi", "wps"] as const,
   job: (id: number) => ["job", id] as const,
 };

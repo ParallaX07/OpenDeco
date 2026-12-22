@@ -11,6 +11,7 @@ import {
   type ClientSettings,
   type LinkBand,
   type LinkPriorityRequest,
+  type PriorityRequest,
 } from "../../../shared/schemas/clients.ts";
 import { deviceListResultSchema } from "../../../shared/schemas/deviceList.ts";
 import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
@@ -25,6 +26,7 @@ import {
   type ClientShape,
   type LinkPriority,
   type RemoveShape,
+  priorityLapsed,
 } from "../../gate/clientBody.ts";
 import { sameValue } from "../../gate/verify.ts";
 import { decodeText, nodeName } from "../decode.ts";
@@ -41,7 +43,14 @@ import {
   type ActionDeps,
   type Who,
 } from "./actions.ts";
-import { buildGlobalIsolation, buildIsolation, buildLink, buildMesh, buildRemove } from "./body.ts";
+import {
+  buildGlobalIsolation,
+  buildIsolation,
+  buildLink,
+  buildMesh,
+  buildPriority,
+  buildRemove,
+} from "./body.ts";
 import {
   findBlocked,
   findClient,
@@ -170,6 +179,68 @@ export const setClientMesh = (
     build: buildMesh,
     failureNote: "Check Mesh Technology and the device's name in the Deco app",
   });
+
+// --- High Priority ---
+
+const QOS_FIRST = "Turn QoS on and set its bandwidth first (More, QoS).";
+
+export async function setPriority(
+  deps: ActionDeps,
+  who: Who,
+  req: PriorityRequest & { mac: string },
+): Promise<Started> {
+  if (!deps.verifiedShapes && !verified("priority")) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  const ctx = await freshContext(deps, who);
+  const entry = findClient(ctx, req.mac);
+  if (!entry) return notFound();
+  const current = entry.enable_priority;
+  if (typeof current !== "boolean") return unsupported("priority");
+  const missing = (["client_type", "space_id"] as const).find((k) => entry[k] === undefined);
+  if (missing) return unsupported(missing.replaceAll("_", " "));
+  const on = req.seconds !== null;
+  const seconds = req.seconds ?? -1;
+  // Never turns QoS on by itself.
+  if (on && ctx.qosReady !== true) return refuse("conflict", QOS_FIRST, "qos_off");
+  // A timed priority may always be restarted.
+  if (current === on && (!on || (seconds === -1 && entry.remain_time === -1))) {
+    return refuse("invalid", "It is already set to that.", "unchanged");
+  }
+  const count = ctx.clients.filter((c) => c.enable_priority === true).length;
+  if (on && !current && ctx.priorityCountMax !== null && count >= ctx.priorityCountMax) {
+    return refuse(
+      "conflict",
+      `${ctx.priorityCountMax} devices already have High Priority.`,
+      "full",
+    );
+  }
+  const at = `client_list.[mac=${entry.mac}].enable_priority`;
+  const same = untouched(entry, ["name", "space_id", "client_type"]);
+  return submit(deps, {
+    area: "clients",
+    write: "CLIENT_LIST_SET",
+    read: "CLIENT_LIST_GET",
+    body: buildPriority(entry, on, seconds),
+    paths: [at, ...Object.keys(same)],
+    expected: { [at]: on, ...same },
+    expectedPaths: { read: "CLIENT_LIST_GET", values: { [at]: current } },
+    // A timed one counts down, so it is checked as a range.
+    verify: (value: unknown) => {
+      if (!on) return null;
+      const list = clientListResultSchema.parse(value).client_list;
+      const left = list.find((c) => c.mac === entry.mac)?.remain_time;
+      const ok = seconds === -1 ? left === -1 : left !== undefined && left > 0 && left <= seconds;
+      return ok ? null : "read-back of the priority time did not match";
+    },
+    restore: (snap) => {
+      const was = entryAt(entry.mac)(snap) as ClientEntry;
+      const wasOn = was.enable_priority === true && !priorityLapsed(was);
+      return buildPriority(was, wasOn, wasOn ? (was.remain_time ?? -1) : -1);
+    },
+    failureNote: "Check the device's High Priority in the Deco app",
+  });
+}
 
 // --- Specified Connection ---
 
@@ -383,6 +454,23 @@ export async function clearOfflineClients(
 }
 
 // --- what the screens show ---
+
+export function priorityState(ctx: ClientsContext, e: ClientEntry | undefined) {
+  const graded = shapeState("priority");
+  const known =
+    typeof e?.enable_priority === "boolean" &&
+    e.client_type !== undefined &&
+    e.space_id !== undefined;
+  const base = !graded.ok
+    ? graded
+    : known
+      ? OK
+      : not("The Deco did not report this device's priority.");
+  return {
+    off: base,
+    writable: !base.ok ? base : ctx.qosReady === true ? OK : not(QOS_FIRST),
+  };
+}
 
 export function clientSettings(
   ctx: ClientsContext,

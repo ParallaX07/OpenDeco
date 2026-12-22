@@ -85,6 +85,13 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
       ),
     }),
   },
+  // QoS bandwidth: bandwidth_mode is write-only, and any write marks the bandwidth as set.
+  0x421a: {
+    read: 0x4219,
+    apply: (cur, { bandwidth_mode: _mode, ...p }) => ({ ...cur, ...p, has_set_bandwidth: true }),
+  },
+  // Monthly Report switch.
+  0x4223: { read: 0x4222, apply: mergeDeep },
   // Reboot: changes no setting; answers the Deco's own estimate (tests drive the rest).
   0x4016: { read: 0x400f, apply: (cur) => cur, result: () => ({ reboot_time: 90 }) },
   // Network Optimization: the Deco picks new channels (which ones is the fake's choice). The

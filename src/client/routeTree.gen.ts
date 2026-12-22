@@ -34,9 +34,11 @@ import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vla
 import { Route as AppMoreLanIpRouteImport } from './routes/_app.more.lan-ip'
 import { Route as AppMoreLedControlRouteImport } from './routes/_app.more.led-control'
 import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
+import { Route as AppMoreMonthlyReportRouteImport } from './routes/_app.more.monthly-report'
 import { Route as AppMoreNetworkDiagnosticsRouteImport } from './routes/_app.more.network-diagnostics'
 import { Route as AppMoreNetworkOptimizationRouteImport } from './routes/_app.more.network-optimization'
 import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
+import { Route as AppMoreQosRouteImport } from './routes/_app.more.qos'
 import { Route as AppMoreRebootScheduleRouteImport } from './routes/_app.more.reboot-schedule'
 import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
 import { Route as AppMoreStaticRoutingRouteImport } from './routes/_app.more.static-routing'
@@ -174,6 +176,11 @@ const AppMoreMacCloneRoute = AppMoreMacCloneRouteImport.update({
   path: '/more/mac-clone',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreMonthlyReportRoute = AppMoreMonthlyReportRouteImport.update({
+  id: '/more/monthly-report',
+  path: '/more/monthly-report',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreNetworkDiagnosticsRoute =
   AppMoreNetworkDiagnosticsRouteImport.update({
     id: '/more/network-diagnostics',
@@ -189,6 +196,11 @@ const AppMoreNetworkOptimizationRoute =
 const AppMorePortForwardingRoute = AppMorePortForwardingRouteImport.update({
   id: '/more/port-forwarding',
   path: '/more/port-forwarding',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreQosRoute = AppMoreQosRouteImport.update({
+  id: '/more/qos',
+  path: '/more/qos',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreRebootScheduleRoute = AppMoreRebootScheduleRouteImport.update({
@@ -261,9 +273,11 @@ export interface FileRoutesByFullPath {
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/monthly-report': typeof AppMoreMonthlyReportRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/qos': typeof AppMoreQosRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -299,9 +313,11 @@ export interface FileRoutesByTo {
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/more/monthly-report': typeof AppMoreMonthlyReportRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/qos': typeof AppMoreQosRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -339,9 +355,11 @@ export interface FileRoutesById {
   '/_app/more/lan-ip': typeof AppMoreLanIpRoute
   '/_app/more/led-control': typeof AppMoreLedControlRoute
   '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
+  '/_app/more/monthly-report': typeof AppMoreMonthlyReportRoute
   '/_app/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/_app/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/_app/more/qos': typeof AppMoreQosRoute
   '/_app/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
   '/_app/more/static-routing': typeof AppMoreStaticRoutingRoute
@@ -379,9 +397,11 @@ export interface FileRouteTypes {
     | '/more/lan-ip'
     | '/more/led-control'
     | '/more/mac-clone'
+    | '/more/monthly-report'
     | '/more/network-diagnostics'
     | '/more/network-optimization'
     | '/more/port-forwarding'
+    | '/more/qos'
     | '/more/reboot-schedule'
     | '/more/sip-alg'
     | '/more/static-routing'
@@ -417,9 +437,11 @@ export interface FileRouteTypes {
     | '/more/lan-ip'
     | '/more/led-control'
     | '/more/mac-clone'
+    | '/more/monthly-report'
     | '/more/network-diagnostics'
     | '/more/network-optimization'
     | '/more/port-forwarding'
+    | '/more/qos'
     | '/more/reboot-schedule'
     | '/more/sip-alg'
     | '/more/static-routing'
@@ -456,9 +478,11 @@ export interface FileRouteTypes {
     | '/_app/more/lan-ip'
     | '/_app/more/led-control'
     | '/_app/more/mac-clone'
+    | '/_app/more/monthly-report'
     | '/_app/more/network-diagnostics'
     | '/_app/more/network-optimization'
     | '/_app/more/port-forwarding'
+    | '/_app/more/qos'
     | '/_app/more/reboot-schedule'
     | '/_app/more/sip-alg'
     | '/_app/more/static-routing'
@@ -653,6 +677,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreMacCloneRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/monthly-report': {
+      id: '/_app/more/monthly-report'
+      path: '/more/monthly-report'
+      fullPath: '/more/monthly-report'
+      preLoaderRoute: typeof AppMoreMonthlyReportRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/network-diagnostics': {
       id: '/_app/more/network-diagnostics'
       path: '/more/network-diagnostics'
@@ -672,6 +703,13 @@ declare module '@tanstack/react-router' {
       path: '/more/port-forwarding'
       fullPath: '/more/port-forwarding'
       preLoaderRoute: typeof AppMorePortForwardingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/qos': {
+      id: '/_app/more/qos'
+      path: '/more/qos'
+      fullPath: '/more/qos'
+      preLoaderRoute: typeof AppMoreQosRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/reboot-schedule': {
@@ -763,9 +801,11 @@ interface AppRouteChildren {
   AppMoreLanIpRoute: typeof AppMoreLanIpRoute
   AppMoreLedControlRoute: typeof AppMoreLedControlRoute
   AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
+  AppMoreMonthlyReportRoute: typeof AppMoreMonthlyReportRoute
   AppMoreNetworkDiagnosticsRoute: typeof AppMoreNetworkDiagnosticsRoute
   AppMoreNetworkOptimizationRoute: typeof AppMoreNetworkOptimizationRoute
   AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
+  AppMoreQosRoute: typeof AppMoreQosRoute
   AppMoreRebootScheduleRoute: typeof AppMoreRebootScheduleRoute
   AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
   AppMoreStaticRoutingRoute: typeof AppMoreStaticRoutingRoute
@@ -801,9 +841,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreLanIpRoute: AppMoreLanIpRoute,
   AppMoreLedControlRoute: AppMoreLedControlRoute,
   AppMoreMacCloneRoute: AppMoreMacCloneRoute,
+  AppMoreMonthlyReportRoute: AppMoreMonthlyReportRoute,
   AppMoreNetworkDiagnosticsRoute: AppMoreNetworkDiagnosticsRoute,
   AppMoreNetworkOptimizationRoute: AppMoreNetworkOptimizationRoute,
   AppMorePortForwardingRoute: AppMorePortForwardingRoute,
+  AppMoreQosRoute: AppMoreQosRoute,
   AppMoreRebootScheduleRoute: AppMoreRebootScheduleRoute,
   AppMoreSipAlgRoute: AppMoreSipAlgRoute,
   AppMoreStaticRoutingRoute: AppMoreStaticRoutingRoute,

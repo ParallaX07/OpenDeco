@@ -36,6 +36,8 @@ export const rollbackViewSchema = z.object({
   // The word Revert needs, or null. Set when reverting would turn IPv6 back on:
   // no automatic path does that, so the user types it after the outage warning.
   revertConfirm: z.string().nullable(),
+  // No timer or failed check can undo this one (it would turn QoS back on).
+  noAutoRevert: z.boolean().optional(),
 });
 export type RollbackView = z.infer<typeof rollbackViewSchema>;
 

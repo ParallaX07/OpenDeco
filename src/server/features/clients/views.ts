@@ -14,7 +14,7 @@ import { decodeText } from "../decode.ts";
 import { findBlocked, findReservation, type ClientsContext } from "./context.ts";
 import { mapClientType } from "./clients.ts";
 import { addReservationGuard, blockGuard, reservationGuard } from "./guard.ts";
-import { clientSettings, type LinkChoices } from "./settings.ts";
+import { clientSettings, priorityState, type LinkChoices } from "./settings.ts";
 
 export function detailExtras(
   db: Db,
@@ -46,6 +46,7 @@ export function detailExtras(
       remainTime: raw?.remain_time ?? null,
       countMax: ctx.priorityCountMax,
       qosReady: ctx.qosReady,
+      ...priorityState(ctx, raw),
     },
     meta: deviceMetaRepo.get(db, client.mac) ?? null,
     canBlock: refusal === null,

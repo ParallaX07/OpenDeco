@@ -716,7 +716,13 @@ describe("client detail", () => {
   it("shows priority read-only with the QoS prerequisite", async () => {
     const { api } = await mk();
     const d = clientDetailViewSchema.parse(await (await api(`/api/clients/${ONLINE}`)).json());
-    expect(d.priority).toEqual({ enabled: false, remainTime: 0, countMax: 16, qosReady: false });
+    expect(d.priority).toMatchObject({
+      enabled: false,
+      remainTime: 0,
+      countMax: 16,
+      qosReady: false,
+      writable: { ok: false, reason: expect.stringMatching(/verified/i) },
+    });
     expect(d).toMatchObject({ canBlock: true, blockRefusal: null, blocked: false });
   });
 });

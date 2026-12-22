@@ -27,8 +27,8 @@ function MoreItem() {
         {item.children?.length ? <MenuCard items={item.children} label={item.title} /> : null}
         {item.status === "unavailable" ? (
           <p className="px-1 text-sm text-ink-muted">
-            Not on this Deco: this feature needs TP-Link's cloud or an account change, which the
-            panel never does.
+            {item.note ??
+              "Not on this Deco: this feature needs TP-Link's cloud or an account change, which the panel never does."}
           </p>
         ) : (
           !item.children?.length && (

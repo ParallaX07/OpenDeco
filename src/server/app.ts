@@ -19,6 +19,8 @@ import type { Onu } from "./features/diagnostics/onu/service.ts";
 import type { SpeedTest } from "./features/diagnostics/speedtest.ts";
 import { mountSpeedTestRoutes } from "./features/diagnostics/speedtestRoutes.ts";
 import { mountWifiRoutes } from "./features/wifi/routes.ts";
+import { mountQosRoutes } from "./features/qos/routes.ts";
+import { mountReportRoutes } from "./features/report/routes.ts";
 import { mountClientRoutes } from "./features/clients/routes.ts";
 import { mountReadRoutes, requestIp } from "./features/routes.ts";
 import { arpNeighbourMac, type NeighbourMac } from "./features/clients/neighbour.ts";
@@ -59,6 +61,7 @@ export type AppOptions = {
         | "keepChanges"
         | "revertChanges"
         | "revertTurnsIpv6On"
+        | "revertTurnsQosOn"
       >
     >;
   // The shared read cache (createWiring). Without it the app makes its own,
@@ -153,6 +156,9 @@ export function createApp(env: Env, options: AppOptions = {}) {
       });
       mountWifiRoutes(app, { reads, gate: { submit } });
       mountWanRoutes(app, { reads, gate: { submit } });
+      const writeGate = { submit, preflight: options.gate?.preflight?.bind(options.gate) };
+      mountQosRoutes(app, { reads, gate: writeGate });
+      mountReportRoutes(app, { reads, gate: writeGate });
       mountNodeRoutes(app, {
         reads,
         gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },
@@ -201,6 +207,8 @@ export function createApp(env: Env, options: AppOptions = {}) {
                   ? lanKeepOpensAt(job)
                   : null,
               check: parseCheck(job.rollbackCheckJson),
+              ...(job.rollbackState === "pending" &&
+                options.gate?.revertTurnsQosOn?.(job) && { noAutoRevert: true }),
               revertConfirm:
                 job.rollbackState === "pending" && options.gate?.revertTurnsIpv6On?.(job)
                   ? (getEntry("IPV6_SET")?.confirmWord ?? null)
@@ -246,7 +254,10 @@ export function createApp(env: Env, options: AppOptions = {}) {
           const body = revertRequestSchema.safeParse(await c.req.json().catch(() => ({})));
           if (!body.success) return c.json({ error: "invalid request" }, 400);
           try {
-            done = await gate.revertChanges(job.id, { confirm: body.data.confirm });
+            done = await gate.revertChanges(job.id, {
+              confirm: body.data.confirm,
+              pressed: true,
+            });
           } catch (err) {
             // Reverting would turn IPv6 back on and the word was not typed.
             if (err instanceof GateRefusedError && err.reason === "unconfirmed") {

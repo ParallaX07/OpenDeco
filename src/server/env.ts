@@ -41,6 +41,8 @@ const passwordString = z
 // ENABLED_GUARDED, so the gate refuses all of it.
 // `optimization` (Network Optimization: the scan and Optimize): both below m4-read/m4-verified, so
 // the panel refuses them until a live run.
+// `qos` (bandwidth) and `report` (the Monthly Report switch): `upstream-verified`, refused until a
+// live run.
 export const WRITE_AREAS = [
   "led",
   "ipv6",
@@ -61,6 +63,8 @@ export const WRITE_AREAS = [
   "reboot",
   "reboot-schedule",
   "optimization",
+  "qos",
+  "report",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 

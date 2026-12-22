@@ -111,6 +111,11 @@ export const useSetLink = () =>
     (v) => `/api/clients/${enc(v.mac)}/link`,
     ({ node, band, confirm }) => ({ node, band, confirm }),
   );
+export const useSetPriority = () =>
+  usePost<Mac & { seconds: number | null }>(
+    (v) => `/api/clients/${enc(v.mac)}/priority`,
+    (v) => ({ seconds: v.seconds }),
+  );
 export const useRemoveClient = () => usePost<Mac>((v) => `/api/clients/${enc(v.mac)}/remove`);
 export const useGlobalIsolation = () =>
   usePost<{ enabled: boolean }>(

@@ -13,6 +13,7 @@ import {
   clientRenameRequestSchema,
   clientSwitchRequestSchema,
   linkPriorityRequestSchema,
+  priorityRequestSchema,
   clientTypeRequestSchema,
   deviceMetaSchema,
   reservationAddRequestSchema,
@@ -49,6 +50,7 @@ import {
   setClientMesh,
   setGlobalIsolation,
   setLinkPriority,
+  setPriority,
 } from "./settings.ts";
 import { localHostIdentity, type HostSource } from "./guard.ts";
 import type { NeighbourMac } from "./neighbour.ts";
@@ -220,6 +222,9 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
     post(c, clientSwitchRequestSchema, (req) =>
       setClientIsolation(actions, who(c), { mac: mac(c), ...req }),
     ),
+  );
+  app.post("/api/clients/:mac/priority", (c) =>
+    post(c, priorityRequestSchema, (req) => setPriority(actions, who(c), { mac: mac(c), ...req })),
   );
   app.post("/api/clients/:mac/link", (c) =>
     post(c, linkPriorityRequestSchema, (req) =>

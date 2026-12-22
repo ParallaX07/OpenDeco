@@ -112,7 +112,9 @@ function showRollbackToast(
       toast.warning(
         rb.deadline === null
           ? `${what}: applied. Waiting for the Deco to come back before the revert countdown starts`
-          : `${what}: applied. Keep these changes? Reverting in ${secondsLeft ?? 0} s`,
+          : rb.noAutoRevert
+            ? `${what}: applied. Keep these changes? With no answer in ${secondsLeft ?? 0} s it stays as it is and writes stop`
+            : `${what}: applied. Keep these changes? Reverting in ${secondsLeft ?? 0} s`,
         {
           id,
           duration: Infinity,

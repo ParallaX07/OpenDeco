@@ -90,10 +90,17 @@ import {
   REMOVE_UNPROVEN,
   absentIsFine,
   checkClientState,
+  priorityLapsed,
   classifyClient,
   removeStateProblem,
   removeTargets,
 } from "./clientBody.ts";
+import {
+  bandwidthRevertTurnsOn,
+  bandwidthStateProblem,
+  bandwidthUndoCompares,
+  QOS_NO_AUTO_ON,
+} from "./qosBody.ts";
 import { MAIN_REBOOT_REASON, REBOOT_UNPROVEN } from "../../shared/schemas/nodes.ts";
 import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
 import { ECO_SHAPE_GRADES, ecoShape } from "./ecoBody.ts";
@@ -296,7 +303,13 @@ export type Gate = {
   // A LAN IP / DHCP change is refused (lan_not_settled, lan_changed) until the Deco's late apply
   // window has passed and a re-read still shows what was written.
   keepChanges(jobId: number): Promise<WriteJobRow | undefined>;
-  revertChanges(jobId: number, opts?: { confirm?: string }): Promise<WriteJobRow | undefined>;
+  // `pressed`: a person asked for this Revert (never set by a timer, a script's cleanup or boot).
+  revertChanges(
+    jobId: number,
+    opts?: { confirm?: string; pressed?: boolean },
+  ): Promise<WriteJobRow | undefined>;
+  // Whether reverting this job would turn QoS back on: only a pressed Revert does that.
+  revertTurnsQosOn(job: WriteJobRow): boolean;
   // Whether reverting this job would turn IPv6 on (the UI asks for the confirm first).
   revertTurnsIpv6On(job: WriteJobRow): boolean;
   // How many jobs still hold an unstripped body (a PPPoE password) in memory. Zero once
@@ -322,6 +335,13 @@ const fatalWait = (err: unknown) =>
   (err instanceof SessionUnavailableError &&
     ["login_locked", "host_key_changed", "not_configured", "tls_only"].includes(err.state));
 
+// The Deco's -3501 on a client write is "bandwidth unset": priority before QoS is set up.
+const jobErrorText = (job: Pick<WriteJobRow, "name">, err: unknown) =>
+  job.name === "CLIENT_LIST_SET" &&
+  rejectedByRouter(err) &&
+  (err as { errorCode?: number }).errorCode === -3501
+    ? "the Deco says the QoS bandwidth is not set: set it in QoS first (error -3501)"
+    : errorText(err);
 const errorText = (err: unknown) =>
   redact(err instanceof Error ? `${err.name}: ${err.message}` : err).slice(
     0,
@@ -421,15 +441,22 @@ export function createGate(deps: GateDeps): Gate {
     if (job.name === "IPV6_SET" && !confirmed && ipv6RevertTurnsOn(forward.params, snap.json)) {
       throw new Error(IPV6_NO_AUTO_ON);
     }
+    if (
+      !confirmed &&
+      job.name === "BANDWIDTH_SET" &&
+      bandwidthRevertTurnsOn(forward.params, snap.json)
+    ) {
+      throw new Error(QOS_NO_AUTO_ON);
+    }
     const { body, lead, write } = parseRestore(job.restoreJson);
     if (!body) throw new Error("nothing to restore");
     // Verified after the undo: every leaf of the restore body, at its snapshot
     // value (so Manual DNS comes back with its servers).
     // (The DHCP restore echoes gateway and ip_amount_in_use: they follow the Deco, never compared.)
-    const before = pickPaths(
-      snap.json,
-      leafPaths(body.params).filter((p) => !isDerivedLanPath(job.name, p)),
-    );
+    const compared = (p: string) =>
+      !isDerivedLanPath(job.name, p) &&
+      (job.name !== "BANDWIDTH_SET" || bandwidthUndoCompares(p, snap.json));
+    const before = pickPaths(snap.json, leafPaths(body.params).filter(compared));
     const paths = Object.keys(before).filter((p) => before[p] !== undefined);
     if (paths.length === 0) throw new Error("nothing to restore");
     // The undo may only run while nothing else changed: every field the restore
@@ -451,7 +478,7 @@ export function createGate(deps: GateDeps): Gate {
     const held: Record<string, unknown> = {};
     for (const p of leafPaths(body.params)) {
       const v = getPath(snap.json, p);
-      if (v !== undefined && !skip(p) && !isDerivedLanPath(job.name, p)) held[p] = v;
+      if (v !== undefined && !skip(p) && compared(p)) held[p] = v;
     }
     // MAC Clone turned on from off: the undo must not wipe a MAC the app set during
     // the watch, so the forward write's mode and MAC are held when the read reports them.
@@ -664,7 +691,16 @@ export function createGate(deps: GateDeps): Gate {
 
   const snapshotValues = (job: WriteJobRow) => {
     const snap = job.snapshotId === null ? undefined : snapshotsRepo.get(db, job.snapshotId);
-    return pickPaths(snap?.json, JSON.parse(job.pathsJson) as string[]);
+    const values = pickPaths(snap?.json, JSON.parse(job.pathsJson) as string[]);
+    // A restore sends a lapsed priority as off, and is verified against off.
+    if (job.name === "CLIENT_LIST_SET" && job.restoreAttempted) {
+      const list = (snap?.json as { client_list?: { mac?: string }[] } | undefined)?.client_list;
+      for (const path of Object.keys(values)) {
+        const mac = /^client_list\.\[mac=(.+)\]\.enable_priority$/.exec(path)?.[1];
+        if (mac && priorityLapsed(list?.find((c) => c.mac === mac))) values[path] = false;
+      }
+    }
+    return values;
   };
 
   const audit = (
@@ -680,7 +716,7 @@ export function createGate(deps: GateDeps): Gate {
     err: unknown,
     opts: { stop?: boolean; current?: Record<string, unknown> } = {},
   ): WriteJobRow {
-    const error = errorText(err);
+    const error = jobErrorText(job, err);
     const done = update(job.id, { state: "failed", error, busyUntil: null });
     audit(done, "failed", snapshotValues(done), opts.current ?? {});
     if (opts.stop) stopWrites(done, withLogin(done, error));
@@ -1248,6 +1284,7 @@ export function createGate(deps: GateDeps): Gate {
         ...(spec.expectedPaths ? [spec.expectedPaths.read] : []),
         ...(spec.precondition ? [spec.precondition.read] : []),
         ...(clientPin(job) ? ["DEVICE_LIST_GET", "WIRELESS_GET"] : []),
+        ...(clientShape(job) === "priority" ? ["BANDWIDTH_GET"] : []),
         ...(turnsScheduleOn(job) ? ["CLIENT_LIST_GET", "DEVICE_LIST_GET"] : []),
         ...(job.name === "WPS_SET" ? ["WIRELESS_GET"] : []),
       ]),
@@ -1326,12 +1363,21 @@ export function createGate(deps: GateDeps): Gate {
     }
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
+    if (job.name === "BANDWIDTH_SET") {
+      const why = bandwidthStateProblem(
+        (JSON.parse(job.requestJson) as WriteBody).params,
+        snapshot,
+        job.rollbackOf !== null,
+      );
+      if (why) return fail(job, `BANDWIDTH_SET refused: ${why}; nothing sent`);
+    }
     if (job.name === "CLIENT_LIST_SET") {
       // Against the Deco's own fresh reads: only the one setting differs, and its shape's grade.
       const state = checkClientState((JSON.parse(job.requestJson) as WriteBody).params, {
         clients: snapshot,
         devices: values.get("DEVICE_LIST_GET"),
         wireless: values.get("WIRELESS_GET"),
+        bandwidth: values.get("BANDWIDTH_GET"),
       });
       if (!state.ok) return fail(job, `CLIENT_LIST_SET refused: ${state.why}; nothing sent`);
       if (CLIENT_SHAPE_GRADES[state.shape] !== "m4-verified" && !deps.allowUnverified) {
@@ -1585,11 +1631,12 @@ export function createGate(deps: GateDeps): Gate {
     job.name === "WIFI_SCHEDULE_SETTINGS_SET" &&
     (JSON.parse(job.requestJson) as { params: { enable?: unknown } }).params.enable === true;
 
-  const clientPin = (job: WriteJobRow): boolean => {
-    if (job.name !== "CLIENT_LIST_SET") return false;
+  const clientShape = (job: WriteJobRow) => {
+    if (job.name !== "CLIENT_LIST_SET") return null;
     const cls = classifyClient((JSON.parse(job.requestJson) as WriteBody).params);
-    return cls.kind === "ok" && cls.shapes[0] === "link";
+    return cls.kind === "ok" ? cls.shapes[0]! : null;
   };
+  const clientPin = (job: WriteJobRow): boolean => clientShape(job) === "link";
 
   // A removal cannot be put back, so there is no restore: the job is done only when the Deco's
   // list no longer holds any removed entry and the block, reservation and owner lists still read
@@ -2092,6 +2139,11 @@ export function createGate(deps: GateDeps): Gate {
     drain: () => void (draining = true),
     createdIds: () => created,
     revertTurnsIpv6On,
+    revertTurnsQosOn(job) {
+      if (job.name !== "BANDWIDTH_SET" || job.snapshotId === null) return false;
+      const params = (JSON.parse(job.requestJson) as WriteBody).params;
+      return bandwidthRevertTurnsOn(params, snapshotsRepo.get(db, job.snapshotId)?.json);
+    },
     heldSecretBodies: () => sendBodies.size,
     dispose: () => rollback.dispose(),
     async revertChanges(id, opts = {}) {
@@ -2106,7 +2158,10 @@ export function createGate(deps: GateDeps): Gate {
       // Only a Revert with the word may send enable_ipv6: true without IPv6 being on
       // already. Every other revert (scripts, settleRun, an interrupt, a Revert that
       // needed no word) is held to the IPv6-on precondition in sendRollback.
-      if (opts.confirm !== undefined && opts.confirm === getEntry("IPV6_SET")?.confirmWord) {
+      if (
+        (opts.pressed && job?.name === "BANDWIDTH_SET") ||
+        (opts.confirm !== undefined && opts.confirm === getEntry("IPV6_SET")?.confirmWord)
+      ) {
         confirmedOn.add(id);
       }
       try {

@@ -23,6 +23,9 @@ export const JOB_END_REFRESH_KEYS = [
   queryKeys.led,
   queryKeys.rebootSchedule,
   queryKeys.optimization,
+  queryKeys.qos,
+  // Refetched only while the screen is open, from the server's cache unless the switch moved.
+  queryKeys.report,
 ] as const;
 
 // The data views refetched after a session action (release, resume, unlock):

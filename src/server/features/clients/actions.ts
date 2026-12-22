@@ -4,8 +4,7 @@
 // so a reordered list cannot fail it) and a restore body. Bodies:
 // docs/protocol/clients.md. The block guard and reservation checks run first.
 //
-// ceiling: priority is shown read-only. Setting it needs QoS bandwidth set
-// (BANDWIDTH_GET has_set_bandwidth), which is the QoS feature's write.
+// High Priority is set in settings.ts.
 
 import { intToIpv4, ipv4ToInt } from "../../../shared/ipv4.ts";
 import { macKey, parseMac } from "../../../shared/mac.ts";
@@ -88,6 +87,8 @@ const WATCHED = [
   "IP_RESERVATION_LIST_GET",
   "CLIENT_LEASE_GET",
   "CLIENT_ISOLATION_GET",
+  // Turning priority on is checked against QoS.
+  "BANDWIDTH_GET",
 ];
 
 export function submit(deps: ActionDeps, spec: WriteSpec): Started {

@@ -3,6 +3,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 // What each write area is called in the app's menus.
 export const AREA_LABEL: Record<string, string> = {
+  qos: "QoS",
+  report: "Monthly Report",
   clients: "Clients",
   reservations: "Address Reservation",
   wifi: "Wi-Fi",

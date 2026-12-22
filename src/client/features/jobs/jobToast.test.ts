@@ -113,6 +113,24 @@ describe("showJobToast", () => {
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Waiting for the Deco");
   });
 
+  it("does not promise a revert that no timer will send", () => {
+    const job = makeJob({
+      state: "done",
+      rollback: {
+        state: "pending",
+        deadline: Date.now() + 90_000,
+        reason: null,
+        restoreJobId: null,
+        keepNotBefore: null,
+        check: null,
+        revertConfirm: null,
+        noAutoRevert: true,
+      },
+    });
+    showJobToast(job, 90, () => {});
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("stays as it is");
+  });
+
   it("a LAN change the Deco may still be applying shows the countdown, not Keep Changes", () => {
     const job = makeJob({
       state: "done",

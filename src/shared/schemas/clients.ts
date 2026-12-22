@@ -182,18 +182,33 @@ export const clientIsolationViewSchema = z.object({
 });
 export type ClientIsolationView = z.infer<typeof clientIsolationViewSchema>;
 
+// High Priority for one client: seconds it lasts, -1 for always, null to turn it off.
+export const PRIORITY_CHOICES = [
+  { seconds: -1, label: "Always" },
+  { seconds: 3600, label: "1 hour" },
+  { seconds: 7200, label: "2 hours" },
+  { seconds: 14_400, label: "4 hours" },
+] as const;
+export const priorityRequestSchema = z.object({
+  seconds: z.union([z.literal(-1), z.literal(3600), z.literal(7200), z.literal(14_400), z.null()]),
+});
+export type PriorityRequest = z.infer<typeof priorityRequestSchema>;
+
 export const clientDetailViewSchema = readMetaSchema.extend({
   client: clientViewSchema,
   blocked: z.boolean(),
   // The reserved IP for this client, if any.
   reservation: z.object({ ip: z.string() }).nullable(),
-  // Read only: setting priority needs QoS bandwidth first (a later feature).
+  // Turning it on needs QoS on with a bandwidth set.
   priority: z.object({
     enabled: z.boolean(),
     remainTime: z.number().nullable(),
     countMax: z.number().nullable(),
-    // BANDWIDTH_GET has_set_bandwidth; null when it could not be read.
+    // QoS on with a bandwidth set (BANDWIDTH_GET); null when it could not be read.
     qosReady: z.boolean().nullable(),
+    // Turning it on or changing it, and turning it off.
+    writable: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
+    off: z.object({ ok: z.boolean(), reason: z.string().nullable() }),
   }),
   // Local alias/notes/tags; the router name stays in `client.name`.
   meta: deviceMetaSchema.nullable(),

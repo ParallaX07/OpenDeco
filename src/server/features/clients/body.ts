@@ -86,6 +86,13 @@ const settingBody = (
 export const buildIsolation = (entry: ClientEntry, enabled: boolean): WriteBody =>
   settingBody(entry, ["enable_priority", "remain_time", "space_id"], { enable_isolation: enabled });
 
+// High Priority (docs/protocol/qos.md): the partial entry, no name and no time_period.
+export const buildPriority = (entry: ClientEntry, on: boolean, seconds: number): WriteBody =>
+  settingBody(entry, ["client_type", "space_id"], {
+    enable_priority: on,
+    remain_time: seconds,
+  });
+
 // Nine keys (section 11): the only one that adds owner_id.
 export const buildMesh = (entry: ClientEntry, enabled: boolean): WriteBody =>
   settingBody(

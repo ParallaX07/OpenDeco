@@ -34,7 +34,7 @@ export type ClientsContext = {
   leases: Reservation[] | null;
   guard: GuardContext;
   meta: { readAt: number; stale: boolean };
-  // Priority prerequisite; null when BANDWIDTH_GET could not be read.
+  // Priority prerequisite (QoS on with a bandwidth set); null when BANDWIDTH_GET could not be read.
   qosReady: boolean | null;
 };
 
@@ -82,7 +82,7 @@ export async function loadContext(
         (who.requesterMac !== undefined && macKey(c.mac) === who.requesterMac)),
   );
   const bandwidthRead = bw ? bandwidthResultSchema.safeParse(bw.value) : undefined;
-  const bandwidth = bandwidthRead?.success ? bandwidthRead.data.has_set_bandwidth : undefined;
+  const qos = bandwidthRead?.success ? bandwidthRead.data : undefined;
   const maybe = (r: ReadResult | null): ReadResult[] => (r ? [r] : []);
 
   return {
@@ -121,7 +121,10 @@ export async function loadContext(
       ...maybe(dhcp),
       ...maybe(lease),
     ]),
-    qosReady: typeof bandwidth === "boolean" ? bandwidth : null,
+    qosReady:
+      typeof qos?.has_set_bandwidth === "boolean"
+        ? qos.has_set_bandwidth && qos.enable === true
+        : null,
   };
 }
 

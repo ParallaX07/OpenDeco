@@ -73,6 +73,8 @@ export async function keepOrRevert(o: {
   print: (line: string) => void;
   readInternet: () => Promise<unknown>;
   forceRevert?: boolean;
+  // What an unanswered question does, when it is not a revert.
+  noAnswer?: string;
 }): Promise<WatchOutcome> {
   const { db, gate, jobId, ask, print } = o;
   const row = () => writeJobsRepo.get(db, jobId);
@@ -80,7 +82,7 @@ export async function keepOrRevert(o: {
     await gate.revertChanges(jobId);
   } else if (row()?.rollbackState === "pending") {
     print(
-      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(remainingMs(row()) / 1000)} s; no answer reverts.`,
+      `Keep these changes or revert? Answer "keep" or "revert" within ${Math.round(remainingMs(row()) / 1000)} s; ${o.noAnswer ?? "no answer reverts"}.`,
     );
     print(`Latest check: ${checkLine(row())}`);
     const ctl = new AbortController();
@@ -124,7 +126,7 @@ export async function keepOrRevert(o: {
         // kept above
       } else if (a === "revert") {
         try {
-          await gate.revertChanges(jobId);
+          await gate.revertChanges(jobId, { pressed: true });
         } catch (err) {
           if (!(err instanceof GateRefusedError) || err.reason !== "unconfirmed") throw err;
           print(err.message);

@@ -131,6 +131,10 @@ const values = {
   rollbackBootGraceMs: 10 * MINUTE,
   // live:ipv4 looks at the job's rollback state this often while it waits for the
   // Keep/Revert answer (the gate's own timer decides). ceiling: local SQLite read.
+  // live:more: wait before reading a new priority again (is remain_time seconds?), and how old
+  // a priority-on record may be for priority-off to still take it as its own.
+  livePriorityRecheckMs: 90_000,
+  livePriorityUndoMaxAgeMs: 60 * 60_000,
   liveKeepPollMs: 500,
 
   // --- Connectivity check probes (from the panel host) ---

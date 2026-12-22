@@ -25,7 +25,12 @@ import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card, ChoiceRow, SectionLabel } from "@/features/ipv6/rows";
 import { toastFirstFieldError } from "@/lib/forms";
 import { ConfirmDialog, FormDialog } from "./dialogs";
-import { ClientSettingsRows, RemoveClientCard, type SettingsHandlers } from "./ClientSettingsRows";
+import {
+  ClientSettingsRows,
+  RemoveClientCard,
+  type SettingsHandlers,
+  PriorityRow,
+} from "./ClientSettingsRows";
 import { ReservationDialog, type ReservationTarget } from "./ReservationDialog";
 import {
   useAddReservation,
@@ -39,15 +44,10 @@ import {
   useSetIsolation,
   useSetLink,
   useSetMesh,
+  useSetPriority,
   useSetType,
   useUnblock,
 } from "./useClientActions";
-
-export function priorityNote(p: ClientDetailView["priority"]): string {
-  return p.qosReady === false
-    ? "Setting priority needs QoS bandwidth to be set first (QoS)."
-    : "Shown only: changing it is not available yet.";
-}
 
 const renameFormSchema = z.object({ name: clientNameSchema });
 
@@ -199,15 +199,12 @@ export function ClientActionsView(p: {
           pending={pending}
           on={on}
         />
-        <Item size="row" className="justify-between gap-4 text-ink-muted">
-          <ItemContent className="min-w-0 gap-0">
-            <ItemTitle className="line-clamp-none text-base">High Priority</ItemTitle>
-            <ItemDescription className="line-clamp-none text-[13px]">
-              {priorityNote(detail.priority)}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions className="text-sm">{detail.priority.enabled ? "On" : "Off"}</ItemActions>
-        </Item>
+        <PriorityRow
+          priority={detail.priority}
+          writesOn={writesOn}
+          pending={pending}
+          onSet={on.setPriority}
+        />
       </Card>
       <WritesOffNote area="reservations" show={resOff} />
       <Card>
@@ -392,6 +389,7 @@ export function ClientActions({ client }: { client: ClientView }) {
   const mesh = useSetMesh();
   const isolation = useSetIsolation();
   const link = useSetLink();
+  const priority = useSetPriority();
   const drop = useRemoveClient();
   const pending = [
     rename,
@@ -428,6 +426,7 @@ export function ClientActions({ client }: { client: ClientView }) {
         setMesh: (enabled) => mesh.mutate({ mac, enabled }),
         setIsolation: (enabled) => isolation.mutate({ mac, enabled }),
         setLink: (v) => link.mutate({ mac, ...v }),
+        setPriority: (seconds) => priority.mutate({ mac, seconds }),
         remove: () => drop.mutate({ mac }),
       }}
     />

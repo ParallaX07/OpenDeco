@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
 import { ClientActionsView, type ClientActionHandlers } from "./ClientActions";
 
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, ...p }: { to: string }) => <a href={to} {...(p as object)} />,
+}));
 afterEach(cleanup);
 
 const OK = { ok: true, reason: null };
@@ -29,7 +32,14 @@ const detail = (over: Partial<ClientDetailView> = {}): ClientDetailView => ({
   client: makeClient({ mac: "AA-BB-CC-00-00-12" }),
   blocked: false,
   reservation: null,
-  priority: { enabled: false, remainTime: null, countMax: null, qosReady: false },
+  priority: {
+    enabled: false,
+    remainTime: null,
+    countMax: null,
+    qosReady: false,
+    writable: { ok: false, reason: "Turn QoS on and set its bandwidth first (More, QoS)." },
+    off: { ok: true, reason: null },
+  },
   meta: null,
   canBlock: true,
   blockRefusal: null,
@@ -51,6 +61,7 @@ const handlers = (): ClientActionHandlers => ({
   setIsolation: vi.fn(),
   setLink: vi.fn(),
   remove: vi.fn(),
+  setPriority: vi.fn(),
 });
 
 const view = (
@@ -113,11 +124,12 @@ describe("ClientActionsView", () => {
     expect(btn(/Name/).disabled).toBe(true);
   });
 
-  it("explains the QoS prerequisite for High Priority, read only", () => {
+  it("explains the QoS prerequisite for High Priority and links to QoS", () => {
     view(detail(), handlers());
     expect(screen.getByTestId("client-actions").textContent).toContain(
-      "needs QoS bandwidth to be set first",
+      "works only with QoS on and a bandwidth set",
     );
+    expect(btn("Open QoS")).toBeTruthy();
   });
 
   it("rejects a bad IP in the reservation form without calling the server", async () => {

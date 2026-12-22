@@ -6,7 +6,7 @@ import { PIN_CONFIRM, REMOVE_ALL_CONFIRM } from "../../shared/schemas/clients.ts
 import type { Grade } from "../deco/registry.ts";
 import { sameValue } from "./verify.ts";
 
-export type ClientShape = "rename" | "type" | "mesh" | "isolation" | "link";
+export type ClientShape = "rename" | "type" | "mesh" | "isolation" | "link" | "priority";
 // Promote only with the evidence in docs/capabilities.md.
 export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   rename: "m4-verified", // jobs 17-18
@@ -14,6 +14,7 @@ export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   mesh: "inferred",
   isolation: "inferred",
   link: "inferred",
+  priority: "inferred",
 };
 
 // CLIENT_LIST_REMOVE is graded by how many entries it names, so a verified single removal
@@ -45,6 +46,14 @@ const RENAME_KEYS = [
 ];
 const ISOLATION_KEYS =
   "enable_isolation,enable_priority,mac,remain_time,space_id,user_set_name_type";
+const PRIORITY_KEYS = "client_type,enable_priority,mac,remain_time,space_id,user_set_name_type";
+// The app's longest choice (4 hours); -1 is Always.
+const PRIORITY_MAX_SECONDS = 14_400;
+const priorityTimeOk = (on: boolean, t: unknown) =>
+  Number.isInteger(t) &&
+  (on
+    ? t === -1 || ((t as number) > 0 && (t as number) <= PRIORITY_MAX_SECONDS)
+    : (t as number) >= -1);
 const MESH_KEYS =
   "client_mesh,client_type,enable_priority,mac,name,owner_id,remain_time,space_id,user_set_name_type";
 // The whole entry the app holds (section 10). `wire_type`, `access_host` and the other keys of the
@@ -129,6 +138,11 @@ export function classifyClient(params: unknown): Classified {
   }
   if (keys(e) === ISOLATION_KEYS && typeof e.enable_isolation === "boolean") return ok("isolation");
   if (keys(e) === MESH_KEYS && typeof e.client_mesh === "boolean") return ok("mesh");
+  if (keys(e) === PRIORITY_KEYS && typeof e.enable_priority === "boolean") {
+    return priorityTimeOk(e.enable_priority, e.remain_time)
+      ? ok("priority")
+      : refused("remain_time is -1 (always) or up to 4 hours in seconds");
+  }
   return refused("not one of the app's client entry shapes");
 }
 
@@ -143,7 +157,7 @@ const bandOn = (wireless: unknown, band: string) => {
 // holds, and a pin needs a connected Deco and a band that is on.
 export function checkClientState(
   params: unknown,
-  reads: { clients: unknown; devices?: unknown; wireless?: unknown },
+  reads: { clients: unknown; devices?: unknown; wireless?: unknown; bandwidth?: unknown },
 ): { ok: true; shape: ClientShape } | { ok: false; why: string } {
   const no = (why: string) => ({ ok: false as const, why });
   const cls = classifyClient(params);
@@ -163,6 +177,24 @@ export function checkClientState(
     return { ok: true, shape: changed[0] === "client_type" ? "type" : "rename" };
   }
   const shape = cls.shapes[0]!;
+  if (shape === "priority") {
+    const changes = ["enable_priority", "remain_time"];
+    if (now.enable_priority === undefined)
+      return no("the Deco reports no priority for this client");
+    const other = stale.filter((k) => !changes.includes(k));
+    if (other.length > 0) return no(`the entry differs from the Deco's read (${other.join(", ")})`);
+    // Turning it off can only free bandwidth: no prerequisite.
+    if (sent.enable_priority !== true) return { ok: true, shape };
+    const qos = reads.bandwidth as Obj | undefined;
+    if (qos?.has_set_bandwidth !== true || qos.enable !== true) {
+      return no("QoS is off or has no bandwidth set");
+    }
+    const max = (reads.clients as { priority_count_max?: number }).priority_count_max;
+    const others = list!.filter((c) => c.mac !== sent.mac && c.enable_priority === true);
+    return max !== undefined && others.length >= max
+      ? no(`${max} devices already have priority`)
+      : { ok: true, shape };
+  }
   const target = { mesh: "client_mesh", isolation: "enable_isolation", link: "link_priority" }[
     shape as "mesh" | "isolation" | "link"
   ];
@@ -266,3 +298,7 @@ export function clientWord(write: string, params: unknown): string | null {
     ? PIN_CONFIRM
     : null;
 }
+
+// A priority that is on with no time left has run out: an undo sends it, and expects it, as off.
+export const priorityLapsed = (entry: unknown): boolean =>
+  isObj(entry) && entry.enable_priority === true && entry.remain_time === 0;

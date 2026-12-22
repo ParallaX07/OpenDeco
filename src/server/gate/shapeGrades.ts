@@ -20,6 +20,7 @@ import {
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
 import { classifyWirelessParams, WIRELESS_SHAPE_GRADES } from "./wirelessBody.ts";
+import { bandwidthProblem, reportSettingProblem } from "./qosBody.ts";
 import { ECO_SHAPE_GRADES, ecoProblem, possibleEcoShapes } from "./ecoBody.ts";
 import {
   WIFI_SCHEDULE_SHAPE_GRADES,
@@ -28,7 +29,7 @@ import {
 } from "./wifiScheduleBody.ts";
 import { WPS_SHAPE_GRADES, wpsProblem, wpsShape } from "./wpsBody.ts";
 
-// ECO Mode, the Wi-Fi Schedule and WPS: why the body is refused, or the shapes it could be that
+// ECO Mode, the Wi-Fi Schedule, WPS, QoS bandwidth and the report switch: why the body is refused, or the shapes it could be that
 // are below m4-verified (the gate then tells them apart against its fresh read). Undefined for
 // any other write.
 export function classifyExtra(
@@ -56,6 +57,11 @@ export function classifyExtra(
   }
   if (name === "WPS_SET") {
     return judge(wpsProblem(params), () => [wpsShape(params)], WPS_SHAPE_GRADES);
+  }
+  // One shape each: the entry grade covers it, only the template is checked here.
+  if (name === "BANDWIDTH_SET" || name === "MONTHLY_REPORT_MGR_SET") {
+    const why = name === "BANDWIDTH_SET" ? bandwidthProblem(params) : reportSettingProblem(params);
+    return why ? { refused: why } : { weak: [] };
   }
   return undefined;
 }

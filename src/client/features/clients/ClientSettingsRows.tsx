@@ -8,10 +8,13 @@ import {
   LINK_BAND_LABELS,
   PIN_CONFIRM,
   linkPriorityRequestSchema,
+  PRIORITY_CHOICES,
+  type ClientDetailView,
   type ClientSettings,
   type LinkPriorityRequest,
   type LinkBand,
 } from "@shared/schemas/clients";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -44,6 +47,7 @@ export type SettingsHandlers = {
   setIsolation: (enabled: boolean) => void;
   setLink: (link: LinkPriorityRequest) => void;
   remove: () => void;
+  setPriority: (seconds: PrioritySeconds) => void;
 };
 
 type Link = NonNullable<ClientSettings["link"]>;
@@ -266,6 +270,71 @@ export function ClientSettingsRows(p: {
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+export const priorityText = (p: { enabled: boolean; remainTime: number | null }) =>
+  !p.enabled
+    ? "Off"
+    : p.remainTime !== null && p.remainTime > 0
+      ? `${Math.ceil(p.remainTime / 60)} min left`
+      : "Always";
+
+export type PrioritySeconds = (typeof PRIORITY_CHOICES)[number]["seconds"] | null;
+
+export function PriorityRow(p: {
+  priority: ClientDetailView["priority"];
+  writesOn: boolean;
+  pending: boolean;
+  onSet: (seconds: PrioritySeconds) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  const { priority } = p;
+  const { writable, off } = priority;
+  const canSet = p.writesOn && writable.ok;
+  const canStop = p.writesOn && off.ok && priority.enabled;
+  const value = priorityText(priority);
+  const options = [
+    ...(priority.enabled ? [{ value: "off", label: "Off" }] : []),
+    ...(canSet ? PRIORITY_CHOICES.map((c) => ({ value: `${c.seconds}`, label: c.label })) : []),
+  ];
+  return (
+    <>
+      {(canSet || canStop) && !p.pending ? (
+        <ChoiceRow label="High Priority" value={value} onClick={() => setPicking(true)} />
+      ) : (
+        <ReadOnlyRow label="High Priority" value={value} reason={writable.reason} />
+      )}
+      {priority.qosReady === false ? (
+        <Item size="row" className="justify-between gap-4">
+          <ItemContent className="min-w-0 gap-0">
+            <ItemDescription className="line-clamp-none text-[13px]">
+              High Priority works only with QoS on and a bandwidth set.
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              variant="secondary"
+              size="pill"
+              nativeButton={false}
+              render={<RouterLink to="/more/qos" />}
+            >
+              Open QoS
+            </Button>
+          </ItemActions>
+        </Item>
+      ) : null}
+      <OptionPicker
+        open={picking}
+        onOpenChange={setPicking}
+        title="High Priority"
+        value={
+          priority.enabled && priority.remainTime === -1 ? "-1" : priority.enabled ? "" : "off"
+        }
+        options={options}
+        onSelect={(v) => p.onSet(v === "off" ? null : (Number(v) as PrioritySeconds))}
+      />
     </>
   );
 }
