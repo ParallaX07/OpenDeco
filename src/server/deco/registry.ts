@@ -599,13 +599,13 @@ export const REGISTRY: readonly RegistryEntry[] = [
     { area: "reservations", reads: ["IP_RESERVATION_LIST_GET"] },
     "m4-verified",
   ),
-  // Network Optimization (docs/protocol/optimization.md, app-derived; neither sent on our M4).
+  // Network Optimization (docs/protocol/optimization.md, app-derived).
   // The scan's reply is the result; Optimize changes channels and cannot be undone.
   {
     name: "NETWORK_OPTIMIZATION_SCAN",
     opcode: 0x424f,
     kind: "read",
-    grade: "inferred",
+    grade: "m4-read",
     guarded: GUARDED.has(0x424f),
     userAction: true,
   },

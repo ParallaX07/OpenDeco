@@ -1,0 +1,7 @@
+{
+  "optimize_time": 20,
+  "need_optimize": true,
+  "optimize_item": {
+    "channel": true
+  }
+}

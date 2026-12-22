@@ -137,6 +137,7 @@ async function setup(opts: {
 
 describe("network optimization", () => {
   it("refuses both while ungraded on this Deco, and the view never scans", async () => {
+    setGrades("inferred", "inferred");
     const t = await setup({});
     const view = await t.view();
     expect(view.scannable.ok).toBe(false);
@@ -355,6 +356,7 @@ describe("network optimization", () => {
 
 describe("the scan is an action, never a plain read", () => {
   it("is refused below m4-read by the port, and never answered from the cache", async () => {
+    setGrades("inferred", "inferred");
     const session = { read: vi.fn(async () => ({ error_code: 0, result: {} })), write: vi.fn() };
     const port = createLivePort(session);
     await expect(port.read(SCAN)).rejects.toMatchObject({ reason: "unverified" });
