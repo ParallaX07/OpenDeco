@@ -49,6 +49,11 @@ export type RegistryEntry = {
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
+  // Reads that need a request body: the only `params` this opcode may be sent with, fixed here
+  // (a caller picks one by index, never passes its own). Absent = an empty read.
+  params?: readonly Readonly<Record<string, unknown>>[];
+  // Reads the app waits longer for: the limits.ts value that replaces requestTimeoutMs.
+  timeout?: "securityRuleListTimeoutMs";
 };
 
 const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEntry => ({
@@ -58,6 +63,18 @@ const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEnt
   grade: "m4-read",
   guarded: GUARDED.has(opcode),
   ...(bodySchema && { bodySchema }),
+});
+
+// A read not yet answered on our M4 (grade `inferred`, from the APK). The session refuses it
+// unless it was built with `inferredReads`, which only scripts/live/sweep.ts does.
+const sweepRead = (
+  name: string,
+  opcode: number,
+  ...params: Record<string, unknown>[]
+): RegistryEntry => ({
+  ...read(name, opcode),
+  grade: "inferred",
+  ...(params.length > 0 && { params }),
 });
 
 const ROUTE_READS = [
@@ -157,6 +174,41 @@ export const REGISTRY: readonly RegistryEntry[] = [
   read("VPN_CLIENT_SERVER_LIST_GET", 0x4372), // vpn_client/server/load
   read("ECO_MODE_SETTINGS_GET", 0x43c0), // device/eco_mode/read
   read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
+
+  // --- Unverified reads (parity sweep, `vp run live:sweep` only). Bodies: the app's beans
+  // (3.10.795); the session wraps them as the app does, {config_version, params}. ---
+  sweepRead("MONTHLY_REPORT_GET", 0x40e0),
+  sweepRead("MONTHLY_REPORT_MGR_GET", 0x4222),
+  sweepRead("NETWORK_OPTIMIZATION_INFO_GET", 0x4295),
+  sweepRead("NETWORK_OPTIMIZATION_SCHEDULE_GET", 0x426a),
+  // `cloud/message/read`: not a plain read, it may mark messages as read. live:sweep sends it
+  // only when named in --only.
+  sweepRead("MESSAGE_LIST_GET", 0x4028),
+  // The app lists a category per component it finds (the app H()); ours
+  // reports none of them, so the app would send an empty list.
+  sweepRead("ALERT_LIST_GET", 0x409a, { alert_category_list: [] }),
+  sweepRead("SECURITY_WHITELIST_GET", 0x423a),
+  sweepRead("SECURITY_CATEGORY_LIST_GET", 0x4201, { version: 0 }),
+  {
+    ...sweepRead("SECURITY_RULE_LIST_GET", 0x4202, { version: 0 }),
+    timeout: "securityRuleListTimeoutMs",
+  },
+  // The app's first request (the app F, F0, c1).
+  sweepRead("DEFAULT_WEBSITE_APP_GET", 0x403a, {
+    version: 4390,
+    start_index: 0,
+    version_list: [4390, 1176],
+  }),
+  sweepRead("AVIRA_SCAN_INFO_GET", 0x4265, { scan_type: ["network_security"] }),
+  // One request per value of the app's VPNServerType.
+  sweepRead(
+    "VPN_SERVER_GET",
+    0x4361,
+    { type: "openvpn" },
+    { type: "pptpvpn" },
+    { type: "l2tpvpn" },
+    { type: "wireguardvpn" },
+  ),
 
   // --- Writes (docs/capabilities.md, priority features) ---
   // m4-verified: AUTO_LED_SET (LED canary) and IPV6_SET (2026-12-08, jobs 5-13:

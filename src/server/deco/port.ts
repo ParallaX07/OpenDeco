@@ -15,7 +15,7 @@ import { isDdnsOffParams } from "../gate/policy.ts";
 import { weakShapeProblem } from "../gate/shapeGrades.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
-import type { DecoSession, LinkOptions } from "./session.ts";
+import type { DecoSession, LinkOptions, ReadOptions } from "./session.ts";
 import { isGateTicket, type GateTicket } from "./ticket.ts";
 
 export type PortRefusal =
@@ -53,7 +53,7 @@ export type WriteOptions = {
 
 export interface RouterPort {
   // The `result` of a read, parsed with the registry's schema when it has one.
-  read(name: string, opts?: LinkOptions): Promise<unknown>;
+  read(name: string, opts?: ReadOptions): Promise<unknown>;
   write(name: string, body: WriteBody, opts: WriteOptions): Promise<unknown>;
 }
 

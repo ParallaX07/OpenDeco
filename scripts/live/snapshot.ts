@@ -79,7 +79,7 @@ export type SnapshotResult = {
 };
 
 // The router answered this opcode with a refusal (error_code, status, NAK).
-const isRejection = (err: unknown) =>
+export const isRejection = (err: unknown) =>
   err instanceof RouterRejectedError ||
   err instanceof BusinessStatusError ||
   err instanceof NakError;

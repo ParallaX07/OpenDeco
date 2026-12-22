@@ -44,6 +44,16 @@ describe("scripts reach the router only through RouterPort reads", () => {
   });
 });
 
+describe("unverified reads are confined", () => {
+  it("only scripts/live/sweep.ts lets `inferred` reads through", () => {
+    const users = [SRC, join(SRC, "..", "scripts")]
+      .flatMap((root) => sources(root))
+      .filter((f) => /inferredReads\s*:\s*true/.test(f.text))
+      .map((f) => f.path);
+    expect(users).toEqual(["../scripts/live/sweep.ts"]);
+  });
+});
+
 describe("router access is confined", () => {
   it("only session.ts imports the transport", () => {
     expect(where(/from\s+["'][^"']*\/transport(\.ts)?["']|from\s+["']\.\/transport/)).toEqual([

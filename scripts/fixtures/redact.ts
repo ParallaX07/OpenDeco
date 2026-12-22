@@ -26,7 +26,7 @@
 // Plain Node: no imports beyond node: builtins, except the CLI's registry.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { isIPv6 } from "node:net";
+import { isIP, isIPv6 } from "node:net";
 import { join, resolve } from "node:path";
 
 export const MASKED = "<masked>";
@@ -41,6 +41,21 @@ const IPV4_IN_TEXT = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const PROBE_ID = /^<id[ -][0-9a-f]+>$/;
 const SECRET_KEY = /pass|psk|key|secret|token|pin/i;
 const MACLIKE_KEY = /bssid|mac/i;
+
+// `strict` (live:sweep: VPN servers, messages, alerts, the security whitelist) is an allow-list:
+// after the rules above, a string is masked unless its shape, or its key and shape together, is
+// listed here. Addresses become placeholders, also inside comma-separated lists.
+const STRICT_SECRET_KEY = /cert|crt|^ca$|^accounts?$|ovpn|config_file|^config$/i;
+// booleans, small numbers, dates, times, dotted versions (4 octets is an address, checked first)
+const STRICT_SHAPE =
+  /^(?:true|false|on|off|-?\d{1,6}|\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?Z?)?|\d{2}:\d{2}(?::\d{2})?|\d{1,3}(?:\.\d{1,3}){1,2})$/i;
+// keys whose value is an enum, an opcode or a version
+const STRICT_ENUM_KEY =
+  /(?:^|_)(?:type|mode|status|state|protocol|role|level|band|operation|opcode|category|encryption|vendors?|region|frequency|workday|day|time|date|version|ver)$|_(?:type|category)_list$/i;
+const STRICT_ENUM = /^[A-Za-z0-9_+-]{1,32}$/;
+// a key that isn't a field name (someone's name, an address) is renamed
+const STRICT_FIELD = /^(?:\w{1,64}|MAC-\d{8})$/;
+export const MASKED_TEXT = "<text>";
 
 // Keys whose value is typed text, matched by pattern like tools/probe. Values
 // shaped like an id, MAC or placeholder under such a key (e.g. `owner`) are
@@ -76,6 +91,7 @@ const isNetmaskLike = (ip: string) => {
 const MAX_PUBLIC_IPS = 253; // 203.0.113.1 .. .253
 
 export class Redactor {
+  readonly #strict: boolean;
   readonly #names = new Map<string, string>();
   readonly #counters = new Map<string, number>();
   // Distinct value -> sequence number, one map per kind of placeholder.
@@ -86,6 +102,10 @@ export class Redactor {
     ipv4: new Map<string, number>(),
     ipv6: new Map<string, number>(),
   };
+
+  constructor(opts: { strict?: boolean } = {}) {
+    this.#strict = opts.strict ?? false;
+  }
 
   #number(kind: "mac" | "id" | "token" | "ipv4" | "ipv6", key: string): number {
     const map = this.#seq[kind];
@@ -103,7 +123,10 @@ export class Redactor {
     if (Array.isArray(value)) return value.map((v) => this.redact(v, path));
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(
-        Object.entries(value).map(([k, v]) => [k, this.redact(v, [...path, k.toLowerCase()])]),
+        Object.entries(value).map(([k, v], i) => [
+          this.#strict ? this.#field(k, i) : k,
+          this.redact(v, [...path, k.toLowerCase()]),
+        ]),
       );
     }
     if (typeof value !== "string" || value === "") return value;
@@ -114,6 +137,10 @@ export class Redactor {
     const key = path[path.length - 1] ?? "";
     if (key === "software_ver" || key === "hardware_ver") return value;
     if (SECRET_KEY.test(key)) return MASKED;
+    if (this.#strict) {
+      // any key above it too: {"certificate": {"value": ...}}
+      if (path.some((k) => STRICT_SECRET_KEY.test(k) || SECRET_KEY.test(k))) return MASKED;
+    }
     const idLike = HEX_ID.test(value) || MAC_PLACEHOLDER.test(value) || PROBE_ID.test(value);
     if (NAME_KEY.test(key) && !idLike && !MAC_WHOLE.test(value)) {
       return this.#name(value, categoryOf(key), path);
@@ -122,7 +149,22 @@ export class Redactor {
     if (HEX_ID.test(value)) return this.#hexId(value);
     if (MAC_PLACEHOLDER.test(value) || MAC_WHOLE.test(value)) return this.#mac(value);
     if (PROBE_ID.test(value)) return `<id-${this.#number("token", value)}>`;
+    if (this.#strict) return this.#allowed(value, key);
     return this.#network(value.replace(MAC_IN_TEXT, (m) => this.#mac(m)));
+  }
+
+  #field(key: string, index: number): string {
+    const out = key.replace(MAC_IN_TEXT, (m) => this.#mac(m)); // some objects are keyed by MAC
+    return STRICT_FIELD.test(out) ? out : `<key-${index + 1}>`;
+  }
+
+  #allowed(value: string, key: string): string {
+    const parts = value.split(",").map((p) => p.trim());
+    if (parts.every((p) => isIP(p.replace(/%.*$/, "").replace(/\/\d+$/, "")) !== 0))
+      return parts.map((p) => this.#network(p)).join(",");
+    if (STRICT_SHAPE.test(value)) return value;
+    if (STRICT_ENUM_KEY.test(key) && STRICT_ENUM.test(value)) return value;
+    return MASKED_TEXT;
   }
 
   // DEC0DE then the sequence number, zero padded: same length and case shape.

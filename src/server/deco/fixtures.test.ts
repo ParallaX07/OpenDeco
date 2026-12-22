@@ -25,7 +25,9 @@ function walk(value: unknown, path: string[] = []): [string[], unknown][] {
 
 describe("fixtures: coverage", () => {
   it("has one file per registered read, the TDP reply, and nothing else", () => {
-    const want = REGISTRY.filter((e) => e.kind === "read").map(
+    // `inferred` reads (live:sweep) have no recorded reply yet: one is added when a read is
+    // answered on our M4 and graded m4-read.
+    const want = REGISTRY.filter((e) => e.kind === "read" && e.grade !== "inferred").map(
       (e) => `0x${e.opcode.toString(16).padStart(4, "0")}_${e.name}.json`,
     );
     expect(files).toEqual([...want, "tdp.json"].toSorted());

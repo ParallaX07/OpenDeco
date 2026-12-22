@@ -56,6 +56,8 @@ export type SessionDeps = {
   // One login for the life of this session: once a link has existed, any later
   // need to log in throws SingleLoginEndedError instead. For live scripts.
   singleLogin?: boolean;
+  // Lets reads graded `inferred` through. Only scripts/live/sweep.ts sets it.
+  inferredReads?: boolean;
   // TCP reachability check for probeReachable (a stub in tests).
   probe?: (host: string, port: number, timeoutMs: number) => Promise<boolean>;
   // Tests only: the guarded opcodes treated as enabled, instead of ENABLED_GUARDED.
@@ -107,7 +109,8 @@ export type SessionRefusal =
   | "no_gate_ticket"
   | "wrong_area"
   | "guarded"
-  | "read_only";
+  | "read_only"
+  | "unverified";
 
 // The session refused to send the opcode. Nothing reached the router.
 export class SessionRefusedError extends Error {
@@ -138,6 +141,9 @@ export const failedBeforeSending = (err: unknown): boolean =>
 // connect or log in for this request (the gate's read-back and same-link restore).
 export type LinkOptions = { existingLinkOnly?: boolean };
 
+// `variant`: which of the registry's fixed `params` to send, for reads that have them.
+export type ReadOptions = LinkOptions & { variant?: number };
+
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
 const isHostOverride = (v: unknown): v is { from: string; to: string } =>
@@ -154,6 +160,7 @@ export class DecoSession {
   readonly #connect: (opts: ConnectOptions) => Promise<DecoLink>;
   readonly #hostKeySetting: string;
   readonly #singleLogin: boolean;
+  readonly #inferredReads: boolean;
   readonly #probe: NonNullable<SessionDeps["probe"]>;
   #hadLink = false;
   // The address the Deco answers at now. LAN_IP_SET moves it (retarget); the persisted override
@@ -183,6 +190,7 @@ export class DecoSession {
     this.#connect = deps.connect ?? ((opts) => Transport.connect(opts));
     this.#hostKeySetting = deps.hostKeySetting ?? HOST_KEY_SETTING;
     this.#singleLogin = deps.singleLogin ?? false;
+    this.#inferredReads = deps.inferredReads ?? false;
     this.#probe = deps.probe ?? probePort;
     this.#host = deps.config.host;
     const moved = settingsRepo.get(deps.db, this.#overrideKey);
@@ -222,14 +230,22 @@ export class DecoSession {
     };
   }
 
-  // A read of a registry opcode: an empty body (`{"config_version"}`). Opens the
-  // session on demand, serialized with every other request, one login attempt.
-  async read(opcode: number, opts: LinkOptions = {}): Promise<TmpReply> {
+  // A read of a registry opcode: an empty body (`{"config_version"}`), or one of the
+  // registry's fixed `params` in the app's envelope. Opens the session on demand,
+  // serialized with every other request, one login attempt.
+  async read(opcode: number, opts: ReadOptions = {}): Promise<TmpReply> {
     const entry = REGISTRY.find((e) => e.opcode === opcode);
     if (!entry) throw new SessionRefusedError("not_in_registry", "opcode is not in the registry");
     if (entry.kind !== "read")
       throw new SessionRefusedError("wrong_kind", `${entry.name} is not a read`);
-    return this.#send(opcode, undefined, false, opts);
+    if (entry.grade === "inferred" && !this.#inferredReads)
+      throw new SessionRefusedError("unverified", `${entry.name} has not been read on our Deco`);
+    const variant = opts.variant ?? 0;
+    const params = entry.params?.[variant];
+    if (entry.params ? !params : variant !== 0)
+      throw new SessionRefusedError("not_in_registry", `${entry.name} has no body ${variant}`);
+    const body = params && { config_version: Date.now(), params };
+    return this.#send(opcode, body, false, opts, entry.timeout && limits[entry.timeout]);
   }
 
   // A write of a registry opcode, with the write gate's ticket. Refused while
@@ -265,6 +281,7 @@ export class DecoSession {
     body: Record<string, unknown> | undefined,
     isWrite: boolean,
     opts: LinkOptions,
+    timeoutMs?: number,
   ): Promise<TmpReply> {
     return this.#serial(async () => {
       if (opts.existingLinkOnly && (!this.#link || this.#link.failure)) {
@@ -278,7 +295,7 @@ export class DecoSession {
             `the session is read-only: ${this.#readOnlyReason}`,
           );
         }
-        const reply = await link.request(opcode, body);
+        const reply = await link.request(opcode, body, ...(timeoutMs ? [timeoutMs] : []));
         this.#backoffMs = 0;
         return reply;
       } catch (err) {

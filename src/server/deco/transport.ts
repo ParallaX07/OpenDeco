@@ -360,11 +360,16 @@ export class Transport {
   // Sends one read or write. `body` is the full request object; with no body
   // the request is a read: `{"config_version": <ms>}`. The denylist runs first.
   // Resolves with the parsed reply body, after `error_code` was checked.
-  async request(opcode: number, body?: Record<string, unknown>): Promise<TmpReply> {
+  async request(
+    opcode: number,
+    body?: Record<string, unknown>,
+    // Longer than the transport's own, for the few reads the app waits longer for.
+    timeoutMs: number = this.#requestTimeoutMs,
+  ): Promise<TmpReply> {
     assertOpcodeAllowed(opcode);
     const bytes = Buffer.from(JSON.stringify(body ?? { config_version: Date.now() }));
     const run = this.#queue.then(async () => {
-      const reply = await this.#exchange(opcode, bytes);
+      const reply = await this.#exchange(opcode, bytes, timeoutMs);
       return this.#parseReply(opcode, reply);
     });
     this.#queue = run.catch(() => undefined);
@@ -407,11 +412,15 @@ export class Transport {
 
   // PUSH the request, then collect the reply: PUSH_ACK then PULL at 0, or
   // PULL_ACK straight away, chunks pulled by offset.
-  async #exchange(opcode: number, body: Buffer): Promise<Buffer> {
+  async #exchange(
+    opcode: number,
+    body: Buffer,
+    timeoutMs = this.#requestTimeoutMs,
+  ): Promise<Buffer> {
     if (body.length > MAX_BIZ_FRAGMENT) throw new ProtocolError("request body is too large");
     const gap = this.#lastRequestEnd + this.#minGapMs - Date.now();
     if (gap > 0) await sleep(gap);
-    const deadline = Date.now() + this.#requestTimeoutMs;
+    const deadline = Date.now() + timeoutMs;
     const txid = this.#txid;
     this.#txid = (this.#txid + 1) & 0xffff;
     try {
