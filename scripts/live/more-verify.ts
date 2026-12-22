@@ -12,6 +12,8 @@
 //       bandwidth is set, which cannot be undone)
 //   qos-writeback --down <Mbps> --up <Mbps>   (sends back what the Deco holds: the rates name
 //       what the user confirmed, and any other value on the Deco is refused)
+//   qos-rates --down <Mbps> --up <Mbps>   (new rates with QoS left on, only from the rates the
+//       last kept qos-writeback confirmed; a revert or no answer puts those back)
 //   qos-on | qos-off   (qos-off only after this script's qos-on)
 //   priority-on --mac-hash <h> | priority-off --mac-hash <h>   (1 hour; a dry run of priority-on
 //       without --mac-hash lists the connected devices with their hashes; needs QoS on). Pick a
@@ -66,6 +68,7 @@ export const STEPS = [
   "report-off",
   "report-on",
   "qos-writeback",
+  "qos-rates",
   "qos-set",
   "qos-on",
   "qos-off",
@@ -139,7 +142,7 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
   const send = deps.confirm === step;
   const down = Number(deps.down);
   const up = Number(deps.up);
-  const ratesGiven = step === "qos-set" || step === "qos-writeback";
+  const ratesGiven = ["qos-set", "qos-writeback", "qos-rates"].includes(step);
   if (ratesGiven && !(down >= 1 && down <= 1000 && up >= 1 && up <= 1000)) {
     return refuse("pass --down <Mbps> --up <Mbps>, each 1 to 1000.");
   }
@@ -221,6 +224,8 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
     const halted = haltIfSent(why);
     if (halted) print(halted);
   };
+  // The bandwidth as read before the send: what a revert must leave.
+  let held: Rec = {};
   const qosDeps = { reads, gate, verifiedShapes: true };
   // The Deco must still hold the rates the last qos-set run left, else they are the user's.
   const ourRates = (b: { upstream_bandwidth: number; downstream_bandwidth: number }) => {
@@ -259,6 +264,7 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
     }
     const bandwidth = bandwidthReadSchema.parse(await inner.read("BANDWIDTH_GET"));
     print(`bandwidth now: ${JSON.stringify(bandwidth)}`);
+    held = bandwidth;
     if (area === "qos") {
       if (step === "qos-off") {
         if (!bandwidth.enable) return "QoS already reads off: someone changed it";
@@ -278,6 +284,33 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
               down: downstream_bandwidth,
             }),
             run: () => setBandwidth(qosDeps, { enable, confirm: QOS_CONFIRM }, { writeBack: true }),
+          };
+        }
+        if (step === "qos-rates") {
+          const last = readRecords(dir).findLast((r) => r.step === "qos-writeback");
+          const rates = last?.rates as Rec | undefined;
+          if (
+            (last?.job as Rec | undefined)?.state !== "done" ||
+            !bandwidth.enable ||
+            !bandwidthIsSet(bandwidth) ||
+            rates?.up !== bandwidth.upstream_bandwidth ||
+            rates.down !== bandwidth.downstream_bandwidth
+          ) {
+            return "the Deco does not hold what the last kept qos-writeback confirmed: run that first";
+          }
+          return {
+            body: buildBandwidth(bandwidth, {
+              enable: true,
+              up: Math.round(up * 1024),
+              down: Math.round(down * 1024),
+            }),
+            run: () =>
+              setBandwidth(qosDeps, {
+                enable: true,
+                downMbps: down,
+                upMbps: up,
+                confirm: QOS_CONFIRM,
+              }),
           };
         }
         if (bandwidth.enable) return "QoS is already on";
@@ -392,7 +425,8 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
       const startedAt = now();
       const extra: Rec = { ...(deps.macHash && { macHash: deps.macHash }) };
       const record = (job: Rec) => writeRecord(dir, startedAt, step, { ...extra, job });
-      if (step === "qos-set") {
+      const watchedOwn = step === "qos-writeback" || step === "qos-rates";
+      if (step === "qos-set" || step === "qos-writeback") {
         const p = planned.body.params;
         extra.rates = { up: p.upstream_bandwidth, down: p.downstream_bandwidth };
       }
@@ -400,21 +434,26 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
       const [job] = await started.finished;
       let state: string = job!.state;
       print(`job ${job!.id}: ${state}${job!.error ? ` - ${job!.error}` : ""}`);
+      let typed = "";
       if (area === "qos" && job!.state === "done") {
         const d = await keepOrRevert({
           db: deps.db,
           gate,
           jobId: job!.id,
-          ask,
+          ask: async (q, signal) => (typed = await ask(q, signal)),
           ...(step === "qos-off" && {
             noAnswer: "no answer keeps QoS off and stops writes (revert turns it back on)",
           }),
           print,
           readInternet: () => inner.read("INTERNET_GET"),
         });
-        print(`rollback state: ${String(d.state)}`);
+        print(`rollback state: ${String(d.state)}${d.reason ? ` (${d.reason})` : ""}`);
         if (d.reverted || d.state === "reverted" || d.state === "expired") state = "reverted";
         if (d.problem) stop(d.problem);
+        // The user's own setting: anything but Keep or a typed Revert is looked at first.
+        else if (watchedOwn && d.state !== "kept" && !/^\s*revert\s*$/i.test(typed)) {
+          stop("the change was not kept: check QoS in the Deco app");
+        }
       }
       print(`record: ${record({ id: job!.id, state })}`);
       if (job!.state !== "done") return stop("the job did not finish as done");
@@ -423,6 +462,13 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
       else if (area === "qos") {
         const after = await inner.read("BANDWIDTH_GET");
         print(`bandwidth after: ${JSON.stringify(isRec(after) ? after : null)}`);
+        if (watchedOwn) {
+          const want: Rec = state === "reverted" ? held : planned.body.params;
+          const same = (["enable", "upstream_bandwidth", "downstream_bandwidth"] as const).every(
+            (k) => isRec(after) && after[k] === want[k],
+          );
+          if (!same) return stop("QoS does not read as it should: check it in the Deco app");
+        }
         if (step === "qos-set") {
           // What the Deco holds now (a revert may have put older rates back).
           const b = bandwidthReadSchema.parse(after);

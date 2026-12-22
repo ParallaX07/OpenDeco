@@ -182,6 +182,47 @@ describe("runMore", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   }, 20_000);
 
+  it("qos-rates only follows a kept write-back, and a revert puts the old rates back", async () => {
+    await start();
+    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
+    Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
+    const next = { down: "800", up: "250" };
+    const early = await run("qos-rates", next);
+    expect([early.exitCode, early.sent]).toEqual([1, false]);
+    await run("qos-writeback", { down: "150", up: "150" });
+    const back = await run("qos-rates", { ...next, ask: async () => "revert" });
+    expect(back.exitCode, lines.join("\n")).toBe(0);
+    expect(fake!.readState(0x4219)).toMatchObject(own);
+    const kept = await run("qos-rates", next);
+    expect(kept.exitCode, lines.join("\n")).toBe(0);
+    expect(fake!.readState(0x4219)).toMatchObject({
+      enable: true,
+      downstream_bandwidth: 819_200,
+      upstream_bandwidth: 256_000,
+    });
+    // The Deco now holds other rates than the write-back confirmed.
+    expect((await run("qos-rates", next)).sent).toBe(false);
+  }, 20_000);
+
+  it.each(["no answer", "changed later"])("qos-writeback stops writes on: %s", async (how) => {
+    await start();
+    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    const state = fake!.readState(0x4219) as Record<string, unknown>;
+    const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
+    Object.assign(state, own, { has_set_bandwidth: true });
+    const undo = overrideLimits({ rollbackConfirmMs: 300 });
+    const ask = async () => {
+      if (how === "no answer") return "";
+      (fake!.readState(0x4219) as { enable: boolean }).enable = false;
+      return "keep";
+    };
+    const r = await run("qos-writeback", { down: "150", up: "150", ask });
+    undo();
+    expect([r.exitCode, r.sent], lines.join("\n")).toEqual([1, true]);
+    expect(policyRepo.stopped(t.db)).toBeDefined();
+  });
+
   // qos-set, qos-on and a priority on the test device, ready for priority-off.
   async function prioritised() {
     await start();
