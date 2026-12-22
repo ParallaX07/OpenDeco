@@ -189,6 +189,9 @@ function judge({ router, host, onu }: Inputs): DiagCheck[] {
   // No answer from the PPPoE server and no address: the cable to the ONU, the ONU or the ISP.
   const noReply =
     !v4?.ip_info?.ip && (masterMsg === PPPOE_NO_REPLY_MSG || v4?.error_code === PPPOE_NO_REPLY);
+  // Our M4 reads "plugged" with the ONU cable pulled out, so while there is no session the
+  // port's state says nothing about the cable.
+  const portUnproven = noReply || (!!v4 && !v4.ip_info?.ip && v4.dial_status !== "connected");
 
   // --- 1 Panel host link ---
   {
@@ -352,12 +355,10 @@ function judge({ router, host, onu }: Inputs): DiagCheck[] {
           : check(
               "wan_port",
               "wan_port",
-              // Our M4 reads "plugged" with the ONU cable pulled out, so with no reply from the
-              // ISP the port's state says nothing about the cable.
-              noReply ? "unknown" : "pass",
+              portUnproven ? "unknown" : "pass",
               "Deco WAN port",
               `The Deco reports its WAN port as connected${speed ? ` at ${speed} Mb/s` : ""}${
-                noReply ? ". It can say so with the cable pulled out" : ""
+                portUnproven ? ". It can say so with the cable pulled out" : ""
               }`,
               { linkStatus: link, masterMsg, reason: "", speedMbps: speed },
             ),

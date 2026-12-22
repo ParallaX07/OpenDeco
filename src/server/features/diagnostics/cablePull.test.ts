@@ -20,7 +20,7 @@ const variant = (file: string): any =>
   JSON.parse(readFileSync(join(FIXTURES_DIR, "variants", file), "utf8"));
 const fx = loadFixtures();
 
-type Deco = "healthy" | "cable_out" | "silent";
+type Deco = "healthy" | "cable_out" | "cable_out_early" | "silent";
 type Lan = "up" | "lost";
 type Wan = "up" | "down";
 
@@ -33,11 +33,19 @@ function setup() {
     async read(name) {
       asked.push(name);
       if (world.deco === "silent") throw new Error("timed out");
-      const out = world.deco === "cable_out";
+      const early = world.deco === "cable_out_early";
+      const out = world.deco === "cable_out" || early;
       if (name === "IPV6_GET") return variant("0x4006_IPV6_GET.off.json");
-      if (out && name === "INTERNET_GET") return variant("0x400c_INTERNET_GET.cable_out.json");
-      if (out && name === "DEVICE_LIST_GET")
-        return variant("0x400f_DEVICE_LIST_GET.cable_out.json");
+      if (out && name === "INTERNET_GET") {
+        const v = variant("0x400c_INTERNET_GET.cable_out.json");
+        if (early) v.ipv4.error_code = 1;
+        return v;
+      }
+      if (out && name === "DEVICE_LIST_GET") {
+        const v = variant("0x400f_DEVICE_LIST_GET.cable_out.json");
+        if (early) for (const d of v.device_list) d.inet_error_msg = "with_ip_pppoe";
+        return v;
+      }
       const value: any = structuredClone(fx.reads.get(getEntry(name)!.opcode));
       // The satellite on Wi-Fi with a weak signal, as its own list entry says.
       if (out && name === "DEVICE_SIGNAL_LEVEL_LIST_GET") {
@@ -136,6 +144,14 @@ describe("diagnostics over the cable pull", () => {
     expect(back.verdict.title).toBe("Everything checked is working");
     expect(s.asked).toHaveLength(6);
     expect(back.routerStale).toBe(false);
+  });
+
+  it("about 90 s in, before the Deco says there is no reply, the cable still comes first", async () => {
+    // Second pull, 22 Dec 2026 16:34:18: error_code 1, with_ip_pppoe, no WAN IP.
+    const r = await setup().run({ deco: "cable_out_early", wan: "down" });
+    expect(r.verdict).toMatchObject({ layer: "pppoe", title: "No internet session" });
+    expect(r.verdict.advice[0]).toMatch(/cable between the ONU and the main Deco/);
+    expect(r.checks.find((c) => c.id === "wan_port")?.status).toBe("unknown");
   });
 
   it("an unanswered read while pings work shows the old offline state without judging it", async () => {
