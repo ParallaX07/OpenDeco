@@ -156,7 +156,6 @@ describe("the panel's own gate", () => {
     const tries: [string, unknown][] = [
       ["/api/wifi/guest/local-access", { localAccess: true, acknowledged: true }],
       ["/api/wifi/guest/local-access", { localAccess: false }],
-      ["/api/wifi/guest/limit", { enabled: true, downstreamMbps: 20, upstreamMbps: 5 }],
       ["/api/wifi/iot", { enabled: true }],
       ["/api/wifi/iot", { ssid: "Things", password: "things-pass-1" }],
       ["/api/wifi/eco", { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
@@ -181,12 +180,20 @@ describe("the panel's own gate", () => {
     expect(ctx.deco.sent).toEqual([]);
   });
 
+  it("sends the guest limit, which our M4 has taken", async () => {
+    const ctx = await mk({ asPanel: true });
+    const body = { enabled: true, downstreamMbps: 20, upstreamMbps: 5 };
+    expect((await ctx.post("/api/wifi/guest/limit", body)).status).toBe(202);
+    await ctx.gate.settled();
+    expect(ctx.deco.sent).toHaveLength(1);
+  });
+
   it("says in the view which shapes are verified, and reports the current values", async () => {
     const ctx = await mk({ asPanel: true });
     const view = wifiViewSchema.parse(await (await ctx.api("/api/wifi")).json());
     expect(view.verified).toEqual({
       guestAccess: false,
-      guestLimit: false,
+      guestLimit: true,
       iot: false,
       scheduleOff: false,
       scheduleOn: false,

@@ -46,9 +46,9 @@ export const WIRELESS_SHAPE_GRADES: Readonly<Record<WirelessShape, Grade>> = {
   "guest-enable": "m4-verified",
   "guest-text": "m4-verified",
   "guest-duration": "m4-verified",
-  // docs/protocol/wifi.md "Additions 2026-12-22" A-C: never sent to our M4.
+  "guest-limit": "m4-verified", // jobs 87-89, 2026-12-22
+  // docs/protocol/wifi.md "Additions 2026-12-22" A and C: never sent to our M4.
   "guest-access": "inferred",
-  "guest-limit": "inferred",
   iot: "upstream-verified", // Atlantis on an M5
   "main-text": "m4-verified",
   "main-security": "inferred", // wpa2 <-> wpa2+wpa not run
