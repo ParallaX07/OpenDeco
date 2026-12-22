@@ -121,6 +121,7 @@ describe("registry", () => {
           "ROUTE_STATIC_REMOVE",
           "DHCP_SET",
           "NICKNAME_SET",
+          "NETWORK_OPTIMIZATION_OPTIMIZE",
         ].includes(w.name)
           ? "m4-verified"
           : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).
@@ -137,7 +138,6 @@ describe("registry", () => {
                 "CLIENT_ISOLATION_SET",
                 "CLIENT_LIST_REMOVE",
                 "WPS_SET",
-                "NETWORK_OPTIMIZATION_OPTIMIZE",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",

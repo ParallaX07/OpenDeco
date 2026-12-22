@@ -620,7 +620,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
         confirm: "optimize",
         effect: "optimize",
       },
-      "inferred",
+      "m4-verified",
     ),
     noBody: true,
   },

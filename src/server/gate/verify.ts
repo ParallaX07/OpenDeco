@@ -87,11 +87,13 @@ export function leafPaths(params: unknown, prefix = ""): string[] {
 
 // The radio, host, guest and IoT fields that differ between two WIRELESS_GET reads, for a write
 // that should leave them alone (Optimize). Names only, never values (passwords are among them).
+// `guest.remain_time` counts by itself, so it says nothing.
 export function otherWifiChanges(before: unknown, after: unknown): string[] {
   const paths = new Set([...leafPaths(before), ...leafPaths(after)]);
   return [...paths].filter(
     (p) =>
       /^[^.]+\.(radio|host|guest|iot)\./.test(p) &&
+      !p.endsWith(".guest.remain_time") &&
       !sameAt(p, getPath(before, p), getPath(after, p)),
   );
 }

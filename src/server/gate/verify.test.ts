@@ -1,5 +1,5 @@
-import { expect, it } from "vite-plus/test";
-import { getPath, pickPaths } from "./verify.ts";
+import { describe, expect, it } from "vite-plus/test";
+import { getPath, otherWifiChanges, pickPaths } from "./verify.ts";
 
 const read = {
   client_list: [
@@ -29,4 +29,14 @@ it("counts a list with #, and an absent list as empty", () => {
   expect(getPath({ max_count: 5 }, "client_list.#")).toBe(0);
   expect(getPath({ client_list: "x" }, "client_list.#")).toBeUndefined();
   expect(getPath(undefined, "client_list.#")).toBeUndefined();
+});
+
+describe("otherWifiChanges", () => {
+  it("names a changed guest field, but not the guest timer that counts by itself", () => {
+    const read = (enable: boolean, remain_time: number) => ({
+      band2_4: { guest: { enable, remain_time }, backhaul: { channel: remain_time } },
+    });
+    expect(otherWifiChanges(read(false, -783504), read(false, -783700))).toEqual([]);
+    expect(otherWifiChanges(read(false, 1), read(true, 2))).toEqual(["band2_4.guest.enable"]);
+  });
 });
