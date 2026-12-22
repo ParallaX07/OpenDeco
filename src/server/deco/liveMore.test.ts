@@ -160,6 +160,28 @@ describe("runMore", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
+  it("qos-writeback sends the user's own QoS back unchanged, and only that", async () => {
+    await start();
+    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
+    Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
+    const other = await run("qos-writeback", { down: "150", up: "100" });
+    expect([other.exitCode, other.sent, jobs().length]).toEqual([1, false, 0]);
+    // Keep and revert both leave it on at the same rates.
+    for (const answer of ["keep", "revert"]) {
+      const r = await run("qos-writeback", { down: "150", up: "150", ask: async () => answer });
+      expect(r.exitCode, lines.join("\n")).toBe(0);
+      expect(r.body!.params).toMatchObject(own);
+      expect(fake!.readState(0x4219)).toMatchObject(own);
+    }
+    // Priority then needs no qos-set or qos-on, and the QoS setting stays as it was.
+    const hash = macHash(DEVICE);
+    expect((await run("priority-on", { macHash: hash })).exitCode, lines.join("\n")).toBe(0);
+    expect((await run("priority-off", { macHash: hash })).exitCode, lines.join("\n")).toBe(0);
+    expect(fake!.readState(0x4219)).toMatchObject(own);
+    expect(policyRepo.stopped(t.db)).toBeUndefined();
+  }, 20_000);
+
   // qos-set, qos-on and a priority on the test device, ready for priority-off.
   async function prioritised() {
     await start();

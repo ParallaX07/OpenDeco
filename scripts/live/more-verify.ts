@@ -10,6 +10,8 @@
 //       printed: the report holds names and MACs, and no copy of it is saved.
 //   qos-set --down <Mbps> --up <Mbps>   (rates with QoS off; the Deco then remembers that a
 //       bandwidth is set, which cannot be undone)
+//   qos-writeback --down <Mbps> --up <Mbps>   (sends back what the Deco holds: the rates name
+//       what the user confirmed, and any other value on the Deco is refused)
 //   qos-on | qos-off   (qos-off only after this script's qos-on)
 //   priority-on --mac-hash <h> | priority-off --mac-hash <h>   (1 hour; a dry run of priority-on
 //       without --mac-hash lists the connected devices with their hashes; needs QoS on). Pick a
@@ -63,6 +65,7 @@ export const STEPS = [
   "report-writeback",
   "report-off",
   "report-on",
+  "qos-writeback",
   "qos-set",
   "qos-on",
   "qos-off",
@@ -136,7 +139,8 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
   const send = deps.confirm === step;
   const down = Number(deps.down);
   const up = Number(deps.up);
-  if (step === "qos-set" && !(down >= 1 && down <= 1000 && up >= 1 && up <= 1000)) {
+  const ratesGiven = step === "qos-set" || step === "qos-writeback";
+  if (ratesGiven && !(down >= 1 && down <= 1000 && up >= 1 && up <= 1000)) {
     return refuse("pass --down <Mbps> --up <Mbps>, each 1 to 1000.");
   }
   const area = step.split("-")[0] as "report" | "qos" | "priority";
@@ -261,6 +265,21 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
       } else {
         const why = asRecorded(ROWS.qos, bandwidth.enable);
         if (why) return why;
+        if (step === "qos-writeback") {
+          const { enable, upstream_bandwidth, downstream_bandwidth } = bandwidth;
+          const same = upstream_bandwidth === up * 1024 && downstream_bandwidth === down * 1024;
+          if (!bandwidthIsSet(bandwidth) || !same) {
+            return "the Deco's rates are not the ones given: ask the user before changing anything";
+          }
+          return {
+            body: buildBandwidth(bandwidth, {
+              enable,
+              up: upstream_bandwidth,
+              down: downstream_bandwidth,
+            }),
+            run: () => setBandwidth(qosDeps, { enable, confirm: QOS_CONFIRM }, { writeBack: true }),
+          };
+        }
         if (bandwidth.enable) return "QoS is already on";
       }
       if ((step !== "qos-set" || bandwidthIsSet(bandwidth)) && !ourRates(bandwidth)) {
