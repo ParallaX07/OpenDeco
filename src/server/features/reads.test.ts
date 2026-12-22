@@ -57,6 +57,26 @@ describe("reads cache and invalidate", () => {
     expect((await normal).value).toBe("v");
   });
 
+  it("with nothing cached, waits for a login under way; a real wait still fails", async () => {
+    const sess = { status: () => ({ state: "reconnect_wait", retryAt: 9 }) as never };
+    let refuse = false;
+    const port: RouterPort = {
+      read: async () => {
+        if (refuse) throw new SessionUnavailableError("reconnect_wait", "waiting", 9);
+        return "v";
+      },
+      write: async () => undefined,
+    };
+    const reads = createReads({ port, session: sess, now: () => 0 });
+    expect(await reads.get("X")).toMatchObject({ value: "v", stale: false });
+    // Cached: served at once, as stale.
+    refuse = true;
+    expect(await reads.get("X")).toMatchObject({ value: "v", stale: true });
+    await expect(reads.get("Y")).rejects.toMatchObject({ state: "reconnect_wait" });
+    refuse = false;
+    expect((await reads.get("Y")).value).toBe("v");
+  });
+
   it("a dropped entry served from the port's cache keeps the time it was really read", async () => {
     let locked = false;
     const raw: RouterPort = { read: async () => "v", write: async () => undefined };

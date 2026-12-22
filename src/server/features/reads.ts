@@ -98,7 +98,10 @@ export function createReads(deps: {
       return { value, readAt, stale: false };
     } catch (err) {
       // A dead link is no reason to hold back a reader that may log in.
-      if (!existingLinkOnly || !(err instanceof SessionUnavailableError)) failedAt.set(name, now());
+      const waited = err instanceof SessionUnavailableError && err.state === "reconnect_wait";
+      if (!waited && !(existingLinkOnly && err instanceof SessionUnavailableError)) {
+        failedAt.set(name, now());
+      }
       const st = session.status();
       const state = err instanceof SessionUnavailableError ? err.state : st.state;
       log.warn(`read ${name} failed`, err instanceof Error ? err.name : "error");
@@ -134,7 +137,10 @@ export function createReads(deps: {
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       // An unusable session serves the cache as stale, never as fresh.
       const st = session.status();
-      if (!READABLE.has(st.state)) return fallback(name, st.state, st.retryAt);
+      // "reconnect_wait" is also the state while a login is under way. With nothing cached, queue
+      // behind that login: the session itself refuses (no second attempt) when it is a real wait.
+      const queue = st.state === "reconnect_wait" && !e;
+      if (!READABLE.has(st.state) && !queue) return fallback(name, st.state, st.retryAt);
       if (e && t - e.readAt < ttl && e.readAt >= since)
         return { value: e.value, readAt: e.readAt, stale: false };
       const pending = inflight.get(name);
