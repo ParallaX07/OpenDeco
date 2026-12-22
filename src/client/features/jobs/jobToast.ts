@@ -1,5 +1,6 @@
 import { DONE_LINGER_MS } from "@shared/polling";
 import type { JobView } from "@shared/schemas/jobs";
+import { REBOOT_UNPROVEN } from "@shared/schemas/nodes";
 import { toast } from "sonner";
 
 // What each write is called on screen; registry names are internal.
@@ -18,10 +19,18 @@ const WRITE_LABEL: Record<string, string> = {
   IP_RESERVATION_LIST_ADD: "Add reservation",
   IP_RESERVATION_MODIFY: "Edit reservation",
   IP_RESERVATION_LIST_REMOVE: "Remove reservation",
+  NICKNAME_SET: "Location",
+  DEVICE_LIST_REBOOT: "Reboot",
+  REBOOT_SCHEDULE_SET: "Reboot Schedule",
 };
 
 export function jobText(job: JobView, secondsLeft: number | null): string {
   const what = WRITE_LABEL[job.name] ?? job.name;
+  // A reboot's waits are not a countdown to a retry, and it has nothing to verify.
+  if (job.name === "DEVICE_LIST_REBOOT") {
+    if (job.state === "router_busy") return `${what}: waiting for the Deco to come back`;
+    if (job.state === "done") return `${what}: ${job.error ?? "the Deco is back online"}`;
+  }
   switch (job.state) {
     case "queued":
       return `${what}: waiting for its turn`;
@@ -154,6 +163,10 @@ export function showJobToast(
   }
   switch (job.state) {
     case "done":
+      if (job.error?.startsWith(REBOOT_UNPROVEN)) {
+        toast.warning(text, { id, duration: Infinity, closeButton: true, onDismiss: onClose });
+        return;
+      }
       toast.success(text, { id, duration: DONE_LINGER_MS, closeButton: false });
       return;
     case "restored":

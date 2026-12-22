@@ -271,6 +271,17 @@ const values = {
   // "Release for the app" pauses the panel's polling and logins for this long.
   releaseForAppPauseMs: 10 * MINUTE,
 
+  // --- Watching a satellite reboot (docs/protocol/nodes.md) ---
+  // The node list is read at the fast loop's floor, never faster.
+  rebootWatchPollMs: 30 * SECOND,
+  // Connected on this many reads in a row after being away.
+  rebootStablePolls: 2,
+  // No sooner than this after the send does a connected node count as back: upstream's X60
+  // returned at about 2 min and dropped again (docs/protocol/nodes.md).
+  rebootSettleMs: 5 * MINUTE,
+  // Longest the job waits before it gives up and stops writes.
+  rebootWatchMaxMs: 10 * MINUTE,
+
   // --- Login lock ---
   // ceiling: one failed Deco login sets the lock; there is deliberately NO
   // auto-expiry. It is persisted in SQLite and cleared only when the user

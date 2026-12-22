@@ -14,6 +14,13 @@ import {
   classifyVlanParams,
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
+import {
+  SCHEDULE_SHAPE_GRADES,
+  classifySchedule,
+  possibleScheduleShapes,
+  nicknameProblem,
+  rebootProblem,
+} from "./nodeBody.ts";
 import { LAN_SHAPE_GRADES, classifyDhcpParams, classifyLanIpParams } from "./lanBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
 
@@ -133,11 +140,37 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       `"${entry.name}" body refused: only {"ddns_status":false} (turn DDNS off) is ever sent`,
     );
   }
+  // Node writes: each body is one whole template (gate/nodeBody.ts), whatever the caller allows.
+  const schedule =
+    entry.name === "REBOOT_SCHEDULE_SET" ? classifySchedule(input.params) : undefined;
+  const nodeProblem =
+    entry.name === "NICKNAME_SET"
+      ? nicknameProblem(input.params)
+      : entry.name === "DEVICE_LIST_REBOOT"
+        ? rebootProblem(input.params)
+        : schedule?.kind === "refused"
+          ? schedule.why
+          : null;
+  if (nodeProblem) {
+    throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${nodeProblem}`);
+  }
   const unverifiable = entry.grade === "absent" || entry.grade === "rejected";
   if (unverifiable || (entry.grade !== "m4-verified" && !input.allowUnverified)) {
     throw new GateRefusedError(
       "unverified",
       `"${entry.name}" is ${entry.grade}, below m4-verified`,
+    );
+  }
+  if (
+    schedule?.kind === "ok" &&
+    !possibleScheduleShapes(schedule.shape).some(
+      (s) => SCHEDULE_SHAPE_GRADES[s] === "m4-verified",
+    ) &&
+    !input.allowUnverified
+  ) {
+    throw new GateRefusedError(
+      "unverified",
+      `${entry.name} shape ${schedule.shape} is below m4-verified`,
     );
   }
   // The three Advanced WAN writes (checked before the guarded tier, so a body that could never

@@ -5,6 +5,7 @@
 
 import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
+import { SCHEDULE_SHAPE_GRADES, classifySchedule, possibleScheduleShapes } from "./nodeBody.ts";
 import {
   ADVANCED_SHAPE_GRADES,
   classifyMacCloneParams,
@@ -41,6 +42,15 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
     return cls.kind === "guest"
       ? weak(cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified"))
       : null;
+  }
+  if (name === "REBOOT_SCHEDULE_SET") {
+    const cls = classifySchedule(params);
+    if (cls.kind === "refused") return `${name} body refused: ${cls.why}`;
+    // A write-back cannot be told from the body alone; the gate checks it against the read.
+    const ok = possibleScheduleShapes(cls.shape).some(
+      (s) => SCHEDULE_SHAPE_GRADES[s] === "m4-verified",
+    );
+    return weak(ok ? [] : [cls.shape]);
   }
   if (name === "IPV6_SET") return weak(weakIpv6Shapes(params));
   return null;

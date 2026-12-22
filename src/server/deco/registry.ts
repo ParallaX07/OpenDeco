@@ -46,6 +46,9 @@ export type RegistryEntry = {
   // write, as its own job) on a failed connectivity check, Revert or no answer.
   // Needs a restore body even when the write is disruptive.
   rollback?: boolean;
+  // Writes only. "reboot": the write changes no setting, so there is nothing to read back or
+  // restore. The gate sends it once, never resends, and judges it by the node list (jobs.ts).
+  effect?: "reboot";
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -54,6 +57,9 @@ export type RegistryEntry = {
   params?: readonly Readonly<Record<string, unknown>>[];
   // Reads the app waits longer for: the limits.ts value that replaces requestTimeoutMs.
   timeout?: "securityRuleListTimeoutMs";
+  // Reads left out of live:snapshot's default run (slow, personal data, or no use as undo
+  // data): read only when named with --only or when a screen asks.
+  onDemand?: true;
 };
 
 const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEntry => ({
@@ -177,18 +183,21 @@ export const REGISTRY: readonly RegistryEntry[] = [
 
   // --- Parity reads answered on our M4 (live:sweep, 2026-12-22). Fixed bodies from the app's
   // beans (3.10.795); the session wraps them as the app does, {config_version, params}. ---
-  // Monthly Report holds per-client usage: read it when a screen asks, never in a poll loop.
-  read("MONTHLY_REPORT_GET", 0x40e0),
-  read("MONTHLY_REPORT_MGR_GET", 0x4222),
-  { ...read("SECURITY_CATEGORY_LIST_GET", 0x4201), params: [{ version: 0 }] },
+  // Monthly Report (cloud/message/report) holds client names, MACs and usage: read it when a
+  // screen asks, never in a poll loop.
+  { ...read("MONTHLY_REPORT_GET", 0x40e0), onDemand: true },
+  { ...read("MONTHLY_REPORT_MGR_GET", 0x4222), onDemand: true },
+  { ...read("SECURITY_CATEGORY_LIST_GET", 0x4201), params: [{ version: 0 }], onDemand: true },
   {
     ...read("SECURITY_RULE_LIST_GET", 0x4202),
     params: [{ version: 0 }],
     timeout: "securityRuleListTimeoutMs",
+    onDemand: true,
   },
   // Only the OpenVPN type answers on our M4 (the other three of the app's VPNServerType are
   // refused), so it is the only body the panel can send.
-  { ...read("VPN_SERVER_GET", 0x4361), params: [{ type: "openvpn" }] },
+  // It answered null: no undo data for any write.
+  { ...read("VPN_SERVER_GET", 0x4361), params: [{ type: "openvpn" }], onDemand: true },
 
   // --- Unverified reads (`vp run live:sweep --only <name>` only). ---
   // `cloud/message/read`: not a plain read, it may mark messages as read.
@@ -331,6 +340,37 @@ export const REGISTRY: readonly RegistryEntry[] = [
       reads: ["LAN_IP_GET", "DHCP_GET", "IP_RESERVATION_LIST_GET", "IPV4_GET"],
       confirm: "lan-ip",
       rollback: true,
+    },
+    "inferred",
+  ),
+  // Deco nodes (docs/protocol/nodes.md). All `inferred`: none has run on our M4.
+  // Location: preset, or "custom" plus a base64 name. Cosmetic, restorable.
+  write("NICKNAME_SET", 0x4003, { area: "nodes", reads: ["DEVICE_LIST_GET"] }, "inferred"),
+  // Reboot one Deco or the whole network ({device_list:[{device_id}]}). Guarded, NOT enabled.
+  {
+    ...write(
+      "DEVICE_LIST_REBOOT",
+      0x4016,
+      {
+        area: "reboot",
+        disruptive: true,
+        reads: ["DEVICE_LIST_GET", "CLIENT_LIST_GET", "IPV4_GET"],
+        confirm: "reboot",
+      },
+      "inferred",
+    ),
+    effect: "reboot",
+  },
+  // Reboot Schedule. Guarded, NOT enabled. An enabled schedule reboots the mesh unattended;
+  // the shape is graded per body (gate/nodeBody.ts). Disruptive: a mismatch stops writes.
+  write(
+    "REBOOT_SCHEDULE_SET",
+    0x42e1,
+    {
+      area: "reboot-schedule",
+      disruptive: true,
+      reads: ["REBOOT_SCHEDULE_GET"],
+      confirm: "reboot",
     },
     "inferred",
   ),

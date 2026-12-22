@@ -30,14 +30,18 @@ import { Route as AppMoreInternetIpv4SettingsRouteImport } from './routes/_app.m
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
 import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vlan'
 import { Route as AppMoreLanIpRouteImport } from './routes/_app.more.lan-ip'
+import { Route as AppMoreLedControlRouteImport } from './routes/_app.more.led-control'
 import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
 import { Route as AppMoreNetworkDiagnosticsRouteImport } from './routes/_app.more.network-diagnostics'
 import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
+import { Route as AppMoreRebootScheduleRouteImport } from './routes/_app.more.reboot-schedule'
 import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
 import { Route as AppMoreStaticRoutingRouteImport } from './routes/_app.more.static-routing'
+import { Route as AppMoreSystemRouteImport } from './routes/_app.more.system'
 import { Route as AppMoreUpnpRouteImport } from './routes/_app.more.upnp'
 import { Route as AppMoreWanPortRouteImport } from './routes/_app.more.wan-port'
 import { Route as AppMoreWifiSettingsRouteImport } from './routes/_app.more.wifi-settings'
+import { Route as AppNodesIdRouteImport } from './routes/_app.nodes.$id'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -146,6 +150,11 @@ const AppMoreLanIpRoute = AppMoreLanIpRouteImport.update({
   path: '/more/lan-ip',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreLedControlRoute = AppMoreLedControlRouteImport.update({
+  id: '/more/led-control',
+  path: '/more/led-control',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreMacCloneRoute = AppMoreMacCloneRouteImport.update({
   id: '/more/mac-clone',
   path: '/more/mac-clone',
@@ -162,6 +171,11 @@ const AppMorePortForwardingRoute = AppMorePortForwardingRouteImport.update({
   path: '/more/port-forwarding',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreRebootScheduleRoute = AppMoreRebootScheduleRouteImport.update({
+  id: '/more/reboot-schedule',
+  path: '/more/reboot-schedule',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreSipAlgRoute = AppMoreSipAlgRouteImport.update({
   id: '/more/sip-alg',
   path: '/more/sip-alg',
@@ -170,6 +184,11 @@ const AppMoreSipAlgRoute = AppMoreSipAlgRouteImport.update({
 const AppMoreStaticRoutingRoute = AppMoreStaticRoutingRouteImport.update({
   id: '/more/static-routing',
   path: '/more/static-routing',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreSystemRoute = AppMoreSystemRouteImport.update({
+  id: '/more/system',
+  path: '/more/system',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreUpnpRoute = AppMoreUpnpRouteImport.update({
@@ -185,6 +204,11 @@ const AppMoreWanPortRoute = AppMoreWanPortRouteImport.update({
 const AppMoreWifiSettingsRoute = AppMoreWifiSettingsRouteImport.update({
   id: '/more/wifi-settings',
   path: '/more/wifi-settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppNodesIdRoute = AppNodesIdRouteImport.update({
+  id: '/nodes/$id',
+  path: '/nodes/$id',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -208,14 +232,18 @@ export interface FileRoutesByFullPath {
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
+  '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/more/system': typeof AppMoreSystemRoute
   '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/nodes/$id': typeof AppNodesIdRoute
   '/more/': typeof AppMoreIndexRoute
 }
 export interface FileRoutesByTo {
@@ -238,14 +266,18 @@ export interface FileRoutesByTo {
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
+  '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/more/system': typeof AppMoreSystemRoute
   '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/nodes/$id': typeof AppNodesIdRoute
   '/more': typeof AppMoreIndexRoute
 }
 export interface FileRoutesById {
@@ -270,14 +302,18 @@ export interface FileRoutesById {
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
   '/_app/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/_app/more/lan-ip': typeof AppMoreLanIpRoute
+  '/_app/more/led-control': typeof AppMoreLedControlRoute
   '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
   '/_app/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
   '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
+  '/_app/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
   '/_app/more/static-routing': typeof AppMoreStaticRoutingRoute
+  '/_app/more/system': typeof AppMoreSystemRoute
   '/_app/more/upnp': typeof AppMoreUpnpRoute
   '/_app/more/wan-port': typeof AppMoreWanPortRoute
   '/_app/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/_app/nodes/$id': typeof AppNodesIdRoute
   '/_app/more/': typeof AppMoreIndexRoute
 }
 export interface FileRouteTypes {
@@ -302,14 +338,18 @@ export interface FileRouteTypes {
     | '/more/internet-ipv6'
     | '/more/iptv-vlan'
     | '/more/lan-ip'
+    | '/more/led-control'
     | '/more/mac-clone'
     | '/more/network-diagnostics'
     | '/more/port-forwarding'
+    | '/more/reboot-schedule'
     | '/more/sip-alg'
     | '/more/static-routing'
+    | '/more/system'
     | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
+    | '/nodes/$id'
     | '/more/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -332,14 +372,18 @@ export interface FileRouteTypes {
     | '/more/internet-ipv6'
     | '/more/iptv-vlan'
     | '/more/lan-ip'
+    | '/more/led-control'
     | '/more/mac-clone'
     | '/more/network-diagnostics'
     | '/more/port-forwarding'
+    | '/more/reboot-schedule'
     | '/more/sip-alg'
     | '/more/static-routing'
+    | '/more/system'
     | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
+    | '/nodes/$id'
     | '/more'
   id:
     | '__root__'
@@ -363,14 +407,18 @@ export interface FileRouteTypes {
     | '/_app/more/internet-ipv6'
     | '/_app/more/iptv-vlan'
     | '/_app/more/lan-ip'
+    | '/_app/more/led-control'
     | '/_app/more/mac-clone'
     | '/_app/more/network-diagnostics'
     | '/_app/more/port-forwarding'
+    | '/_app/more/reboot-schedule'
     | '/_app/more/sip-alg'
     | '/_app/more/static-routing'
+    | '/_app/more/system'
     | '/_app/more/upnp'
     | '/_app/more/wan-port'
     | '/_app/more/wifi-settings'
+    | '/_app/nodes/$id'
     | '/_app/more/'
   fileRoutesById: FileRoutesById
 }
@@ -528,6 +576,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreLanIpRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/led-control': {
+      id: '/_app/more/led-control'
+      path: '/more/led-control'
+      fullPath: '/more/led-control'
+      preLoaderRoute: typeof AppMoreLedControlRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/mac-clone': {
       id: '/_app/more/mac-clone'
       path: '/more/mac-clone'
@@ -549,6 +604,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMorePortForwardingRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/reboot-schedule': {
+      id: '/_app/more/reboot-schedule'
+      path: '/more/reboot-schedule'
+      fullPath: '/more/reboot-schedule'
+      preLoaderRoute: typeof AppMoreRebootScheduleRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/sip-alg': {
       id: '/_app/more/sip-alg'
       path: '/more/sip-alg'
@@ -561,6 +623,13 @@ declare module '@tanstack/react-router' {
       path: '/more/static-routing'
       fullPath: '/more/static-routing'
       preLoaderRoute: typeof AppMoreStaticRoutingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/system': {
+      id: '/_app/more/system'
+      path: '/more/system'
+      fullPath: '/more/system'
+      preLoaderRoute: typeof AppMoreSystemRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/upnp': {
@@ -582,6 +651,13 @@ declare module '@tanstack/react-router' {
       path: '/more/wifi-settings'
       fullPath: '/more/wifi-settings'
       preLoaderRoute: typeof AppMoreWifiSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/nodes/$id': {
+      id: '/_app/nodes/$id'
+      path: '/nodes/$id'
+      fullPath: '/nodes/$id'
+      preLoaderRoute: typeof AppNodesIdRouteImport
       parentRoute: typeof AppRoute
     }
   }
@@ -606,14 +682,18 @@ interface AppRouteChildren {
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
   AppMoreIptvVlanRoute: typeof AppMoreIptvVlanRoute
   AppMoreLanIpRoute: typeof AppMoreLanIpRoute
+  AppMoreLedControlRoute: typeof AppMoreLedControlRoute
   AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
   AppMoreNetworkDiagnosticsRoute: typeof AppMoreNetworkDiagnosticsRoute
   AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
+  AppMoreRebootScheduleRoute: typeof AppMoreRebootScheduleRoute
   AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
   AppMoreStaticRoutingRoute: typeof AppMoreStaticRoutingRoute
+  AppMoreSystemRoute: typeof AppMoreSystemRoute
   AppMoreUpnpRoute: typeof AppMoreUpnpRoute
   AppMoreWanPortRoute: typeof AppMoreWanPortRoute
   AppMoreWifiSettingsRoute: typeof AppMoreWifiSettingsRoute
+  AppNodesIdRoute: typeof AppNodesIdRoute
   AppMoreIndexRoute: typeof AppMoreIndexRoute
 }
 
@@ -636,14 +716,18 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
   AppMoreIptvVlanRoute: AppMoreIptvVlanRoute,
   AppMoreLanIpRoute: AppMoreLanIpRoute,
+  AppMoreLedControlRoute: AppMoreLedControlRoute,
   AppMoreMacCloneRoute: AppMoreMacCloneRoute,
   AppMoreNetworkDiagnosticsRoute: AppMoreNetworkDiagnosticsRoute,
   AppMorePortForwardingRoute: AppMorePortForwardingRoute,
+  AppMoreRebootScheduleRoute: AppMoreRebootScheduleRoute,
   AppMoreSipAlgRoute: AppMoreSipAlgRoute,
   AppMoreStaticRoutingRoute: AppMoreStaticRoutingRoute,
+  AppMoreSystemRoute: AppMoreSystemRoute,
   AppMoreUpnpRoute: AppMoreUpnpRoute,
   AppMoreWanPortRoute: AppMoreWanPortRoute,
   AppMoreWifiSettingsRoute: AppMoreWifiSettingsRoute,
+  AppNodesIdRoute: AppNodesIdRoute,
   AppMoreIndexRoute: AppMoreIndexRoute,
 }
 

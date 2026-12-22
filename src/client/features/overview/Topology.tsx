@@ -1,4 +1,5 @@
 import type { NodeView } from "@shared/schemas/overview";
+import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Cable, Globe, Wifi } from "lucide-react";
 
@@ -25,7 +26,12 @@ function backhaulLabel(n: NodeView): string {
 // lines), and the Main tag or a same-height spacer.
 function NodeCard({ node }: { node: NodeView }) {
   return (
-    <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+    <Link
+      to="/nodes/$id"
+      params={{ id: node.id }}
+      aria-label={`${node.name}: details`}
+      className="flex min-w-0 flex-col items-center gap-1 rounded-xl text-center outline-none focus-visible:ring-2 focus-visible:ring-brand"
+    >
       <div className="relative">
         <Unit online={node.online} />
         <Badge
@@ -43,7 +49,7 @@ function NodeCard({ node }: { node: NodeView }) {
           Main
         </Badge>
       ) : null}
-    </div>
+    </Link>
   );
 }
 

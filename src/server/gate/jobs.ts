@@ -76,6 +76,14 @@ import {
   type HostNet,
 } from "./lanBody.ts";
 import { RE_ENTER_PASSWORD, pppoeBefore, pppoeProblem, type PppoeBefore } from "./pppoeCheck.ts";
+import {
+  SCHEDULE_SHAPE_GRADES,
+  ledUnverifiedKeys,
+  scheduleShape,
+  nicknameProblem,
+} from "./nodeBody.ts";
+import { MAIN_REBOOT_REASON, REBOOT_UNPROVEN } from "../../shared/schemas/nodes.ts";
+import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
 
@@ -118,7 +126,7 @@ export type WriteSpec = {
   // request and the one verified. A failure after the first was acknowledged sends the
   // snapshot back at once (rollback writes) or stops writes.
   leadRequests?: WriteBody[];
-  // Changed-field paths in the read result. Each is compared with the same path
+  // Changed-field paths (empty only for a registry `effect: "reboot"` write). Each is compared with the same path
   // in body.params unless `expected` gives the value (e.g. base64 text).
   paths: string[];
   expected?: Record<string, unknown>;
@@ -285,6 +293,8 @@ export function createGate(deps: GateDeps): Gate {
   const now = deps.now ?? Date.now;
   // Jobs this gate runs. Any other job in flight belongs to another process.
   const owned = new Set<number>();
+  // A queued or watched reboot: no other write is taken until it has settled.
+  let rebootJob: number | null = null;
   // Work that follows a revert or a late-landing watch (the connectivity check, the watch's reads)
   // after the job rows are final: a speed test must not start during it either.
   let tailWork = 0;
@@ -1031,6 +1041,12 @@ export function createGate(deps: GateDeps): Gate {
   async function execute(id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> {
     let job = writeJobsRepo.get(db, id)!;
     if (!NEVER_SENT.includes(job.state)) {
+      // A reboot has nothing to read back: a restart in between leaves its outcome unknown.
+      if (getEntry(job.name)?.effect === "reboot") {
+        return fail(job, "a restart interrupted the reboot job; nothing was re-sent", {
+          stop: true,
+        });
+      }
       // A restart between the requests of one job: never assume nothing was sent.
       if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
         return partway(job, "a restart interrupted it between its requests");
@@ -1215,6 +1231,37 @@ export function createGate(deps: GateDeps): Gate {
         );
       }
     }
+    if (job.name === "AUTO_LED_SET" && !deps.allowUnverified) {
+      // Against the Deco's own fresh read: only the night-mode switch has run on our M4.
+      const other = ledUnverifiedKeys((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      if (other.length > 0) {
+        return fail(job, `AUTO_LED_SET changing ${other.join(", ")} is below m4-verified`);
+      }
+    }
+    if (job.name === "REBOOT_SCHEDULE_SET" && !deps.allowUnverified) {
+      // Against the Deco's own fresh read: only an exact echo of it is a write-back.
+      const shape = scheduleShape((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      if (!shape || SCHEDULE_SHAPE_GRADES[shape] !== "m4-verified") {
+        return fail(job, `REBOOT_SCHEDULE_SET shape ${shape ?? "unknown"} is below m4-verified`);
+      }
+    }
+    if (entry.effect === "reboot") {
+      // Against the Deco's own fresh read: every target is listed and connected now.
+      const nodes = deviceListResultSchema.parse(snapshot).device_list;
+      // ceiling: the main Deco is never rebooted from here, because nothing would hold other
+      // writes while it is away (the session drops and its host key may change). A persisted
+      // hold on writes until the main Deco is seen back would lift this.
+      const mains = nodes.filter((n) => n.role === "master").map((n) => n.device_id);
+      if (mains.length === 0 || rebootTargets(job).some((id) => mains.includes(id))) {
+        return fail(job, `${MAIN_REBOOT_REASON} Nothing sent.`);
+      }
+      const off = rebootTargets(job).filter(
+        (id) => nodes.find((n) => n.device_id === id)?.group_status !== "connected",
+      );
+      if (off.length > 0) {
+        return fail(job, "a Deco to reboot is not connected (or not listed); nothing sent");
+      }
+    }
     if (!spec.allowNewKeys && paths.some((p) => getPath(snapshot, p) === undefined)) {
       return fail(job, "the snapshot read lacks a changed field");
     }
@@ -1231,6 +1278,11 @@ export function createGate(deps: GateDeps): Gate {
               ...(spec.restoreWrite && { write: spec.restoreWrite }),
             });
           })();
+    if (job.name === "NICKNAME_SET" && restoreJson) {
+      // Built from this snapshot, which may be newer than the read the caller checked.
+      const why = nicknameProblem(parseRestore(restoreJson).body?.params);
+      if (why) return fail(job, `the undo for this change would be refused (${why}); nothing sent`);
+    }
     // A watched write is sent only when its undo would pass the gate too (grade, shape,
     // word): a revert the policy refuses would leave the change in place.
     // A revert that turns IPv6 on is never automatic; the user's Revert is checked then.
@@ -1281,7 +1333,64 @@ export function createGate(deps: GateDeps): Gate {
         return partway(job, `request ${i + 1} of ${requests.length} got no clear answer`);
       }
     }
+    if (entry.effect === "reboot") return awaitReboot(job);
     return confirm(job, false, spec);
+  }
+
+  const rebootTargets = (job: WriteJobRow): string[] =>
+    (
+      (JSON.parse(job.requestJson) as WriteBody).params as { device_list: { device_id: string }[] }
+    ).device_list.map((d) => d.device_id);
+
+  // A reboot changes no setting: the ACK is not proof, and there is nothing to read back or put
+  // back. Never resent. Only satellites get this far. They are watched on the node list, at the
+  // fast loop's pace, until they are connected again no sooner than rebootSettleMs after the send
+  // (a Deco can come back briefly and drop again); still being online is not a failure, but a
+  // reboot never seen is reported as unproven.
+  async function awaitReboot(start: WriteJobRow): Promise<WriteJobRow> {
+    let job = start;
+    const done = (note: string | null) => {
+      const row = update(job.id, { state: "done", busyUntil: null, error: note });
+      audit(row, note ? `done: ${note}` : "done", {}, {});
+      return row;
+    };
+    // No ACK: it may or may not be restarting. Never sent again, and writes stop.
+    if (job.requestsSent < 1) {
+      return fail(
+        job,
+        "the reboot got no clear answer; the Deco may be restarting; it is not sent again",
+        { stop: true },
+      );
+    }
+    const ids = rebootTargets(job);
+    job = update(job.id, { state: "router_busy", busyUntil: now() + limits.rebootWatchMaxMs });
+    const from = now();
+    let away = false;
+    let back = 0;
+    while (now() - from < limits.rebootWatchMaxMs) {
+      await new Promise((resolve) => setTimeout(resolve, limits.rebootWatchPollMs));
+      let up: boolean;
+      try {
+        const nodes = deviceListResultSchema.parse(await port.read("DEVICE_LIST_GET")).device_list;
+        up = ids.every((id) => nodes.find((n) => n.device_id === id)?.group_status === "connected");
+      } catch (err) {
+        if (fatalWait(err)) return fail(job, err, { stop: true });
+        back = 0;
+        continue;
+      }
+      if (!up) {
+        away = true;
+        back = 0;
+        continue;
+      }
+      back += 1;
+      if (back >= limits.rebootStablePolls && now() - from >= limits.rebootSettleMs) {
+        return done(away ? null : `${REBOOT_UNPROVEN}the Deco was not seen to go offline`);
+      }
+    }
+    return fail(job, "the reboot was sent but the Deco has not come back online; check it", {
+      stop: true,
+    });
   }
 
   const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {
@@ -1295,6 +1404,7 @@ export function createGate(deps: GateDeps): Gate {
       job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
+      if (rebootJob === id) rebootJob = null;
       // A refused or failed job never keeps a PPPoE password in memory.
       sendBodies.delete(id);
     }
@@ -1323,6 +1433,9 @@ export function createGate(deps: GateDeps): Gate {
     // Gate-internal: only the gate's own revert names the job it undoes.
     if (!internal && spec.rollbackOf !== undefined) {
       throw new GateRefusedError("bad_spec", "rollbackOf is set by the gate only");
+    }
+    if (!internal && rebootJob !== null) {
+      throw new GateRefusedError("busy", `job ${rebootJob} is rebooting a Deco; try again after`);
     }
     if (!internal && draining) {
       throw new GateRefusedError("draining", "the run was interrupted: no new writes");
@@ -1369,12 +1482,26 @@ export function createGate(deps: GateDeps): Gate {
 
   function submitNow(spec: WriteSpec): Submitted {
     const entry = policyFor(spec);
+    const reboot = entry.effect === "reboot";
+    // A reboot is one request with nothing to verify or restore, and never queues behind
+    // another change.
+    if (reboot && (spec.restore || spec.leadRequests || spec.paths.length > 0)) {
+      throw new GateRefusedError("bad_spec", "a reboot takes no paths, restore or lead requests");
+    }
+    if (reboot && (writeJobsRepo.anyActive(db) || tailWork > 0)) {
+      throw new GateRefusedError("busy", "another change is still being applied; try again after");
+    }
+    // The checks against the fresh read look at the main body only, so no other write may lead
+    // with a second body.
+    if (spec.leadRequests?.length && entry.name !== "IPV6_SET") {
+      throw new GateRefusedError("bad_spec", "only IPV6_SET takes lead requests");
+    }
     const params: unknown = spec.body?.params;
     if (
       typeof spec.body?.operation !== "string" ||
       typeof params !== "object" ||
       params === null ||
-      spec.paths.length === 0
+      (spec.paths.length === 0 && !reboot)
     ) {
       throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
     }
@@ -1443,6 +1570,7 @@ export function createGate(deps: GateDeps): Gate {
       throw new GateRefusedError("busy", "another write job is in flight (another process?)");
     }
     owned.add(id);
+    if (reboot) rebootJob = id;
     created.add(id);
     const requests = [...(spec.leadRequests ?? []), spec.body];
     if (!sameValue(stripSnapshotSecrets(requests), requests)) sendBodies.set(id, requests);

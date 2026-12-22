@@ -122,6 +122,34 @@ describe("write gate against the fake Deco", () => {
     expect(fake.stats.writes).toBe(0);
   });
 
+  it("only IPV6_SET takes lead requests: a second body would skip the fresh-read checks", () => {
+    const { gate } = setup();
+    expect(() => gate.submit(ledSpec({ leadRequests: [ledSpec().body] }))).toThrow(
+      /only IPV6_SET takes lead requests/,
+    );
+    expect(fake.stats.writes).toBe(0);
+  });
+
+  it("a location whose undo, built from the gate's own read, is no safe body is not sent", async () => {
+    const { gate } = setup({ enabledAreas: ["nodes"] });
+    const list = loadFixtures().reads.get(0x400f) as { device_list: { device_id: string }[] };
+    const id = list.device_list[0]!.device_id;
+    const job = await gate.submit({
+      area: "nodes",
+      write: "NICKNAME_SET",
+      read: "DEVICE_LIST_GET",
+      body: { operation: "write", params: { device_id: id, nickname: "office" } },
+      paths: [`device_list.[device_id=${id}].nickname`],
+      expected: { [`device_list.[device_id=${id}].nickname`]: "office" },
+      restore: () => ({
+        operation: "write",
+        params: { device_id: id, nickname: "garden" },
+      }),
+    }).finished;
+    expect(job).toMatchObject({ state: "failed", error: expect.stringContaining("the undo") });
+    expect(fake.stats.writes).toBe(0);
+  });
+
   it("every lead request of a job goes through the same policy as its last one", () => {
     const { gate } = setup();
     // not an {operation, params} envelope
@@ -187,9 +215,20 @@ describe("write gate against the fake Deco", () => {
 
   it("AUTO_LED_SET is m4-verified: it goes through the gate without allowUnverified", async () => {
     const { gate } = setup({ allowUnverified: false });
-    const job = await gate.submit(ledSpec()).finished;
+    const night = {
+      operation: "set",
+      params: { ...FIXTURE, enable_night_mode: !FIXTURE.enable_night_mode },
+    };
+    const job = await gate.submit(ledSpec({ body: night, paths: ["enable_night_mode"] })).finished;
     expect(job.state).toBe("done");
     expect(fake.stats.writes).toBe(1);
+  });
+
+  it("AUTO_LED_SET changing anything but the night switch is refused without allowUnverified", async () => {
+    const { gate } = setup({ allowUnverified: false });
+    const job = await gate.submit(ledSpec()).finished;
+    expect(job).toMatchObject({ state: "failed", error: expect.stringContaining("enable") });
+    expect(fake.stats.writes).toBe(0);
   });
 
   it("reads back at once on the same link: no wait, no second login", async () => {

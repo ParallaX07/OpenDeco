@@ -19,7 +19,7 @@ import { EXPECTED_FIRMWARE, REGISTRY } from "./registry.ts";
 import { DecoSession } from "./session.ts";
 import { discover } from "./tdp.ts";
 
-const reads = REGISTRY.filter((e) => e.kind === "read" && e.grade === "m4-read");
+const reads = REGISTRY.filter((e) => e.kind === "read" && e.grade === "m4-read" && !e.onDemand);
 const LIVE = parseEnv({ DECO_MODE: "live" });
 const OP_DEVICES = 0x400f;
 const OP_WAN = 0x4004;
@@ -50,8 +50,9 @@ afterEach(() => {
   sessions.length = 0;
 });
 
-const run = (over: { password?: string; wrap?: (s: DecoSession) => void } = {}) =>
+const run = (over: { password?: string; only?: string[]; wrap?: (s: DecoSession) => void } = {}) =>
   runSnapshot({
+    only: over.only,
     env: LIVE,
     db: t.db,
     outRoot: out,
@@ -84,6 +85,21 @@ describe("live:snapshot (against the fake Deco)", () => {
     expect(lines.join("\n")).toMatch(/DECO_MODE=live/);
     expect(fake.stats.connections).toBe(0);
     expect(fake.stats.tdpRequests).toBe(0);
+  });
+
+  it("leaves the on-demand reads out unless --only names them", async () => {
+    const skipped = [
+      "MONTHLY_REPORT_GET",
+      "MONTHLY_REPORT_MGR_GET",
+      "SECURITY_CATEGORY_LIST_GET",
+      "SECURITY_RULE_LIST_GET",
+      "VPN_SERVER_GET",
+    ];
+    expect(REGISTRY.filter((e) => e.onDemand).map((e) => e.name)).toEqual(skipped);
+    const all = await run();
+    for (const name of skipped) expect(all.summary!.entries[name]).toBeUndefined();
+    const named = await run({ only: ["MONTHLY_REPORT_GET"] });
+    expect(named.summary!.entries).toEqual({ MONTHLY_REPORT_GET: "answered" });
   });
 
   it("reads every m4-read entry over one login, saves each, exports, then releases the session", async () => {

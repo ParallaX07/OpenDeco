@@ -6,7 +6,8 @@ export const deviceListResultSchema = z.looseObject({
   device_list: z.array(
     z.looseObject({
       device_id: z.string().optional(),
-      nickname: z.string().optional(), // base64
+      nickname: z.string().optional(), // preset room key on our M4, or "custom"
+      custom_nickname: z.string().optional(), // base64, only with nickname "custom"
       role: z.string().optional(), // "master" | "slave"
       device_model: z.string().optional(),
       ip: z.string().optional(),

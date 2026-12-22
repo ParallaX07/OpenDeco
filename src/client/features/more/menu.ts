@@ -95,8 +95,8 @@ export const moreMenu = {
   group2: [
     item("connection-notifications", "Connection Notifications", BellOff, "unavailable"),
     item("managers", "Managers", UsersRound, "unavailable"),
-    item("led-control", "LED Control", Lightbulb, "coming"),
-    item("system", "System", Server, "coming"),
+    item("led-control", "LED Control", Lightbulb, "built"),
+    item("system", "System", Server, "built"),
     // Ours, not the app's.
     item("about", "About", Info, "built"),
   ],

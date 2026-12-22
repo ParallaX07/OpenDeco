@@ -19,6 +19,9 @@ export const JOB_END_REFRESH_KEYS = [
   queryKeys.dhcp,
   queryKeys.lanIp,
   queryKeys.wifi,
+  queryKeys.nodes,
+  queryKeys.led,
+  queryKeys.rebootSchedule,
 ] as const;
 
 // The data views refetched after a session action (release, resume, unlock):

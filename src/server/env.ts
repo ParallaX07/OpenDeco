@@ -51,6 +51,9 @@ export const WRITE_AREAS = [
   "ddns",
   "routes",
   "lan",
+  "nodes",
+  "reboot",
+  "reboot-schedule",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 

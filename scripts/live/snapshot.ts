@@ -1,5 +1,5 @@
 // live:snapshot -- ONE login to the real Deco, every `m4-read` registry entry
-// read through RouterPort, each saved to the `snapshots` table (the write
+// (but those marked `onDemand`, read only with --only) read through RouterPort, each saved to the `snapshots` table (the write
 // gate's undo data) and to a redacted JSON export under data/snapshots/<iso>/.
 // Then the session is released (the SSH link closed) and the script exits.
 //
@@ -64,7 +64,7 @@ export type SnapshotDeps = {
   // the fake Deco.
   // `extra` carries singleLogin: true, which the session must be built with.
   makeSession?: (extra: Pick<SessionDeps, "singleLogin">) => DecoSession;
-  // Read only these registered reads (--only); default all m4-read reads.
+  // Read only these registered reads (--only); default all m4-read reads not marked onDemand.
   only?: string[];
   // Folder that receives data/snapshots/<iso>/ (default ./data/snapshots).
   outRoot?: string;
@@ -112,7 +112,10 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     new DecoSession({ db: deps.db, config: sessionConfigFromEnv(deps.env), ...single });
   const port = createLivePort(session);
   const reads = REGISTRY.filter(
-    (e) => e.kind === "read" && e.grade === "m4-read" && (!deps.only || deps.only.includes(e.name)),
+    (e) =>
+      e.kind === "read" &&
+      e.grade === "m4-read" &&
+      (deps.only ? deps.only.includes(e.name) : !e.onDemand),
   ).toSorted((a, b) => a.opcode - b.opcode);
   const redactor = new Redactor();
   const startedAt = now();

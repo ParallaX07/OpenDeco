@@ -30,8 +30,8 @@ Files ported or copied (details in docs/reuse.md):
   Go to TypeScript). The licence text is at https://www.apache.org/licenses/LICENSE-2.0.
 - src/server/deco/transport.ts also follows the ssh2 setup of PedroGrilo/tplink-deco-dashboard
   (server/deco/tmp.ts). Copyright (c) 2026 Pedro Grilo. MIT License.
-- src/server/features/diagnostics/speedtest.ts: the measurement method follows cloudflare/speedtest
-  (BandwidthEngine, defaultConfig), rewritten for Node. Copyright (c) 2023 Cloudflare, Inc. MIT
+- src/server/features/diagnostics/speedtest.ts: the endpoints and the latency method follow
+  cloudflare/speedtest (BandwidthEngine, defaultConfig), rewritten for Node. Copyright (c) 2023 Cloudflare, Inc. MIT
   License. Permission is granted, free of charge, to use, copy, modify and distribute it, provided
   this copyright and permission notice is kept. It is provided "as is", without warranty of any kind.
 - src/server/features/diagnostics/onu/client.ts and parse.ts: the login flow, page names and field

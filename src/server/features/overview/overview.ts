@@ -56,7 +56,7 @@ export async function loadOverview(reads: Reads): Promise<OverviewView> {
       const speed = nodeSpeed.get(id);
       return {
         id,
-        name: nodeName(d.nickname) || id,
+        name: nodeName(d.nickname, d.custom_nickname) || id,
         role: main ? "main" : "satellite",
         model: d.device_model ?? null,
         firmware: d.software_ver ?? null,

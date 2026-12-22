@@ -74,6 +74,27 @@ const listOf = (cur: any, key: string): Rows => (Array.isArray(cur?.[key]) ? cur
 const nextId = (rows: Rows, key: string) =>
   String(Math.max(0, ...rows.map((r) => Number(r[key]) || 0)) + 1);
 export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
+  // Location: the node with that device_id takes the new name (custom_nickname stays if unsent,
+  // as unknown on a real Deco).
+  0x4003: {
+    read: 0x400f,
+    apply: (cur, p) => ({
+      ...cur,
+      device_list: listOf(cur, "device_list").map((n) =>
+        n.device_id === p.device_id ? { ...n, ...p } : n,
+      ),
+    }),
+  },
+  // Reboot: changes no setting; answers the Deco's own estimate (tests drive the rest).
+  0x4016: { read: 0x400f, apply: (cur) => cur, result: () => ({ reboot_time: 90 }) },
+  // Reboot Schedule: replaced whole; the M4 drops `day` in every_day mode.
+  0x42e1: {
+    read: 0x42e0,
+    apply: (_cur, p) => {
+      const { day: _day, ...rest } = p.setting as Record<string, unknown>;
+      return { enable: p.enable, setting: rest.mode === "every_day" ? rest : p.setting };
+    },
+  },
   // Port Forwarding add / modify / delete (docs/protocol/lan.md section 1): add replies with the
   // new id; the item carries the id as `port_forwarding_id`.
   0x40b1: {

@@ -10,6 +10,7 @@ import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountLanRoutes } from "./features/lan/routes.ts";
+import { mountNodeRoutes } from "./features/nodes/routes.ts";
 import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
 import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
 import { mountOnuRoutes } from "./features/diagnostics/onu/routes.ts";
@@ -138,6 +139,10 @@ export function createApp(env: Env, options: AppOptions = {}) {
       });
       mountWifiRoutes(app, { reads, gate: { submit } });
       mountWanRoutes(app, { reads, gate: { submit } });
+      mountNodeRoutes(app, {
+        reads,
+        gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },
+      });
       mountLanRoutes(app, {
         reads,
         gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },

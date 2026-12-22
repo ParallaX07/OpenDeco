@@ -75,6 +75,8 @@ describe("more menu", () => {
       "port-forwarding",
       "sip-alg",
       "upnp",
+      "led-control",
+      "system",
       "about",
     ]);
   });

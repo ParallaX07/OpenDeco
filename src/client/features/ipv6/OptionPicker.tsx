@@ -18,7 +18,7 @@ export type Option<T extends string> = {
   disabled?: boolean;
 };
 
-function List<T extends string>(p: {
+export function RadioList<T extends string>(p: {
   options: Option<T>[];
   value: T;
   onSelect: (v: T) => void;
@@ -64,7 +64,7 @@ export function OptionPicker<T extends string>(p: {
 }) {
   const desktop = useIsDesktop();
   const list = (
-    <List
+    <RadioList
       options={p.options}
       value={p.value}
       label={p.title}

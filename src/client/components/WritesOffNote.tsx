@@ -16,6 +16,10 @@ export const AREA_LABEL: Record<string, string> = {
   ddns: "DDNS",
   routes: "Static Routing",
   lan: "LAN IP and DHCP Server",
+  led: "LED Control",
+  nodes: "Location",
+  reboot: "Reboot",
+  "reboot-schedule": "Reboot Schedule",
 };
 
 export const writesOffText = (area: string): string =>

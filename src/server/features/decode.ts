@@ -21,7 +21,8 @@ export function decodeText(value: string | undefined): string {
 
 // A node's display name: a custom (base64) name as is, a preset room key as
 // words ("master_bedroom" -> "Master Bedroom").
-export function nodeName(nickname: string | undefined): string {
+export function nodeName(nickname: string | undefined, custom?: string): string {
+  if (nickname === "custom" && custom) return decodeText(custom);
   const text = decodeText(nickname);
   if (!/^[a-z]+(?:_[a-z0-9]+)*$/.test(text)) return text;
   return text

@@ -27,6 +27,9 @@ export const queryKeys = {
   dhcp: ["dhcp"] as const,
   lanIp: ["lan-ip"] as const,
   wifi: ["wifi"] as const,
+  nodes: ["nodes"] as const,
+  led: ["led"] as const,
+  rebootSchedule: ["reboot-schedule"] as const,
   wifiPasswords: ["wifi", "passwords"] as const,
   job: (id: number) => ["job", id] as const,
 };

@@ -128,6 +128,9 @@ describe("registry", () => {
                 "IPV6_FIREWALL_LIST_MODIFY",
                 "DDNS_SET",
                 "LAN_IP_SET",
+                "NICKNAME_SET",
+                "DEVICE_LIST_REBOOT",
+                "REBOOT_SCHEDULE_SET",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",
@@ -169,4 +172,8 @@ describe("write metadata", () => {
     });
     expect(getEntry("WIRELESS_SET")).toMatchObject({ area: "wifi", disruptive: true });
   });
+});
+
+it("only the reboot opcode has the reboot effect (no read-back, no restore)", () => {
+  expect(REGISTRY.filter((e) => e.effect === "reboot").map((e) => e.opcode)).toEqual([0x4016]);
 });
