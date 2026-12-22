@@ -12,6 +12,8 @@ export const queryKeys = {
   diagnosticsHistory: (range: string) => ["diagnostics", "history", range] as const,
   clientDiagnosis: (mac: string) => ["clients", "diagnosis", mac.toLowerCase()] as const,
   blocked: ["clients", "blocked"] as const,
+  // Not under "clients": a batch's progress is its own poll.
+  bulk: ["bulk"] as const,
   clientIsolation: ["clients", "isolation"] as const,
   reservations: ["clients", "reservations"] as const,
   ipv6: ["ipv6"] as const,

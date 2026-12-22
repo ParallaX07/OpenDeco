@@ -55,6 +55,7 @@ export type AppOptions = {
         | "check"
         | "preflight"
         | "busy"
+        | "settled"
         | "keepChanges"
         | "revertChanges"
         | "revertTurnsIpv6On"
@@ -124,7 +125,13 @@ export function createApp(env: Env, options: AppOptions = {}) {
     mountClientRoutes(app, {
       reads,
       db,
-      gate: submit ? { submit, preflight: options.gate?.preflight?.bind(options.gate) } : undefined,
+      gate: submit
+        ? {
+            submit,
+            preflight: options.gate?.preflight?.bind(options.gate),
+            settled: options.gate?.settled?.bind(options.gate),
+          }
+        : undefined,
       requestIp: options.requestIp ?? requestIp,
       neighbourMac,
       host: options.hostIdentity,

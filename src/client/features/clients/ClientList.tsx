@@ -1,3 +1,4 @@
+import { BULK_CLIENT_MAX } from "@shared/cadence";
 import type { ClientView } from "@shared/schemas/clients";
 import { ChevronDown, Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -16,12 +17,12 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "up", label: "Upload" },
 ];
 
-// Case-insensitive match on name, IP, MAC and node.
+// Case-insensitive match on name, IP, MAC, node and vendor.
 export function filterClients(clients: readonly ClientView[], q: string): ClientView[] {
   const needle = q.trim().toLowerCase();
   if (!needle) return [...clients];
   return clients.filter((c) =>
-    [c.name, c.ip, c.mac, c.nodeName].some((v) => v?.toLowerCase().includes(needle)),
+    [c.name, c.ip, c.mac, c.nodeName, c.vendor].some((v) => v?.toLowerCase().includes(needle)),
   );
 }
 
@@ -38,11 +39,14 @@ export function ClientList({
   clients,
   selectedMac,
   offlineAction,
+  picking,
 }: {
   clients: readonly ClientView[];
   selectedMac?: string;
   // Sits under the offline list (Clear All).
   offlineAction?: React.ReactNode;
+  // Set while picking clients for a bulk action.
+  picking?: { picked: ReadonlySet<string>; toggle: (mac: string) => void };
 }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
@@ -55,6 +59,23 @@ export function ClientList({
   // A search should find offline clients too.
   const showOffline = offlineOpen || q.trim() !== "";
   const selected = (c: ClientView) => c.mac.toLowerCase() === selectedMac?.toLowerCase();
+  const row = (c: ClientView) => {
+    const checked = picking?.picked.has(c.mac) === true;
+    return (
+      <ClientRow
+        key={c.mac}
+        client={c}
+        selected={selected(c)}
+        pick={
+          picking && {
+            checked,
+            disabled: !checked && picking.picked.size >= BULK_CLIENT_MAX,
+            toggle: () => picking.toggle(c.mac),
+          }
+        }
+      />
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -89,7 +110,7 @@ export function ClientList({
         <h2 className="px-1 pb-2 text-[15px] font-semibold">Online Clients ({online.length})</h2>
         <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
           {online.length ? (
-            online.map((c) => <ClientRow key={c.mac} client={c} selected={selected(c)} />)
+            online.map(row)
           ) : (
             <Empty className="p-6">
               <EmptyDescription>No online clients match.</EmptyDescription>
@@ -113,9 +134,7 @@ export function ClientList({
         {offline.length ? (
           <CollapsibleContent>
             <ItemGroup className="mt-2 gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
-              {offline.map((c) => (
-                <ClientRow key={c.mac} client={c} selected={selected(c)} />
-              ))}
+              {offline.map(row)}
             </ItemGroup>
             {offlineAction}
           </CollapsibleContent>

@@ -21,6 +21,9 @@ what each project contributes.
 
 Files ported or copied (details in docs/reuse.md):
 
+- src/server/features/clients/oui.txt: MAC address block assignments (prefix and organisation name)
+  from the public listings of the IEEE Registration Authority (https://standards-oui.ieee.org/).
+  Not affiliated with or endorsed by IEEE.
 - src/server/deco/opcodes.json: copied from averagenative/deco-local `deco-opcodes.json`.
   Copyright (c) 2026 Dan Michael. MIT License. Permission is granted, free of charge, to use,
   copy, modify and distribute it, provided this copyright and permission notice is kept. It is

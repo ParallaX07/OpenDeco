@@ -10,7 +10,8 @@ import { useCountdown } from "@/hooks/useCountdown";
 import { useStatus } from "@/hooks/useStatus";
 import { api } from "@/lib/api";
 import { isSettled, useJobsStore } from "@/stores/jobs";
-import { showJobToast } from "./jobToast";
+import { BULK_WRITE, useBulk } from "@/features/clients/useBulk";
+import { jobToastId, showJobToast } from "./jobToast";
 import { JOB_END_REFRESH_KEYS } from "./refreshKeys";
 
 // Keeps the jobs store in step with the server: tracks the active job from
@@ -71,8 +72,16 @@ export function useJobToast() {
   );
   const answer = useJobAnswer();
   const askRevert = useJobsStore((s) => s.askRevert);
+  // A bulk action reports its writes in its own single toast (features/clients/useBulk).
+  const batch = useBulk().data?.batch;
+  const inBatch =
+    !!current &&
+    !!batch &&
+    (batch.items.some((i) => i.jobId === current.id) ||
+      (batch.state === "running" && current.name === BULK_WRITE[batch.action]));
   useEffect(() => {
-    if (current) {
+    if (current && inBatch) toast.dismiss(jobToastId(current));
+    else if (current) {
       showJobToast(current, secondsLeft, clear, {
         keep: () => answer(current.id, "keep"),
         // Reverting that turns IPv6 back on asks for the word first (RevertConfirm).
@@ -86,7 +95,7 @@ export function useJobToast() {
     }
     // answer and askRevert are stable; `current` is a dependency already
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, secondsLeft, clear]);
+  }, [current, secondsLeft, clear, inBatch]);
 }
 
 // Keep Changes / Revert. The answer comes back as the new job view, so the toast

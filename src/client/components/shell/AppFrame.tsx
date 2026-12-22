@@ -1,4 +1,5 @@
 import { Outlet } from "@tanstack/react-router";
+import { useBulkToast } from "@/features/clients/useBulk";
 import { SessionBanner } from "@/features/session/SessionBanner";
 import { SessionDialogs } from "@/features/session/SessionDialogs";
 import { RevertConfirm, useJobSync } from "@/features/jobs/WriteStatus";
@@ -11,6 +12,7 @@ import { Sidebar } from "./Sidebar";
 // show as toasts (useJobSync).
 export function AppFrame() {
   useJobSync();
+  useBulkToast();
   return (
     <div className="min-h-dvh bg-app text-ink">
       <Sidebar />

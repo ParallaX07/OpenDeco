@@ -35,6 +35,8 @@ export const clientViewSchema = z.object({
   signalLevel: z.number().nullable(),
   signalDbm: z.number().nullable(),
   isMe: z.boolean(),
+  // From the bundled IEEE list; "Private address" for a randomised MAC, null when unknown.
+  vendor: z.string().nullable(),
 });
 export type ClientView = z.infer<typeof clientViewSchema>;
 

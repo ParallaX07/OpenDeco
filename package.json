@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true})\"",
+    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true});require('node:fs').cpSync('src/server/features/clients/oui.txt','dist/server/oui.txt')\"",
     "start": "node dist/server/index.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",
     "hash-password": "node --experimental-strip-types scripts/hash-password.ts",
+    "vendor-list": "node --experimental-strip-types scripts/vendor-list.ts",
     "live:snapshot": "node --experimental-strip-types scripts/live/snapshot.ts",
     "live:sweep": "node --experimental-strip-types scripts/live/sweep.ts",
     "live:diagnostics": "node --experimental-strip-types scripts/live/diagnostics.ts",

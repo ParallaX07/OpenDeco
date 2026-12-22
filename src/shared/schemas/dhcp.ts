@@ -91,8 +91,20 @@ export const dhcpViewSchema = readMetaSchema.extend({
   smart: z.object({ enabled: z.boolean().nullable(), note: z.string() }),
   // Current DHCP clients (the Deco gives no expiry). Null when the read failed.
   leases: z
-    .array(z.object({ mac: z.string(), ip: z.string(), name: z.string().nullable() }))
+    .array(
+      z.object({
+        mac: z.string(),
+        ip: z.string(),
+        name: z.string().nullable(),
+        // The MAC as the client list writes it, for the link; null when not listed there.
+        clientMac: z.string().nullable(),
+        // This device's reserved address, if it has one.
+        reservedIp: z.string().nullable(),
+      }),
+    )
     .nullable(),
+  // False: the reservation list could not be read, so no device is marked Reserved.
+  reservationsRead: z.boolean(),
   writable: writableSchema,
   version: z.string(),
 });

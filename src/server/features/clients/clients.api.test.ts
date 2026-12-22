@@ -13,6 +13,9 @@ import type { RouterPort, WriteBody } from "../../deco/port.ts";
 import { getEntry } from "../../deco/registry.ts";
 import { createGate } from "../../gate/jobs.ts";
 import { policyRepo } from "../../gate/policy.ts";
+import { bulkViewSchema, type BulkBatch } from "../../../shared/schemas/bulk.ts";
+import { settingsRepo } from "../../repos/settingsRepo.ts";
+import { BULK_SETTING, stopBatch } from "./bulk.ts";
 import { CLIENT_REMOVE_GRADES } from "../../gate/clientBody.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { auditRepo } from "../../repos/auditRepo.ts";
@@ -1330,5 +1333,153 @@ describe("read-backs that lose or change other keys", () => {
     } finally {
       entry.grade = grades.one = "inferred";
     }
+  });
+});
+
+describe("bulk actions", () => {
+  const view = async (res: Response) => bulkViewSchema.parse(await res.json()).batch!;
+  const finished = async (api: Api): Promise<BulkBatch> => {
+    for (let i = 0; i < 600; i++) {
+      const batch = await view(await api("/api/bulk-clients"));
+      if (batch.state === "finished") return batch;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error("batch did not finish");
+  };
+  const start = async (api: Api, body: unknown) => {
+    const res = await post(api, "/api/bulk-clients", body);
+    expect(res.status).toBe(202);
+    return finished(api);
+  };
+  const block = (...macs: string[]) => ({ action: "block", items: macs.map((mac) => ({ mac })) });
+  const statuses = (b: BulkBatch) => b.items.map((i) => i.status);
+
+  it("renames one client after another, each its own job, and keeps the result", async () => {
+    const { api, deco } = await mk();
+    const batch = await start(api, {
+      action: "rename",
+      items: [
+        { mac: ONLINE, name: "Lamp" },
+        { mac: OFFLINE, name: "Old phone" },
+      ],
+    });
+    expect(statuses(batch)).toEqual(["done", "done"]);
+    expect(batch.items.map((i) => i.label)).toEqual(["Device-5", "Device-6"]);
+    expect(new Set(batch.items.map((i) => i.jobId)).size).toBe(2);
+    expect(deco.sent.map((s) => s.name)).toEqual(["CLIENT_LIST_SET", "CLIENT_LIST_SET"]);
+    // A reload (a new app, nothing running) still reads it; dismissing forgets it.
+    expect(settingsRepo.get(t.db, BULK_SETTING)).toMatchObject({ state: "finished" });
+    await post(api, "/api/bulk-clients/dismiss");
+    expect(await (await api("/api/bulk-clients")).json()).toEqual({ batch: null });
+  });
+
+  it("reserves several clients, with the address checks of a single reservation", async () => {
+    const { api, deco } = await mk();
+    const batch = await start(api, {
+      action: "reserve",
+      items: [
+        { mac: ONLINE, ip: "192.168.68.105" },
+        { mac: OFFLINE, ip: "192.168.68.105" },
+        { mac: "MAC-00000015", ip: "192.168.68.201" },
+      ],
+    });
+    expect(statuses(batch)).toEqual(["done", "failed", "not_tried"]);
+    expect(batch.items[1]!.message).toMatch(/^Not sent: /);
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("refuses the block of this device inside a batch and tries nothing after it", async () => {
+    const { api, deco } = await mk({ requesterIp: "192.168.68.105" });
+    const batch = await start(api, block(OFFLINE, ONLINE, "MAC-00000015"));
+    expect(statuses(batch)).toEqual(["done", "failed", "not_tried"]);
+    expect(batch.items[1]!.message).toMatch(/device you are using/);
+    expect(batch.stopReason).toBe("Device-5 failed.");
+    expect(deco.sent.map((s) => s.name)).toEqual(["CLIENT_LIST_BLOCK"]);
+  });
+
+  it("stops at the first write that does not take", async () => {
+    const { api, deco } = await mk();
+    deco.flags.ignoreWrites = true;
+    const batch = await start(api, block(OFFLINE, "MAC-00000015"));
+    expect(statuses(batch)).toEqual(["failed", "not_tried"]);
+    expect(batch.items[0]!.jobId).not.toBeNull();
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("leaves the rest untried once writes are stopped", async () => {
+    const { api, deco } = await mk();
+    const write = deco.port.write.bind(deco.port);
+    deco.port.write = async (...args) => {
+      await write(...args);
+      policyRepo.stop(t.db, { reason: "test stop", jobId: 1, at: Date.now() });
+    };
+    const batch = await start(api, {
+      action: "rename",
+      items: [
+        { mac: ONLINE, name: "Lamp" },
+        { mac: OFFLINE, name: "Old phone" },
+      ],
+    });
+    expect(statuses(batch)).toEqual(["done", "not_tried"]);
+    expect(batch.stopReason).toMatch(/writes are stopped/);
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("lets the write in flight finish when asked to stop, and sends no more", async () => {
+    const { api, deco } = await mk();
+    deco.flags.afterWrite = () => stopBatch(t.db);
+    const batch = await start(api, {
+      action: "rename",
+      items: [
+        { mac: ONLINE, name: "Lamp" },
+        { mac: OFFLINE, name: "Old phone" },
+      ],
+    });
+    expect(statuses(batch)).toEqual(["done", "not_tried"]);
+    expect(batch.stopReason).toBe("Stopped at your request.");
+  });
+
+  it("caps a batch, refuses a repeated client and an area that is off", async () => {
+    const { api, deco } = await mk({ areas: ["clients"] });
+    const many = Array.from({ length: 11 }, (_, i) => `MAC-000000${20 + i}`);
+    expect((await post(api, "/api/bulk-clients", block(...many))).status).toBe(400);
+    expect((await post(api, "/api/bulk-clients", block(ONLINE, ONLINE))).status).toBe(400);
+    const restoreCap = overrideLimits({ bulkClientMax: 1 });
+    const over = await post(api, "/api/bulk-clients", block(ONLINE, OFFLINE));
+    restoreCap();
+    expect(over.status).toBe(400);
+    const off = await post(api, "/api/bulk-clients", {
+      action: "reserve",
+      items: [{ mac: ONLINE, ip: "192.168.68.105" }],
+    });
+    expect(off.status).toBe(409);
+    expect(deco.sent).toEqual([]);
+    expect(await (await api("/api/bulk-clients")).json()).toEqual({ batch: null });
+  });
+
+  it("reads a batch cut off by a restart as unknown and not tried, never resent", async () => {
+    const { api, deco } = await mk();
+    const item = { label: "x", jobId: null, message: null };
+    settingsRepo.set(
+      t.db,
+      BULK_SETTING,
+      {
+        startedAt: 1,
+        action: "block",
+        state: "running",
+        stopping: false,
+        stopReason: null,
+        items: [
+          { ...item, mac: ONLINE, status: "done" },
+          { ...item, mac: OFFLINE, status: "sending" },
+          { ...item, mac: "MAC-00000015", status: "pending" },
+        ],
+      },
+      1,
+    );
+    const batch = await view(await api("/api/bulk-clients"));
+    expect(statuses(batch)).toEqual(["done", "unknown", "not_tried"]);
+    expect(batch.state).toBe("finished");
+    expect(deco.sent).toEqual([]);
   });
 });

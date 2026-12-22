@@ -4,6 +4,7 @@
 // number. See docs/safety.md for why the router-facing values are what they are.
 
 import {
+  BULK_CLIENT_MAX,
   FAST_POLL_MS,
   IPV6_ROLLBACK_CONFIRM_MS,
   IPV6_ROLLBACK_SETTLE_MS,
@@ -95,6 +96,8 @@ const values = {
   lockNeverClosedCutoffMs: LOCK_NEVER_CLOSED_CUTOFF_MS, // 25 s, in src/shared/cadence.ts
 
   // --- Write gate ---
+  // Clients one bulk action may hold (ceiling: src/shared/cadence.ts).
+  bulkClientMax: BULK_CLIENT_MAX,
   // Rows `GET /api/audit` returns at most (newest first).
   // ceiling: one screen of history; page by `before` id if more is needed.
   auditListMax: 100,

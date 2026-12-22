@@ -8,12 +8,15 @@ import {
   type DhcpFields,
   type DhcpView,
 } from "@shared/schemas/dhcp";
-import { Eye, EyeOff, Info } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, Info } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -75,7 +78,10 @@ export function KeepList(p: { keep: NonNullable<DhcpView["keep"]>; start: string
 }
 
 // The Deco does not report when a lease ends on this model.
-export function LeaseList(p: { leases: NonNullable<DhcpView["leases"]> }) {
+export function LeaseList(p: {
+  leases: NonNullable<DhcpView["leases"]>;
+  reservationsRead: boolean;
+}) {
   const [reveal, setReveal] = useState(false);
   return (
     <section aria-label="DHCP client list" className="flex flex-col gap-2">
@@ -98,19 +104,38 @@ export function LeaseList(p: { leases: NonNullable<DhcpView["leases"]> }) {
           </Empty>
         )}
         {p.leases.map((l) => (
-          <Item key={`${l.mac}-${l.ip}`} size="row" className="justify-between gap-4">
+          <Item
+            key={`${l.mac}-${l.ip}`}
+            size="row"
+            className={cn("justify-between gap-4", l.clientMac && "hover:bg-surface-2")}
+            render={l.clientMac ? <Link to="/clients" search={{ mac: l.clientMac }} /> : undefined}
+          >
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="w-full text-base">{l.name ?? "Unknown device"}</ItemTitle>
+              <ItemTitle className="w-full text-base">
+                <span className="truncate">{l.name ?? "Unknown device"}</span>
+                {l.reservedIp !== null && <Badge variant="secondary">Reserved</Badge>}
+              </ItemTitle>
               <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
                 {showMac(l.mac, reveal)}
               </ItemDescription>
+              {l.reservedIp !== null && l.reservedIp !== l.ip && (
+                <ItemDescription className="line-clamp-none text-ink-muted tabular-nums">
+                  Reserved address {l.reservedIp}
+                </ItemDescription>
+              )}
             </ItemContent>
-            <ItemActions className="text-sm text-ink-muted tabular-nums">{l.ip}</ItemActions>
+            <ItemActions className="text-sm text-ink-muted tabular-nums">
+              {l.ip}
+              <ChevronRight className={cn("size-4", !l.clientMac && "invisible")} aria-hidden />
+            </ItemActions>
           </Item>
         ))}
       </Card>
       <p className="px-1 text-[13px] text-ink-muted">
         The Deco does not report when a lease expires, so no expiry is shown.
+        {p.reservationsRead
+          ? ""
+          : " The reservation list could not be read, so reserved addresses are not marked."}
       </p>
     </section>
   );
@@ -249,7 +274,7 @@ export function DhcpServerScreen() {
           <>
             <DhcpForm view={q.data} writesOn={writesOn} />
             {q.data.leases ? (
-              <LeaseList leases={q.data.leases} />
+              <LeaseList leases={q.data.leases} reservationsRead={q.data.reservationsRead} />
             ) : (
               <p className="px-1 text-[13px] text-ink-muted">
                 The DHCP client list could not be read.

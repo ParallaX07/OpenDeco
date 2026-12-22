@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Ban } from "lucide-react";
+import { Ban, ListChecks } from "lucide-react";
+import { useState } from "react";
 import { z } from "zod";
 import { TabTitle } from "@/components/PageHeader";
 import { Freshness } from "@/components/Freshness";
@@ -10,6 +11,7 @@ import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { BulkBar } from "@/features/clients/BulkBar";
 import { ClientDetail } from "@/features/clients/ClientDetail";
 import { ClientList } from "@/features/clients/ClientList";
 import { ClearAll, IsolationCard } from "@/features/clients/IsolationCard";
@@ -47,11 +49,29 @@ function Clients() {
   const { data, error, isPending } = useClients();
   const selected = data?.clients.find((c) => c.mac.toLowerCase() === mac?.toLowerCase());
   const close = () => void navigate({ search: {}, replace: true });
+  // The MACs picked for a bulk action; null while not picking.
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const toggle = (m: string) =>
+    setPicked((set) => {
+      const next = new Set(set);
+      if (!next.delete(m)) next.add(m);
+      return next;
+    });
 
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
         <TabTitle>Clients</TabTitle>
+        <Button
+          variant={picked ? "secondary" : "ghost"}
+          size="icon-touch"
+          className="ml-auto"
+          onClick={() => setPicked((set) => (set ? null : new Set()))}
+          aria-label="Select clients"
+          aria-pressed={picked !== null}
+        >
+          <ListChecks aria-hidden />
+        </Button>
         <Button
           variant="ghost"
           size="icon-touch"
@@ -69,8 +89,20 @@ function Clients() {
             <ListSkeleton />
           ) : data ? (
             <div className="flex flex-col gap-3">
-              <ClientList clients={data.clients} selectedMac={mac} offlineAction={<ClearAll />} />
-              <IsolationCard />
+              <ClientList
+                clients={data.clients}
+                selectedMac={mac}
+                offlineAction={picked ? null : <ClearAll />}
+                picking={picked ? { picked, toggle } : undefined}
+              />
+              {picked ? (
+                <BulkBar
+                  picked={data.clients.filter((c) => picked.has(c.mac))}
+                  onDone={() => setPicked(null)}
+                />
+              ) : (
+                <IsolationCard />
+              )}
             </div>
           ) : (
             <Unavailable error={error} />

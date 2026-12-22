@@ -226,6 +226,13 @@ describe("DHCP Server", () => {
     );
     expect(v.leases).toHaveLength(5);
     expect(v.leases[0]).not.toHaveProperty("expires");
+    // Marked from the reservation list, linked through the client list.
+    expect(v.reservationsRead).toBe(true);
+    const reserved = (await json(api, "/api/reservations")).reservations;
+    for (const l of v.leases) {
+      const r = reserved.find((x: any) => x.mac === l.mac);
+      expect(l.reservedIp).toBe(r?.ip ?? null);
+    }
     expect(v.smart.note).toMatch(/cannot be changed here/);
     expect(v.writable).toEqual({ ok: true, reason: null });
   });

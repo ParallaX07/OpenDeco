@@ -15,6 +15,8 @@ describe("client list helpers", () => {
     expect(filterClients(list, "68.9").map((c) => c.mac)).toEqual(["A"]);
     expect(filterClients(list, "kitchen").map((c) => c.mac)).toEqual(["B"]);
     expect(filterClients(list, "  ")).toHaveLength(3);
+    const made = [makeClient({ mac: "D", vendor: "Raspberry Pi Trading Ltd" })];
+    expect(filterClients(made, "raspberry")).toHaveLength(1);
   });
 
   it("sorts by name or speed", () => {

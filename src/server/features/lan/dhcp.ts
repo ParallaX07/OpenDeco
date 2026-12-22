@@ -20,7 +20,9 @@ import {
 import {
   clientLeaseResultSchema,
   clientListResultSchema,
+  reservationListResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
+import { macKey } from "../../../shared/mac.ts";
 import { getEntry } from "../../deco/registry.ts";
 import { DHCP_KEYS } from "../../gate/lanBody.ts";
 import { ENABLED_GUARDED } from "../../deco/denylist.ts";
@@ -53,24 +55,29 @@ export async function loadDhcp(
   reads: Reads,
   nets: () => HostNet[] = localHostNets,
 ): Promise<DhcpView> {
-  const [r, lease, list, smart, facts] = await Promise.all([
+  const [r, lease, list, smart, resv, facts] = await Promise.all([
     reads.get("DHCP_GET"),
     tryGet(reads, "CLIENT_LEASE_GET"),
     tryGet(reads, "CLIENT_LIST_GET"),
     tryGet(reads, "SMART_DHCP_GET"),
+    tryGet(reads, "IP_RESERVATION_LIST_GET"),
     loadKeep(reads, nets),
   ]);
   const v = dhcpReadSchema.parse(r.value);
   const leases = lease ? clientLeaseResultSchema.safeParse(lease.value) : undefined;
   const clients = list ? clientListResultSchema.safeParse(list.value) : undefined;
-  const names = new Map(
-    clients?.success
-      ? clients.data.client_list.map((c) => [c.mac, decodeText(c.name)] as const)
+  const listed = new Map(
+    clients?.success ? clients.data.client_list.map((c) => [macKey(c.mac), c] as const) : [],
+  );
+  const reservations = resv ? reservationListResultSchema.safeParse(resv.value) : undefined;
+  const reserved = new Map(
+    reservations?.success
+      ? reservations.data.reservation_list.map((x) => [macKey(x.mac), x.ip] as const)
       : [],
   );
   const sm = smart ? smartDhcpReadSchema.safeParse(smart.value) : undefined;
   return {
-    ...readMeta([r, lease, list, smart, ...facts.results]),
+    ...readMeta([r, lease, list, smart, resv, ...facts.results]),
     settings: {
       startIp: v.start_ip,
       endIp: v.end_ip,
@@ -83,12 +90,18 @@ export async function loadDhcp(
     keep: facts.keep,
     smart: { enabled: sm?.success ? sm.data.enable : null, note: SMART_DHCP_NOTE },
     leases: leases?.success
-      ? leases.data.client_lease.map((l) => ({
-          mac: l.mac,
-          ip: l.ip,
-          name: names.get(l.mac) || null,
-        }))
+      ? leases.data.client_lease.map((l) => {
+          const client = listed.get(macKey(l.mac));
+          return {
+            mac: l.mac,
+            ip: l.ip,
+            name: decodeText(client?.name) || null,
+            clientMac: client?.mac ?? null,
+            reservedIp: reserved.get(macKey(l.mac)) ?? null,
+          };
+        })
       : null,
+    reservationsRead: reservations?.success === true,
     writable: lanWriteState("DHCP_SET"),
     version: versionOf(r.value),
   };

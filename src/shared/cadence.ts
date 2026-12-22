@@ -41,6 +41,15 @@ export const LAN_ROLLBACK_CONFIRM_MS = LAN_LATE_APPLY_WAIT_MS + ROLLBACK_CONFIRM
 export const LOCK_NEVER_CLOSED_CUTOFF_MS = 25_000;
 export const POST_WRITE_HOLD_MAX_MS = 150_000;
 
+// Bulk client actions: how many clients one batch may hold, and how long one write is
+// expected to take (the post-write lockout), for the estimate shown to the user.
+// ceiling: 10 clients keeps a batch near a quarter of an hour at worst. Raise it once
+// batches have run on the M4.
+export const BULK_CLIENT_MAX = 10;
+export const BULK_WRITE_MIN_MS = LOCK_NEVER_CLOSED_CUTOFF_MS;
+// ceiling: the upper end of the lockout seen on an X55; the M4 has been at the lower end.
+export const BULK_WRITE_MAX_MS = 95_000;
+
 export type RollbackTiming = {
   cutoffMs: number;
   holdMaxMs: number;

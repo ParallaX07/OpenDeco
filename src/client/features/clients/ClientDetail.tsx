@@ -66,6 +66,7 @@ export function ClientDetail({ client }: { client: ClientView }) {
           </Button>
         </p>
         <Fact label="IP" value={client.ip} />
+        <Fact label="Vendor" value={client.vendor} />
       </div>
       <div className="flex gap-2">
         <Stat

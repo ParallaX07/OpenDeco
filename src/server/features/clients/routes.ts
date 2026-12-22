@@ -5,6 +5,7 @@
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
+import { bulkRequestSchema, bulkViewSchema } from "../../../shared/schemas/bulk.ts";
 import {
   blockedViewSchema,
   clearAllRequestSchema,
@@ -25,10 +26,12 @@ import type { Gate } from "../../gate/jobs.ts";
 import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { limits } from "../../limits.ts";
 import {
   addReservation,
   blockClient,
   editReservation,
+  preflight,
   removeReservation,
   renameClient,
   setClientType,
@@ -37,6 +40,7 @@ import {
   type Who,
 } from "./actions.ts";
 import { loadContext } from "./context.ts";
+import { currentBatch, dismissBatch, startBatch, stopBatch } from "./bulk.ts";
 import {
   clearOfflineClients,
   loadIsolation,
@@ -54,7 +58,7 @@ export type ClientRouteDeps = {
   reads: Reads;
   db: Db;
   // Absent: only the reads and local meta are served.
-  gate?: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
+  gate?: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight" | "settled">>;
   // The request's socket address (never a header).
   requestIp: (c: Context) => string | undefined;
   // The MAC behind a request address (the host's ARP table); none in tests.
@@ -160,9 +164,42 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
     return c.json(meta);
   });
 
+  // The last or running bulk action: what was done, failed and not tried.
+  const bulk = () => bulkViewSchema.parse({ batch: currentBatch(db) });
+  app.get("/api/bulk-clients", (c) => c.json(bulk()));
+  app.post("/api/bulk-clients/stop", (c) => {
+    stopBatch(db);
+    return c.json(bulk());
+  });
+  app.post("/api/bulk-clients/dismiss", (c) => {
+    dismissBatch(db);
+    return c.json(bulk());
+  });
+
   const { gate } = deps;
   if (!gate) return;
   const actions: ActionDeps = { reads, db, gate, host };
+  app.post("/api/bulk-clients", async (c) => {
+    const parsed = bulkRequestSchema.safeParse(await c.req.json().catch(() => undefined));
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? "invalid request" }, 400);
+    }
+    if (parsed.data.items.length > limits.bulkClientMax) {
+      return c.json({ error: `Select at most ${limits.bulkClientMax} clients at a time` }, 400);
+    }
+    const off = preflight(actions, parsed.data.action === "reserve" ? "reservations" : "clients");
+    if (off) return started(c, off);
+    return respond(c, async () => {
+      const r = await startBatch(
+        { ...actions, settled: gate.settled?.bind(gate) },
+        who(c),
+        parsed.data,
+      );
+      return r.ok
+        ? c.json(bulkViewSchema.parse({ batch: r.batch }), 202)
+        : c.json({ error: r.error, reason: "busy" }, 409);
+    });
+  });
   app.post("/api/clients/:mac/rename", (c) =>
     post(c, clientRenameRequestSchema, (req) =>
       renameClient(actions, who(c), { mac: c.req.param("mac"), name: req.name }),

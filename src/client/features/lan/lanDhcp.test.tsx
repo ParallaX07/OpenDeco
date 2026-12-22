@@ -2,11 +2,16 @@
 import type { DhcpView } from "@shared/schemas/dhcp";
 import type { LanIpView } from "@shared/schemas/lanIp";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { MASKED_MAC } from "@/features/clients/clientUi";
 import { KeepList, LeaseList } from "./DhcpServerScreen";
 import { LanIpWarning } from "./LanIpScreen";
 
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, search }: { children?: React.ReactNode; search?: { mac: string } }) => (
+    <a href={`/clients?mac=${search?.mac}`}>{children}</a>
+  ),
+}));
 afterEach(cleanup);
 
 const keep: NonNullable<DhcpView["keep"]> = [
@@ -32,9 +37,20 @@ describe("KeepList", () => {
 });
 
 describe("LeaseList", () => {
-  const leases = [{ mac: "AA-BB-CC-00-00-01", ip: "192.168.68.100", name: "Laptop" }];
+  const leases = [
+    {
+      mac: "AA-BB-CC-00-00-01",
+      ip: "192.168.68.100",
+      name: "Laptop",
+      clientMac: "AA-BB-CC-00-00-01",
+      reservedIp: "192.168.68.101",
+    },
+  ];
   it("masks MACs until asked and says there is no expiry", () => {
-    render(<LeaseList leases={leases} />);
+    render(<LeaseList leases={leases} reservationsRead />);
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/clients?mac=AA-BB-CC-00-00-01");
+    expect(screen.getByText("Reserved")).toBeTruthy();
+    expect(screen.getByText("Reserved address 192.168.68.101")).toBeTruthy();
     expect(screen.getByText(MASKED_MAC)).toBeTruthy();
     expect(screen.queryByText("AA-BB-CC-00-00-01")).toBeNull();
     expect(screen.getByText(/does not report when a lease expires/)).toBeTruthy();

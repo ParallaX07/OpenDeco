@@ -61,6 +61,7 @@ export function makeClient(over: Partial<ClientView> = {}): ClientView {
     signalLevel: 3,
     signalDbm: -39,
     isMe: false,
+    vendor: null,
     ...over,
   };
 }

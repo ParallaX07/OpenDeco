@@ -14,6 +14,7 @@ import {
 } from "../../../shared/schemas/routerReads.ts";
 import { decodeText, nodeName } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
+import { vendorOf } from "./vendor.ts";
 
 const TYPE_MAP: Record<string, ClientType> = {
   phone: "phone",
@@ -88,6 +89,7 @@ export async function loadClients(reads: Reads) {
         ? (link?.signal_strength?.[band === "5" ? "band5" : "band2_4"] ?? null)
         : null,
       isMe: false,
+      vendor: vendorOf(c.mac),
     };
   });
   return { clients, ...readMeta([list, devices, speeds]) };
