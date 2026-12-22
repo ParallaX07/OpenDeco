@@ -248,7 +248,9 @@ describe("a change nobody could read back gets its old settings sent back", () =
 
   // A restart finds a sent job whose read-back does not match.
   async function interrupted(params: Record<string, unknown>, landed: boolean, age = 0) {
-    let stuck = true;
+    // This gate is the killed process: its write never returns. (Were it to return once the ACK
+    // came in, later than the fake counts the request, it would read back and restore beside
+    // the next gate.)
     const first = setup((p) => ({
       read: (name, o) => p.read(name, o),
       write: async (name, body, o) => {
@@ -256,12 +258,11 @@ describe("a change nobody could read back gets its old settings sent back", () =
           // only `enable` takes: a change that is half there
           await p.write(name, { ...body, params: { ...FIXTURE, enable: false } }, o);
         }
-        if (stuck) await hang();
+        await hang();
       },
     }));
     const { jobId } = first.gate.submit(spec(params));
     await until(() => row(jobId).state === "sending" && (!landed || fake.stats.writes === 1));
-    stuck = false;
     first.gate.dispose();
     if (age) writeJobsRepo.update(t.db, jobId, { firstSentAt: Date.now() - age }, Date.now());
     const next = setup();
