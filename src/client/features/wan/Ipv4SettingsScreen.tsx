@@ -10,7 +10,7 @@ import {
   type Ipv4Settings,
   type Ipv4View,
 } from "@shared/schemas/ipv4";
-import { AUTO_REVERT_NOTE } from "@shared/cadence";
+import { wanAutoRevertNote } from "@shared/cadence";
 import { useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Freshness } from "@/components/Freshness";
@@ -200,7 +200,8 @@ function Form({
           <div className="flex flex-col gap-3">
             <p>
               The Deco re-applies its WAN settings, which can drop the internet connection. Stay on
-              Ethernet and keep the Deco app ready on a phone. {AUTO_REVERT_NOTE}
+              Ethernet and keep the Deco app ready on a phone.{" "}
+              {wanAutoRevertNote(view.status.connectionType === "pppoe")}
             </p>
             {view.ipv6FollowsAccount && (
               <p data-testid="ipv6-follows">

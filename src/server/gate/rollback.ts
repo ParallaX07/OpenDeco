@@ -102,7 +102,8 @@ export type RollbackReason =
   | "check_failed"
   | "boot"
   | "partial"
-  | "verify_failed";
+  | "verify_failed"
+  | "unverified";
 
 export type RollbackDeps = {
   db: Db;

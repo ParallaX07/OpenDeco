@@ -91,7 +91,7 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
       return c.json(
         {
           error:
-            "A change is waiting for Keep Changes or Revert, or is being reverted. Keep or Revert it first, then release",
+            "A change is waiting for Keep Changes or Revert, is being reverted or is still being checked. Keep or Revert it, or wait, then release",
         },
         409,
       );

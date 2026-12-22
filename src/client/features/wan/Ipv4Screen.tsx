@@ -1,3 +1,4 @@
+import { wanAutoRevertNote } from "@shared/cadence";
 import { IPV4_CONFIRM, IPV4_TYPE_LABELS, type Ipv4View } from "@shared/schemas/ipv4";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Info } from "lucide-react";
@@ -86,7 +87,7 @@ function Body({ view, writesOn }: { view: Ipv4View; writesOn: boolean }) {
         open={pendingPing !== null}
         onOpenChange={(o) => !o && setPendingPing(null)}
         title={pendingPing ? "Ignore pings from the internet?" : "Answer pings from the internet?"}
-        description="This writes to the Deco's WAN settings. It can drop the connection for a few seconds."
+        description={`This writes to the Deco's WAN settings. It can drop the connection for a few seconds. ${wanAutoRevertNote(s.connectionType === "pppoe")}`}
         expected={IPV4_CONFIRM}
         confirmLabel="Apply"
         pending={save.isPending}

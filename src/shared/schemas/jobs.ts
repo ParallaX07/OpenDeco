@@ -26,7 +26,9 @@ export const rollbackViewSchema = z.object({
   deadline: z.number().int().nullable(),
   // Why it was reverted/expired: user | timeout | check_failed | boot | partial (a
   // request failed part-way, so the whole change was undone) | verify_failed (every
-  // request went through but the read-back did not match: undone, then writes stopped) | stale.
+  // request went through but the read-back did not match: undone, then writes stopped) |
+  // unverified (no read-back, or a mismatch found after a restart: undone, then writes stopped) |
+  // stale.
   reason: z.string().nullable(),
   restoreJobId: z.number().int().nullable(),
   // UTC epoch ms before which Keep is refused (a LAN IP / DHCP change the Deco may still be

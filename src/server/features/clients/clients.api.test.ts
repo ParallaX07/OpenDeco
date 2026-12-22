@@ -193,7 +193,11 @@ const waitJob = async (res: Response) => {
   const { jobId } = (await res.json()) as { jobId: number };
   for (let i = 0; i < 400; i++) {
     const job = writeJobsRepo.get(t.db, jobId)!;
-    if (["done", "failed", "restored"].includes(job.state)) return job;
+    if (["done", "failed", "restored"].includes(job.state)) {
+      // The route drops its read cache a few microtasks after the row is final.
+      await new Promise((r) => setTimeout(r, 0));
+      return job;
+    }
     await new Promise((r) => setTimeout(r, 5));
   }
   throw new Error("job did not finish");

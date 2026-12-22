@@ -273,6 +273,27 @@ describe("IPv6 changes are watched and undone towards off", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
+  it("turning IPv6 off with no read-back: the undo never turns it on by itself", async () => {
+    let blind = false;
+    const { gate, change } = await setup(ON, {}, (p) => ({
+      ...p,
+      read: async (name, o) => {
+        if (blind) throw new Error("no answer");
+        return p.read(name, o);
+      },
+      write: async (name, body, o) => {
+        await p.write(name, body, o);
+        blind = true;
+      },
+    }));
+    const id = await change((s) => ({ ...s, enabled: false }));
+    await settle(gate, () => !!policyRepo.stopped(t.db));
+    expect(job(id).rollbackState).toBe("revert_failed");
+    expect(job(id).error).toMatch(/turn IPv6 back on|IPv6 on/i);
+    expect(fake!.stats.writes).toBeLessThanOrEqual(2); // only the change itself
+    expect(job(id).rollbackJobId).toBeNull();
+  });
+
   describe("(e) a restart between the two requests", () => {
     // Request 2 never answers, so the job stays "sending" with one request acknowledged;
     // a new gate on the same database is the restarted panel.

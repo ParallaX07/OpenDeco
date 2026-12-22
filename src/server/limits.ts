@@ -11,6 +11,8 @@ import {
   LOCK_NEVER_CLOSED_CUTOFF_MS,
   POST_WRITE_HOLD_MAX_MS,
   LAN_LATE_APPLY_WAIT_MS,
+  WAN_PPPOE_SETTLE_MS,
+  WAN_READBACK_SETTLE_MS,
   LAN_ROLLBACK_CONFIRM_MS,
   ROLLBACK_CONFIRM_MS,
   ROLLBACK_SETTLE_MS,
@@ -60,7 +62,7 @@ const values = {
   // A WAN write re-applies the connection (a PPPoE re-dial): same one extra
   // read-back as Wi-Fi. ceiling: 15 s, a typical re-dial; revisit once an IPv4
   // write has been timed live.
-  wanReadbackSettleMs: 15 * SECOND,
+  wanReadbackSettleMs: WAN_READBACK_SETTLE_MS, // 15 s, in src/shared/cadence.ts
   // The NAT, DDNS, Static Routing and LAN/DHCP writes: on the M4 a UPnP off (job 63,
   // 2026-12-21) still read back on about 6 s after the write and off 3 min later, so the Deco
   // applies them after it answers. A first read-back that still shows the old value is read
@@ -82,7 +84,7 @@ const values = {
   // intact and dial_status is connected, retrying the status up to
   // wanPppoeCheckTries times this far apart. ceiling: 20 s + 6 x 10 s, then the
   // job fails and writes stop. The account check never retries.
-  wanPppoeSettleMs: 20 * SECOND,
+  wanPppoeSettleMs: WAN_PPPOE_SETTLE_MS, // 20 s, in src/shared/cadence.ts
   wanPppoeCheckGapMs: 10 * SECOND,
   wanPppoeCheckTries: 6,
   // The whole check (after wanPppoeSettleMs) ends by this long, a shut port included, so a

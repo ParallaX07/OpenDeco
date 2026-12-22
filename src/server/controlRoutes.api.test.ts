@@ -273,7 +273,7 @@ describe("release while a revert is owed", () => {
     writeJobsRepo.update(t.db, id, { rollbackState: "pending" }, 3);
     const r = await release();
     expect(r.status).toBe(409);
-    expect(r.body.error).toMatch(/Keep or Revert it first/);
+    expect(r.body.error).toMatch(/Keep or Revert it, or wait/);
     expect(r.calls).toEqual([]);
     writeJobsRepo.update(t.db, id, { rollbackState: "kept" }, 4);
     expect((await release()).status).toBe(200);

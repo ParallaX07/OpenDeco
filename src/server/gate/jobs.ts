@@ -216,6 +216,9 @@ export type WriteSpec = {
   // A further check on one fresh read, after the snapshots and before anything is sent: why
   // nothing may be sent, or null. It can only refuse. `read` is snapshotted like the others.
   precondition?: { read: string; check: (value: unknown) => string | null };
+  // An undo only: true when the gate's fresh snapshot of `read` shows there is nothing to put
+  // back, so the job ends done with nothing sent. Set by the gate only.
+  nothingToSend?: (value: unknown) => boolean;
   // The job that sends a rollback restore: names the job it undoes. Set by the
   // gate only; a restore is never watched itself.
   rollbackOf?: number;
@@ -514,12 +517,31 @@ export function createGate(deps: GateDeps): Gate {
         Object.assign(set, pickPaths(r.params, sent));
       }
       for (const p of written) if (!(p in set)) delete held[p];
-    } else if (reason === "verify_failed") {
+    } else if (reason === "verify_failed" || reason === "unverified") {
       // The read-back already differs from what the write set: the written fields may
       // hold anything; what the write did not name must still be at its snapshot value.
       set = {};
       for (const p of written) delete held[p];
     }
+    // A change nobody could confirm (no read-back, or a mismatch found after a restart): each
+    // written field must be the old value or the one the write set. Anything else was set by
+    // someone else and is never overwritten.
+    const settled = [...written].filter((p) => !isDerivedLanPath(job.name, p) && !skip(p));
+    const neitherOldNorOurs = (fresh: unknown) => {
+      const ours = JSON.parse(job.expectedJson) as Record<string, unknown>;
+      const off = settled.filter((p) => {
+        const got = getPath(fresh, p);
+        const old = getPath(snap.json, p);
+        if (got === undefined && old === undefined) return false;
+        return !sameAt(p, got, old) && !(p in ours && sameAt(p, got, ours[p]));
+      });
+      return off.length === 0
+        ? null
+        : `${job.readName} holds a value this change did not set (${off.map((p) => p.replace(/\[([^=\]]+)=[^\]]*\]/g, "[$1]")).join(", ")}): someone else changed it, so it is not overwritten; check it in the Deco app`;
+    };
+    // Already as before. Never judged so for a late-applying write, which may still land.
+    const alreadyBack = (fresh: unknown) =>
+      [...settled, ...paths].every((p) => sameAt(p, getPath(fresh, p), getPath(snap.json, p)));
     // An undo that only turns IPv6 off goes the safe way whatever else changed (an
     // outage, the app): it needs only IPv6 to be on, never the other fields to hold.
     const offOnly =
@@ -548,6 +570,10 @@ export function createGate(deps: GateDeps): Gate {
         allowNewKeys: true,
         confirm: getEntry(writeName)?.confirmWord,
         expectedPaths: { read: job.readName, values, ifReported },
+        ...(reason === "unverified" && {
+          precondition: { read: job.readName, check: neitherOldNorOurs },
+          ...(!LATE_APPLY_AREAS.has(job.area) && { nothingToSend: alreadyBack }),
+        }),
         stopOnFailure: true,
         rollbackOf: job.id,
         ...(job.acceptUnverified && { acceptUnverified: true }),
@@ -618,6 +644,53 @@ export function createGate(deps: GateDeps): Gate {
     }
   }
 
+  // Why writes stop once the undo of a change that did not verify has run.
+  const stopAfterUndo = (job: WriteJobRow, reason: string | null) =>
+    reason === "verify_failed"
+      ? `job ${job.id} did not verify (${job.error ?? "read-back mismatch"}); its settings from before were sent back`
+      : reason === "unverified"
+        ? `job ${job.id} could not be verified (${job.error ?? "no read-back"}); its settings from before were put back`
+        : undefined;
+
+  // A revert that was decided but proven never sent (the panel went down while its job was
+  // queued or reading its snapshot, or before the job was made) is queued again, on the same
+  // rules as a boot revert: within rollbackBootGraceMs of the decision, never turning IPv6 on,
+  // same Deco and firmware. Where it may not go out: revert_failed, and writes stop.
+  async function requeueRevert(id: number, undoMadeAt: number | undefined): Promise<void> {
+    let job = writeJobsRepo.get(db, id)!;
+    const decided = Math.min(job.rollbackDeadline ?? Infinity, undoMadeAt ?? job.updatedAt);
+    // Kept on the row, so another restart counts the grace from the same moment.
+    job = update(id, { rollbackDeadline: decided, rollbackJobId: null });
+    const reason = job.rollbackReason as RollbackReason;
+    const lost = (why: string) => {
+      const failed = update(id, {
+        rollbackState: "revert_failed",
+        error: `${job.error ?? ""}; the revert was not sent: ${why}`.slice(
+          0,
+          limits.jobErrorMaxChars,
+        ),
+      });
+      if (!policyRepo.stopped(db)) {
+        stopWrites(failed, withLogin(failed, `the revert of job ${id} was not sent: ${why}`));
+      }
+    };
+    if (now() - decided > limits.rollbackBootGraceMs) {
+      return lost("the panel restarted too long after it was due");
+    }
+    audit(job, `rollback: reverting again after a restart (${reason})`, {}, {});
+    try {
+      await sendRollback(job, reason, stopAfterUndo(job, reason));
+    } catch (err) {
+      return lost(errorText(err));
+    }
+    const undoId = writeJobsRepo.get(db, id)!.rollbackJobId!;
+    tail = tail.then(() => {
+      if (writeJobsRepo.get(db, undoId)?.state === "failed") {
+        update(id, { rollbackState: "revert_failed" });
+      }
+    });
+  }
+
   // A watched write that failed after it reached the Deco: left part-way (a later
   // request failed or was never sent after request 1 was acknowledged, or a restart in
   // between), or every request went through and the read-back or PPPoE check failed
@@ -633,13 +706,7 @@ export function createGate(deps: GateDeps): Gate {
     let row = update(job.id, { rollbackState: "reverted", rollbackReason: reason });
     audit(row, `rollback: reverting (${reason})`, {}, {});
     try {
-      await sendRollback(
-        row,
-        reason,
-        reason === "verify_failed"
-          ? `job ${row.id} did not verify (${row.error ?? "read-back mismatch"}); its settings from before were sent back`
-          : undefined,
-      );
+      await sendRollback(row, reason, stopAfterUndo(row, reason));
     } catch (err) {
       const why = errorText(err);
       row = update(row.id, {
@@ -922,7 +989,10 @@ export function createGate(deps: GateDeps): Gate {
       try {
         current = await lockout.waitReady(probe, { fatal: fatalWait });
       } catch (err) {
-        // Sent and never verified: the Deco may hold a changed setting.
+        // Sent and never verified: the Deco may hold a changed setting. A change with an undo
+        // gets its snapshot back (unless no login can happen again); writes stop either way.
+        const noLogin = fatalWait(err) || FATAL_STATES.includes(session.status().state);
+        if (undoable(job) && !noLogin) return undoUnverified(job, errorText(err), {}, null);
         return fail(job, err, { stop: true });
       }
     }
@@ -1097,10 +1167,11 @@ export function createGate(deps: GateDeps): Gate {
     const fields = bad.map((p) => p.replace(/\[([^=\]]+)=[^\]]*\]/g, "[$1]")).join(", ");
     const why = customBad ?? `read-back of ${fields} did not match`;
     if (verifyOnly) {
-      return fail(job, `${why} (found after a restart; nothing was re-sent)`, {
-        stop: true,
-        current: after,
-      });
+      const found = `${why} (found after a restart; nothing was re-sent)`;
+      // Long after the send, the user has had time to choose what is there: stop and ask instead.
+      const recent = now() - (job.firstSentAt ?? job.updatedAt) <= limits.rollbackBootGraceMs;
+      if (undoable(job) && recent) return undoUnverified(job, found, after, current);
+      return fail(job, found, { stop: true, current: after });
     }
     if (job.restoreAttempted) {
       return fail(job, `the restore did not verify: ${why}`, { stop: true, current: after });
@@ -1220,7 +1291,7 @@ export function createGate(deps: GateDeps): Gate {
 
   // Ends a job as failed with an undo to send (no stop yet: the stop would refuse the
   // revert); run() then sends its snapshot back (revertPartway).
-  type UndoReason = "partial" | "verify_failed";
+  type UndoReason = "partial" | "verify_failed" | "unverified";
   const undoAfterFail = new Map<number, UndoReason>();
   function partway(job: WriteJobRow, why: string): WriteJobRow {
     undoAfterFail.set(job.id, "partial");
@@ -1240,8 +1311,9 @@ export function createGate(deps: GateDeps): Gate {
     job: WriteJobRow,
     why: string,
     current: Record<string, unknown>,
-    // the whole read-back (current holds only the written paths)
+    // the whole read-back (current holds only the written paths); null when there is none
     read: unknown,
+    reason: UndoReason = "verify_failed",
   ): WriteJobRow {
     // The read-back reports IPv6 off and the undo would send it on: no undo, stop.
     if (job.name === "IPV6_SET" && job.restoreJson) {
@@ -1253,10 +1325,46 @@ export function createGate(deps: GateDeps): Gate {
         return fail(job, `${why}; ${IPV6_NO_AUTO_ON}`, { stop: true, current });
       }
     }
-    undoAfterFail.set(job.id, "verify_failed");
+    undoAfterFail.set(job.id, reason);
     return fail(job, `${why}; the settings from before are being sent back, then writes stop`, {
       current,
     });
+  }
+  // The same, for a change nobody could confirm. A late-applying one is watched after the undo.
+  function undoUnverified(
+    job: WriteJobRow,
+    why: string,
+    current: Record<string, unknown>,
+    read: unknown,
+  ): WriteJobRow {
+    if (LATE_APPLY_AREAS.has(job.area)) {
+      lateWatch.set(job.id, {
+        paths: JSON.parse(job.pathsJson) as string[],
+        expected: JSON.parse(job.expectedJson) as Record<string, unknown>,
+        undone: true,
+      });
+    }
+    return failThenUndo(job, why, current, read, "unverified");
+  }
+
+  // Why a spec's preconditions fail on these reads, or null.
+  function unmet(spec: WriteSpec, read: (name: string) => unknown): string | null {
+    if (spec.expectedPaths) {
+      const fresh = read(spec.expectedPaths.read);
+      const { values: must, ifReported = {} } = spec.expectedPaths;
+      const off = [
+        ...Object.entries(must).filter(([path, want]) => !sameAt(path, getPath(fresh, path), want)),
+        ...Object.entries(ifReported).filter(([path, want]) => {
+          const got = getPath(fresh, path);
+          return got !== undefined && !sameAt(path, got, want);
+        }),
+      ].map(([path]) => path);
+      if (off.length > 0) {
+        return `${spec.expectedPaths.read} no longer holds ${off.join(", ")}; nothing sent`;
+      }
+    }
+    const why = spec.precondition?.check(read(spec.precondition.read));
+    return why ? `${why}; nothing sent` : null;
   }
 
   async function execute(id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> {
@@ -1287,7 +1395,9 @@ export function createGate(deps: GateDeps): Gate {
       if (undoAfterFail.size > 0 || undosOwed > 0) {
         return "an earlier change is being undone; nothing sent";
       }
-      return undefined;
+      // Queued behind a watched write: nothing is sent while its Keep or Revert is open.
+      const watch = rollback.pending()[0];
+      return watch && `job ${watch.id} is waiting for Keep Changes or Revert; nothing sent`;
     };
     const stoppedBefore = stoppedNow();
     if (stoppedBefore) return fail(job, stoppedBefore);
@@ -1364,27 +1474,13 @@ export function createGate(deps: GateDeps): Gate {
         `${spec.expectedBefore.read} changed since the body was built; nothing sent`,
       );
     }
-    if (spec.expectedPaths) {
-      const fresh = values.get(spec.expectedPaths.read);
-      const { values: must, ifReported = {} } = spec.expectedPaths;
-      const off = [
-        ...Object.entries(must).filter(([path, want]) => !sameAt(path, getPath(fresh, path), want)),
-        ...Object.entries(ifReported).filter(([path, want]) => {
-          const got = getPath(fresh, path);
-          return got !== undefined && !sameAt(path, got, want);
-        }),
-      ].map(([path]) => path);
-      if (off.length > 0) {
-        return fail(
-          job,
-          `${spec.expectedPaths.read} no longer holds ${off.join(", ")}; nothing sent`,
-        );
-      }
+    if (spec.nothingToSend?.(values.get(job.readName))) {
+      job = update(id, { state: "done" });
+      audit(job, "done: the Deco already holds the settings from before; nothing sent", {}, {});
+      return job;
     }
-    if (spec.precondition) {
-      const why = spec.precondition.check(values.get(spec.precondition.read));
-      if (why) return fail(job, `${why}; nothing sent`);
-    }
+    const blocked = unmet(spec, (name) => values.get(name));
+    if (blocked) return fail(job, blocked);
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
     if (job.name === "BANDWIDTH_SET") {
@@ -1631,11 +1727,34 @@ export function createGate(deps: GateDeps): Gate {
     // previous ACK (the app's order). Only the last may end ambiguously (read back).
     const requests = sendBodies.get(id) ?? requestsOf(job);
     sendBodies.delete(id);
+    // An undo whose link dropped after its snapshot reads, with proof nothing was sent: wait for
+    // the Deco again within the same budget, check it still expects this undo, and send then.
+    const sendFirst = async (): Promise<boolean> => {
+      for (;;) {
+        try {
+          return await send(job, requests[0]!);
+        } catch (err) {
+          if (undoBy === null || !notSent(err) || now() >= undoBy) throw err;
+          log.warn(`undo job ${id} not sent yet, waiting: ${errorText(err)}`);
+          // Nothing left: a restart during the wait must find it unsent.
+          job = update(id, { state: "snapshotting", firstSentAt: null });
+          await new Promise((resolve) => setTimeout(resolve, limits.lockedPortProbeGapMs));
+          const fresh = await readWhenOpen(job.readName, undoBy);
+          lockout.clear();
+          const seen = session.status();
+          if (seen.readOnly || seen.pinnedFingerprint !== job.hostKey) throw err;
+          if (seen.firmware !== status.firmware) throw err;
+          const why = unmet(spec, () => fresh);
+          if (why) throw new Error(why);
+          job = update(id, { state: "sending", firstSentAt: now() });
+        }
+      }
+    };
     for (let i = 0; i < requests.length; i++) {
       const last = i === requests.length - 1;
       let acked: boolean;
       try {
-        acked = await send(job, requests[i]!, i > 0);
+        acked = i === 0 ? await sendFirst() : await send(job, requests[i]!, true);
       } catch (err) {
         if (i === 0) return fail(job, err); // nothing reached the Deco, or it refused it
         return partway(job, `request ${i + 1} of ${requests.length} failed: ${errorText(err)}`);
@@ -1927,7 +2046,7 @@ export function createGate(deps: GateDeps): Gate {
 
   function submitSpec(spec: WriteSpec, internal: boolean): Submitted {
     // Gate-internal: only the gate's own revert names the job it undoes.
-    if (!internal && spec.rollbackOf !== undefined) {
+    if (!internal && (spec.rollbackOf !== undefined || spec.nothingToSend)) {
       throw new GateRefusedError("bad_spec", "rollbackOf is set by the gate only");
     }
     if (!internal && soleJob !== null) {
@@ -2235,7 +2354,30 @@ export function createGate(deps: GateDeps): Gate {
         // Only this Deco's jobs; a job from the other mode is left alone.
         .filter((j) => j.mode === deps.mode);
       for (const j of jobs) owned.add(j.id);
-      await Promise.all(jobs.map((j) => enqueue(() => run(j.id, undefined, true))));
+      // Reverts proven unsent: their original (rollbackOf) -> when the undo job was made.
+      const unsent = jobs.filter((j) => j.rollbackOf !== null && NEVER_SENT.includes(j.state));
+      const lost = new Map<number, number | undefined>(
+        writeJobsRepo
+          .listByStates(db, ["done", "failed"])
+          .filter((j) => j.mode === deps.mode && j.rollbackState === "reverted")
+          .filter((j) => j.rollbackJobId === null)
+          .map((j) => [j.id, undefined]),
+      );
+      for (const u of unsent) lost.set(u.rollbackOf!, u.createdAt);
+      // Queued before the unsent rows are ended, so a restart in between still finds them.
+      for (const [id, madeAt] of lost) await requeueRevert(id, madeAt);
+      for (const u of unsent) fail(u, "interrupted by a restart before the write was sent");
+      const rest = jobs.filter((j) => !unsent.includes(j));
+      await Promise.all(rest.map((j) => enqueue(() => run(j.id, undefined, true))));
+      // An undo that may have been sent is only read back; the stop it owed is set again.
+      for (const u of rest.filter((j) => j.rollbackOf !== null)) {
+        const forward = writeJobsRepo.get(db, u.rollbackOf!);
+        const why =
+          forward &&
+          (stopAfterUndo(forward, forward.rollbackReason) ??
+            (sentPppoeLogin(forward) ? PPPOE_LOGIN_REVERTED : undefined));
+        if (why && !policyRepo.stopped(db)) stopWrites(u, why);
+      }
       await rollback.resume();
     },
 

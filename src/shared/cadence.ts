@@ -70,15 +70,57 @@ export function revertTiming(t: RollbackTiming): { soonest: number; usual: numbe
   };
 }
 
-const minutes = (seconds: number) => {
-  const m = seconds / 60;
-  return Number.isInteger(m) ? `${m} min` : `${m.toFixed(1)} min`;
+// Waits the outage sentence counts besides the Keep window (limits.ts has the reasons and uses
+// these values): the second read-back look after a WAN write, and the PPPoE re-dial before the
+// account check.
+export const WAN_READBACK_SETTLE_MS = 15_000;
+export const WAN_PPPOE_SETTLE_MS = 20_000;
+
+export type RevertPath = {
+  confirmMs: number;
+  // A WAN change (IPv4, MAC clone, WAN port, VLAN): it can get a second read-back look.
+  wan?: boolean;
+  // An IPv4 change on a PPPoE line: the account check runs before the Keep window starts.
+  pppoe?: boolean;
+  // How long after the send the change may still be waited for (LAN IP, DHCP).
+  lateApplyMs?: number;
 };
 
-// The confirm-dialog sentence for a watched change with these windows.
+// The longest from sending a change to sending its old settings back. Each wait for the Deco
+// counts as its whole budget (POST_WRITE_HOLD_MAX_MS): the read-back (or the late apply), the
+// PPPoE check, and the undo's own wait. A Deco that cannot be reached within its wait gets no
+// revert at all. ceiling: a connection started as a budget ends can add up to a minute each
+// time; the sentence says "about".
+export function longestRevertMs(p: RevertPath): number {
+  return (
+    Math.max(POST_WRITE_HOLD_MAX_MS, p.lateApplyMs ?? 0) +
+    (p.wan ? WAN_READBACK_SETTLE_MS : 0) +
+    (p.pppoe ? WAN_PPPOE_SETTLE_MS + POST_WRITE_HOLD_MAX_MS : 0) +
+    p.confirmMs +
+    POST_WRITE_HOLD_MAX_MS
+  );
+}
+
+// Minutes, rounded up to the next half.
+export const halfMinutes = (ms: number) => Math.ceil(ms / 30_000) / 2;
+
+// The outage sentences every watched-change confirmation ends with.
+export function outageNote(p: RevertPath): string {
+  const soon = halfMinutes(
+    LOCK_NEVER_CLOSED_CUTOFF_MS + p.confirmMs + (p.pppoe ? WAN_PPPOE_SETTLE_MS : 0),
+  );
+  const usual = p.pppoe
+    ? `${soon} to ${halfMinutes(POST_WRITE_HOLD_MAX_MS + p.confirmMs)} minutes after the change`
+    : p.lateApplyMs
+      ? `${soon} minutes after the change (${halfMinutes(p.lateApplyMs + p.confirmMs)} if the Deco applies it late)`
+      : `${soon} minutes after the change`;
+  const redial = p.lateApplyMs ? "" : " Your provider may then take a moment to reconnect.";
+  return `If the internet stops, the panel sends the old settings back, usually about ${usual} and at most about ${halfMinutes(longestRevertMs(p))} minutes.${redial} If the Deco cannot be reached in that time, nothing is put back and you must fix it in the Deco app.`;
+}
+
+// The confirm-dialog text for a watched change with these windows.
 export function autoRevertNote(t: RollbackTiming): string {
-  const { soonest, usual, worst } = revertTiming(t);
-  return `The windows start once the Deco has finished applying the change. If the connection check keeps failing for ${t.settleMs / 1000} seconds, or nobody presses Keep Changes within ${t.confirmMs / 1000} seconds, the change reverts automatically: usually ${soonest}-${usual} seconds after the write, and up to about ${worst} seconds (${minutes(worst)}) if the Deco's control port stays shut after the write.`;
+  return `The windows start once the Deco has finished applying the change. The change reverts automatically if the connection check keeps failing for ${t.settleMs / 1000} seconds, or if nobody presses Keep Changes within ${t.confirmMs / 1000} seconds. ${outageNote({ confirmMs: t.confirmMs })}`;
 }
 
 const timing = (settleMs: number, confirmMs: number): RollbackTiming => ({
@@ -90,12 +132,14 @@ const timing = (settleMs: number, confirmMs: number): RollbackTiming => ({
 export const ROLLBACK_TIMING = timing(ROLLBACK_SETTLE_MS, ROLLBACK_CONFIRM_MS);
 export const IPV6_ROLLBACK_TIMING = timing(IPV6_ROLLBACK_SETTLE_MS, IPV6_ROLLBACK_CONFIRM_MS);
 
-// The sentence every watched-write confirm dialog ends with.
-export const AUTO_REVERT_NOTE = `The change reverts automatically if the connection check fails, or if nobody presses Keep Changes within ${ROLLBACK_CONFIRM_MS / 1000} seconds.`;
+// The text every watched WAN confirm dialog ends with; `pppoe`: an IPv4 change on a PPPoE line.
+export const wanAutoRevertNote = (pppoe = false): string =>
+  `The change reverts automatically if the connection check fails, or if nobody presses Keep Changes within ${ROLLBACK_CONFIRM_MS / 1000} seconds. ${outageNote({ confirmMs: ROLLBACK_CONFIRM_MS, wan: true, pppoe })}`;
+export const AUTO_REVERT_NOTE = wanAutoRevertNote();
 
 // The confirm note of the LAN IP and DHCP server screens: their writes apply late (see
 // LAN_LATE_APPLY_WAIT_MS), so the connection check and the Keep window start after that.
-export const LAN_AUTO_REVERT_NOTE = `The Deco can take up to ${LAN_LATE_APPLY_WAIT_MS / 60_000} minutes to apply this change; the panel waits for it. The change reverts automatically if the connection check fails, or if nobody presses Keep Changes within ${LAN_ROLLBACK_CONFIRM_MS / 1000} seconds. If it never shows up, the old settings are sent back and writes stop.`;
+export const LAN_AUTO_REVERT_NOTE = `The Deco can take up to ${LAN_LATE_APPLY_WAIT_MS / 60_000} minutes to apply this change; the panel waits for it. The change reverts automatically if the connection check fails, or if nobody presses Keep Changes within ${LAN_ROLLBACK_CONFIRM_MS / 1000} seconds. If it never shows up, the old settings are sent back and writes stop. ${outageNote({ confirmMs: LAN_ROLLBACK_CONFIRM_MS, lateApplyMs: LAN_LATE_APPLY_WAIT_MS })}`;
 
 // The same for IPv6 changes, with their windows; `ownAccount`: the change sends its own
 // PPPoE login, which gets the generic windows.

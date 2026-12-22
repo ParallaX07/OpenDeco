@@ -90,7 +90,7 @@ import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
 import { policyRepo } from "../../src/server/gate/policy.ts";
 import { rollbackWindows } from "../../src/server/gate/rollback.ts";
-import { revertTiming } from "../../src/shared/cadence.ts";
+import { halfMinutes, longestRevertMs, revertTiming } from "../../src/shared/cadence.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
@@ -208,12 +208,13 @@ export function outageText(ownAccount = false): string {
   const s = (ms: number) => Math.round(ms / 1000);
   const w = rollbackWindows("IPV6_SET", ownAccount);
   // The same arithmetic as the panel's confirm text (src/shared/cadence.ts).
-  const { soonest, usual, worst } = revertTiming({
+  const { soonest, usual } = revertTiming({
     cutoffMs: limits.lockNeverClosedCutoffMs,
     holdMaxMs: limits.postWriteLockoutMs,
     ...w,
   });
-  return `if the line goes down, the automatic revert is sent about ${soonest}-${usual} s after the write (up to about ${worst} s if the Deco's control port closes and is open again by then; longer if it stays shut), plus about ${s(limits.wanPppoeSettleMs)} s to re-dial`;
+  const longest = halfMinutes(longestRevertMs({ confirmMs: w.confirmMs }));
+  return `if the line goes down, the automatic revert is usually sent about ${soonest}-${usual} s after the write and at most about ${longest} minutes after it (if the Deco cannot be reached in that time, nothing is put back: fix it in the Deco app), plus about ${s(limits.wanPppoeSettleMs)} s to re-dial`;
 }
 
 export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {

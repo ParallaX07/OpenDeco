@@ -209,23 +209,24 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     expect(r.exitCode, lines.join("\n")).toBe(0);
     expect(lines.join("\n")).toContain(outageText());
     // the deadline bounds it (a check with an unknown step never reverts early)
-    expect(outageText()).toMatch(/about \d+-\d+ s after the write \(up to about \d+ s/);
+    expect(outageText()).toMatch(
+      /about \d+-\d+ s after the write and at most about [\d.]+ minutes/,
+    );
     const restore = overrideLimits({
       lockNeverClosedCutoffMs: 25_000,
       rollbackCheckSettleMs: 30_000,
       ipv6RollbackCheckSettleMs: 30_000,
       rollbackConfirmMs: 90_000,
       ipv6RollbackConfirmMs: 90_000,
-      postWriteLockoutMs: 150_000,
     });
     try {
-      expect(outageText()).toContain("about 55-115 s after the write (up to about 240 s");
+      expect(outageText()).toContain("usually sent about 55-115 s after the write");
     } finally {
       restore();
     }
   });
 
-  it("the panel's IPv6 note and the script's outage text give the same times, worst case included", () => {
+  it("the panel's IPv6 note and the script's outage text give the same times, longest included", () => {
     // the shipped values (this file shrinks them for the fake)
     const restore = overrideLimits({
       lockNeverClosedCutoffMs: LOCK_NEVER_CLOSED_CUTOFF_MS,
@@ -237,18 +238,17 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     });
     try {
       for (const own of [false, true]) {
-        const [, a, b, worst] = /about (\d+)-(\d+) s after the write \(up to about (\d+) s/.exec(
-          outageText(own),
-        )!;
-        expect(ipv6AutoRevertNote(own)).toContain(
-          `usually ${a}-${b} seconds after the write, and up to about ${worst} seconds`,
-        );
+        const [, longest] = /at most about ([\d.]+) minutes/.exec(outageText(own))!;
+        expect(ipv6AutoRevertNote(own)).toContain(`at most about ${longest} minutes`);
       }
-      // several minutes from the write, not the 2.5 a window alone suggests
-      expect(ipv6AutoRevertNote()).toContain("usually 145-205 seconds");
-      expect(ipv6AutoRevertNote()).toContain("up to about 330 seconds (5.5 min)");
-      expect(ipv6AutoRevertNote(true)).toContain("usually 55-115 seconds");
-      expect(ipv6AutoRevertNote(true)).toContain("up to about 240 seconds (4 min)");
+      expect(outageText()).toContain("about 145-205 s");
+      expect(ipv6AutoRevertNote()).toContain(
+        "usually about 3.5 minutes after the change and at most about 8 minutes",
+      );
+      expect(outageText(true)).toContain("about 55-115 s");
+      expect(ipv6AutoRevertNote(true)).toContain(
+        "usually about 2 minutes after the change and at most about 6.5 minutes",
+      );
     } finally {
       restore();
     }

@@ -104,6 +104,7 @@ function showRollbackToast(
     boot: "the panel restarted",
     partial: "a request failed part-way",
     verify_failed: "the read-back did not match",
+    unverified: "the change could not be confirmed",
   };
   const keepWait =
     rb.keepNotBefore === null ? 0 : Math.ceil((rb.keepNotBefore - Date.now()) / 1000);
