@@ -45,8 +45,9 @@ export type ReadsPort = RouterPort & {
 
 export type Reads = {
   // `since`: a cached answer read before this time is not enough, ask the Deco again (the
-  // session's request gap and the failure backoff still apply).
-  get(name: string, opts?: { since?: number }): Promise<ReadResult>;
+  // session's request gap and the failure backoff still apply). `existingLinkOnly`: never log in
+  // for this read; with no live link it answers from the cache (or fails).
+  get(name: string, opts?: { since?: number; existingLinkOnly?: boolean }): Promise<ReadResult>;
   // The last cached answer and its age, with no router read at all (null: none yet).
   peek(name: string): ReadResult | null;
   // Drops cached answers (after a write), so the next get() reads the Deco.
@@ -73,11 +74,13 @@ export function createReads(deps: {
     throw new ReadsUnavailableError(state, retryAt, `no data yet: the Deco link is ${state}`);
   };
 
-  async function fetchOne(name: string): Promise<ReadResult> {
+  async function fetchOne(name: string, existingLinkOnly: boolean): Promise<ReadResult> {
     const started = now();
     const gen = genOf(name);
     try {
-      const value = await port.read(name);
+      const value = await (existingLinkOnly
+        ? port.read(name, { existingLinkOnly })
+        : port.read(name));
       const took = now() - started;
       // Includes the wait in the session queue and any login it had to do first.
       if (took >= limits.slowReadLogMs) log.info(`slow read ${name} ${took} ms`);
@@ -94,7 +97,8 @@ export function createReads(deps: {
       failedAt.delete(name);
       return { value, readAt, stale: false };
     } catch (err) {
-      failedAt.set(name, now());
+      // A dead link is no reason to hold back a reader that may log in.
+      if (!existingLinkOnly) failedAt.set(name, now());
       const st = session.status();
       const state = err instanceof SessionUnavailableError ? err.state : st.state;
       log.warn(`read ${name} failed`, err instanceof Error ? err.name : "error");
@@ -124,7 +128,7 @@ export function createReads(deps: {
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       return { value: e.value, readAt: e.readAt, stale: now() - e.readAt >= ttl };
     },
-    async get(name, { since = 0 } = {}) {
+    async get(name, { since = 0, existingLinkOnly = false } = {}) {
       const t = now();
       const e = entries.get(name);
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
@@ -139,7 +143,7 @@ export function createReads(deps: {
       if (failed !== undefined && t - failed < limits.readFailureBackoffMs) {
         return fallback(name, st.state, st.retryAt);
       }
-      const p = fetchOne(name);
+      const p = fetchOne(name, existingLinkOnly);
       inflight.set(name, p);
       return p;
     },
@@ -170,7 +174,7 @@ export function readMeta(results: readonly (ReadResult | null)[]): {
 export async function tryGet(
   reads: Reads,
   name: string,
-  opts?: { since?: number },
+  opts?: { since?: number; existingLinkOnly?: boolean },
 ): Promise<ReadResult | null> {
   try {
     return await reads.get(name, opts);

@@ -170,8 +170,9 @@ const values = {
   diagTracepathTimeoutMs: 25 * SECOND,
   diagDnsTimeoutMs: 3 * SECOND,
   // Run limits: runs are serialized (a second caller joins the one in flight) and a new
-  // run waits this long after the last one finished.
-  diagMinRunGapMs: 10 * SECOND,
+  // run waits this long after the last one finished. A run asks the Deco again, past the read
+  // cache, so this is never shorter than the fast poll.
+  diagMinRunGapMs: FAST_POLL_MS,
   // Judging thresholds. Loss and latency are evidence-only warnings; a target that
   // answers nothing fails. The signal levels are the Deco app's own (3 Strong, 2 Medium,
   // else Weak; diagnostics.md 1.6).

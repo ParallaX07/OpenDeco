@@ -82,10 +82,12 @@ function fakeProbe() {
 function setup(opts: { session?: SessionControl } = {}) {
   let clock = 1_000_000_000_000;
   const reads: string[] = [];
+  const linkOnly: string[] = [];
   const writes: string[] = [];
   const port: RouterPort = {
-    async read(name) {
+    async read(name, o) {
       reads.push(name);
+      if (o?.existingLinkOnly) linkOnly.push(name);
       await Promise.resolve();
       if (name === "IPV6_GET") return structuredClone(ipv6Off);
       return structuredClone(fixtures.reads.get(getEntry(name)!.opcode));
@@ -114,6 +116,7 @@ function setup(opts: { session?: SessionControl } = {}) {
     diagnostics,
     fp,
     reads,
+    linkOnly,
     writes,
     advance: (ms: number) => void (clock += ms),
     now: () => clock,
@@ -186,6 +189,16 @@ describe("POST /api/diagnostics/run", () => {
     );
     expect(reads).toHaveLength(6);
     expect(writes).toEqual([]);
+  });
+
+  // A link that drops mid-run must not be logged in to again by the reads that follow.
+  it("lets only the first router read of a run log in", async () => {
+    const { api, reads, linkOnly } = await mk();
+    await api("/api/diagnostics/run", { method: "POST" });
+    expect(reads[0]).toBe("INTERNET_GET");
+    expect(linkOnly).toEqual(reads.slice(1));
+    expect(linkOnly).toHaveLength(5);
+    expect(limits.diagMinRunGapMs).toBeGreaterThanOrEqual(limits.fastPollMs);
   });
 
   it("serializes: a second call while one runs joins it instead of probing twice", async () => {

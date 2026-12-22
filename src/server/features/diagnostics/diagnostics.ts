@@ -94,7 +94,7 @@ async function readParsed<S extends z.ZodType>(
   name: string,
   schema: S,
   // Read during this run (`since`), or `cached`: take what is there, ask the Deco nothing.
-  opts: { since?: number; cached?: boolean } = {},
+  opts: { since?: number; cached?: boolean; existingLinkOnly?: boolean } = {},
 ): Promise<{ value: z.infer<S> | null; read: ReadResult | null }> {
   try {
     const read = opts.cached ? reads.peek(name) : await tryGet(reads, name, opts);
@@ -112,10 +112,13 @@ const readInRun = (r: ReadResult | null, since: number) =>
   r !== null && !r.stale && r.readAt >= since;
 
 // A run asks the Deco again. INTERNET_GET goes first: when that one gets no answer the
-// others are not tried (no queue of timeouts or new logins at a Deco that isn't there).
+// others are not tried (no queue of timeouts or new logins at a Deco that isn't there). The
+// others only use the link it left: one that drops in between is not logged in to again.
 async function gatherRouter(reads: Reads, since: number) {
   const internet = await readParsed(reads, "INTERNET_GET", internetResultSchema, { since });
-  const rest = readInRun(internet.read, since) ? { since } : { cached: true };
+  const rest = readInRun(internet.read, since)
+    ? { since, existingLinkOnly: true }
+    : { cached: true };
   const [ipv4, ipv6, devices, signals, wanPort] = await Promise.all([
     readParsed(reads, "IPV4_GET", ipv4ResultSchema, rest),
     readParsed(reads, "IPV6_GET", ipv6ReadSchema, rest),
