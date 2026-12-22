@@ -42,8 +42,10 @@ function fake(opts: {
     const bytes = down ? Number(down[1]) : (init.body as Uint8Array).byteLength;
     const extra = bytes === 0 ? (opts.latency?.[latencyIdx++] ?? 0) : bytes / opts.bytesPerMs;
     clock.t += 5 + extra;
+    // Like the real `__up`, an upload's worker time covers receiving the body.
+    const timing = down ? "cfReqDur;dur=5" : `cfSpeedEdge;dur=1, cfSpeedWorker;dur=${4 + extra}`;
     return new Response(down ? new Uint8Array(bytes) : "ok", {
-      headers: { "server-timing": "cfReqDur;dur=5" },
+      headers: { "server-timing": timing },
     });
   };
   return {
@@ -67,7 +69,9 @@ describe("measure", () => {
     expect(o.jitterMs).toBeCloseTo(1, 6);
     // 10 000 bytes/ms = 80 Mb/s, every request the same.
     expect(o.downloadMbps).toBeCloseTo(80, 6);
-    expect(o.uploadMbps).toBeCloseTo(80, 6);
+    // Uploads keep the server's 5 ms in the time (its worker time includes the body): 10 MB in
+    // 1005 ms. Subtracting server-timing here would report an impossible rate.
+    expect(o.uploadMbps).toBeCloseTo(80_000 / 1005, 6);
     // 10 MB took 1 s, not under it: the 25 MB steps did not run.
     expect(f.calls.some((c) => c.url.endsWith("bytes=25000000"))).toBe(false);
     expect(o.bytes).toBe(300_000 + 4_000_000 + 30_000_000 + 300_000 + 3_000_000 + 20_000_000);

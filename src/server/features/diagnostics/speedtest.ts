@@ -3,7 +3,7 @@
 // The measurement method is ported from cloudflare/speedtest (https://github.com/cloudflare/speedtest),
 // MIT License, Copyright (c) 2023 Cloudflare, Inc.: latency is the median time to the first byte of a
 // zero-byte download, bandwidth is the 90th percentile of bytes / (request time - the server's own
-// processing time from the `server-timing` header), requests under 10 ms are ignored, a size step
+// processing time from the `server-timing` header; downloads only, see request()), requests under 10 ms are ignored, a size step
 // ends once requests last a second, and an HTTP 429 waits `retry-after`. Rewritten for Node's
 // fetch; the library's browser timing, loaded latency and packet loss are not ported. The step plan is
 // ours (docs/protocol/diagnostics.md 4): small, capped in bytes and time, user-triggered only.
@@ -191,7 +191,10 @@ export async function measure(deps: {
         if (!res.ok) throw new Stop("failed", "Cloudflare answered with an error");
         const body = await res.arrayBuffer();
         bytes += upload ?? body.byteLength;
-        const server = serverTimeMs(res.headers.get("server-timing"));
+        // On `__up` Cloudflare's worker time covers receiving the body (measured 2026-12-22: 254 of
+        // 280 ms for 10 MB), so subtracting it would leave almost no transfer time and report
+        // several Gb/s. Only downloads and latency subtract the server's time.
+        const server = upload === null ? serverTimeMs(res.headers.get("server-timing")) : 0;
         return {
           ms: Math.max(0, clock() - t0 - server),
           ttfb: Math.max(0, ttfb - server),
