@@ -350,9 +350,9 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "inferred",
   ),
-  // Deco nodes (docs/protocol/nodes.md). All `inferred`: none has run on our M4.
+  // Deco nodes (docs/protocol/nodes.md).
   // Location: a preset only (custom names are refused). Cosmetic, restorable.
-  write("NICKNAME_SET", 0x4003, { area: "nodes", reads: ["DEVICE_LIST_GET"] }, "inferred"),
+  write("NICKNAME_SET", 0x4003, { area: "nodes", reads: ["DEVICE_LIST_GET"] }, "m4-verified"),
   // Reboot a Deco ({device_list:[{device_id}]}). Guarded and enabled (satellite only), but
   // `inferred`, so the panel still refuses it.
   {

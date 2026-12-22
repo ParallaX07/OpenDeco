@@ -35,7 +35,7 @@ export function rebootProblem(params: unknown): string | null {
 // which has that read, can tell it from any other "disabled" body).
 export type ScheduleShape = "writeback" | "disabled" | "daily" | "weekly";
 export const SCHEDULE_SHAPE_GRADES: Readonly<Record<ScheduleShape, Grade>> = {
-  writeback: "inferred",
+  writeback: "m4-verified", // job 86, 2026-12-22
   disabled: "inferred",
   daily: "inferred",
   weekly: "inferred",

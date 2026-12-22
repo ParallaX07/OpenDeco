@@ -182,7 +182,12 @@ describe("the schedule write-back shape", () => {
     expect(scheduleShape(other, read)).toBe("disabled");
     const on = { ...read, enable: true };
     expect(scheduleShape(on, on)).toBe("daily");
-    expect(SCHEDULE_SHAPE_GRADES.writeback).toBe("inferred");
+    expect(SCHEDULE_SHAPE_GRADES).toEqual({
+      writeback: "m4-verified",
+      disabled: "inferred",
+      daily: "inferred",
+      weekly: "inferred",
+    });
   });
 });
 

@@ -139,10 +139,10 @@ describe("a Reboot Schedule built from a stale read", () => {
 });
 
 describe("what the panel may send", () => {
-  it("shows Location, reboot and schedule as read-only, and refuses them", async () => {
+  it("sends Location, and shows reboot and schedule as read-only and refuses them", async () => {
     const { api, deco } = await mk({ gate: "prod" });
     const nodes = await json(api, "/api/nodes");
-    expect(nodes.writable).toMatchObject({ ok: false });
+    expect(nodes.writable).toMatchObject({ ok: true });
     expect(nodes.reboot).toMatchObject({ ok: false });
     expect(nodes.nodes.map((n: any) => [n.role, n.name, n.location, n.online])).toEqual([
       ["main", "Bedroom", "bedroom", true],
@@ -152,7 +152,6 @@ describe("what the panel may send", () => {
     expect(schedule).toMatchObject({ enabled: false, mode: "every_day", time: 180 });
     expect(schedule.writable.ok).toBe(false);
     for (const [path, body] of [
-      ["/api/nodes/location", { id: SATELLITE, location: "office" }],
       ["/api/nodes/reboot", { ids: [SATELLITE], confirm: "reboot" }],
       ["/api/reboot-schedule/save", { settings: weekly, confirm: "reboot" }],
     ] as const) {
@@ -160,6 +159,9 @@ describe("what the panel may send", () => {
       expect(res.status, path).toBe(409);
     }
     expect(deco.sent).toEqual([]);
+    const location = { id: SATELLITE, location: "office" };
+    expect((await done(await post(api, "/api/nodes/location", location))).state).toBe("done");
+    expect(deco.sent).toHaveLength(1);
   });
 
   it("LED Control: only the night switch between Always On and Scheduled Off", async () => {
