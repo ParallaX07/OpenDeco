@@ -234,6 +234,16 @@ describe("Transport over SSH (fake Deco)", () => {
     return t;
   };
 
+  it("gives up on a channel that never opens after the login, not as a rejected login", async () => {
+    restoreLimits();
+    restoreLimits = overrideLimits({ sshForwardTimeoutMs: 100 });
+    fake.set({ silentForward: true });
+    await expect(connect()).rejects.toMatchObject({
+      name: "SshConnectError",
+      credentialsSent: false,
+    });
+  });
+
   it("logs in once with the app's ident, takes the ALLOC token and reads", async () => {
     const t = await connect();
     // The fixed host-key order wins ecdsa over ssh-rsa, whatever else is offered.

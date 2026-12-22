@@ -58,7 +58,7 @@ import {
   sentPppoeLogin,
   type RollbackReason,
 } from "./rollback.ts";
-import type { Lockout } from "./lockout.ts";
+import { LockoutTimeoutError, type Lockout } from "./lockout.ts";
 import { bandChannels, KEPT_CHANNELS, keptChannels } from "../../shared/schemas/optimization.ts";
 import { optimizationStore, scanGuard, scanProblem, useScan } from "./optimizationStore.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
@@ -290,6 +290,9 @@ export type Gate = {
   // After an interrupt: every later submit is refused; only the gate's own undo jobs
   // still go out. There is no way back (the process is ending).
   drain(): void;
+  // A reboot or Optimize is queued or watched: its watch outlasts the post-write lockout, and the
+  // app's reads must not log in meanwhile.
+  holdsReads(): boolean;
   // Why a speed test must not start now (a job in flight or a rollback window open), or null.
   busy(): string | null;
   // Ids of the jobs this gate created (undo jobs included); never another process's.
@@ -782,7 +785,7 @@ export function createGate(deps: GateDeps): Gate {
     let last = "the PPPoE account could not be re-read";
     for (let i = 0; i < limits.wanPppoeCheckTries; i++) {
       try {
-        const [ipv4, internet] = [await port.read("IPV4_GET"), await port.read("INTERNET_GET")];
+        const [ipv4, internet] = [await watchRead("IPV4_GET"), await watchRead("INTERNET_GET")];
         const problem = pppoeProblem(guard, ipv4 ?? readBack, internet);
         if (!problem) return null;
         last = problem.why;
@@ -1651,7 +1654,7 @@ export function createGate(deps: GateDeps): Gate {
     for (let i = 0; i < limits.removeReadbackTries; i++) {
       await new Promise((resolve) => setTimeout(resolve, limits.removeReadbackSettleMs));
       try {
-        const list = clientListResultSchema.parse(await port.read("CLIENT_LIST_GET")).client_list;
+        const list = clientListResultSchema.parse(await removalRead("CLIENT_LIST_GET")).client_list;
         const listed = list.filter((c) => macs.includes(c.mac));
         // One listed as online again has reconnected: not a failed removal, only noted.
         const left = listed.filter((c) => c.online !== true).length;
@@ -1663,7 +1666,7 @@ export function createGate(deps: GateDeps): Gate {
           "IP_RESERVATION_LIST_GET",
           "OWNER_LIST_GET",
         ] as const) {
-          if (!sameValue(await port.read(name), before.get(name))) {
+          if (!sameValue(await removalRead(name), before.get(name))) {
             problem = `${name} changed with the removal`;
             break;
           }
@@ -1682,6 +1685,8 @@ export function createGate(deps: GateDeps): Gate {
       } catch (err) {
         if (fatalWait(err)) return fail(job, err, { stop: true });
         problem = `the client list could not be read back (${errorText(err)})`;
+        // Already waited a whole window for the port: another try would only wait another.
+        if (err instanceof LockoutTimeoutError) break;
       }
     }
     return fail(
@@ -1696,14 +1701,28 @@ export function createGate(deps: GateDeps): Gate {
       (JSON.parse(job.requestJson) as WriteBody).params as { device_list: { device_id: string }[] }
     ).device_list.map((d) => d.device_id);
 
-  // The reads of a reboot's or an Optimize's watch. With no live link the port is asked first
-  // (connect-only): a login cut off by a closing port after the password was sent would set the
-  // persisted login lock.
+  // A read made after a write, while the control port may be closing. With a live link it uses
+  // only that link (one that drops in between must not log in unprobed). Without one the port is
+  // asked first (connect-only): a login cut off by a closing port after the password was sent
+  // would set the persisted login lock.
   async function watchRead(name: string): Promise<unknown> {
-    if (session.status().state !== "connected" && !(await reachable())) {
-      throw new Error("the control port is shut");
+    if (session.status().state === "connected") {
+      return port.read(name, { existingLinkOnly: true });
     }
+    if (!(await reachable())) throw new Error("the control port is shut");
     return port.read(name);
+  }
+
+  // The removal check's reads. The port can shut after any write (for 60-95 s): a failed read
+  // waits for it instead of using up the tries.
+  async function removalRead(name: string): Promise<unknown> {
+    try {
+      return await watchRead(name);
+    } catch (err) {
+      if (fatalWait(err)) throw err;
+      lockout.start();
+      return lockout.waitReady(() => watchRead(name), { fatal: fatalWait });
+    }
   }
 
   // A reboot changes no setting: the ACK is not proof, and there is nothing to read back or put
@@ -2202,6 +2221,7 @@ export function createGate(deps: GateDeps): Gate {
         if (t === tail) return;
       }
     },
+    holdsReads: () => soleJob !== null,
     busy: () =>
       writeJobsRepo.anyActive(db) || tailWork > 0
         ? "a change is being applied, checked or is waiting for Keep Changes or Revert"

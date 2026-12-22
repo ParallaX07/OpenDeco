@@ -75,10 +75,21 @@ const fakeModeProbe: DiagnosticsProbe = {
   icmpMode: async () => "unavailable",
 };
 
+// The app's read port: cache only while the post-write lockout runs, and while a reboot or
+// Optimize is watched (the watch outlasts the lockout, and a read then could log in unprobed).
+export function createAppPort(
+  raw: RouterPort,
+  lockout: { locked(): boolean },
+  gate: () => { holdsReads(): boolean },
+) {
+  return withReadCache(raw, { locked: () => lockout.locked() || gate().holdsReads() });
+}
+
 export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const router = await createRouter(env, db);
   const lockout = createLockout();
-  const port = withReadCache(router.port, lockout);
+  // `gate` is made below; nothing reads this port before it exists.
+  const port = createAppPort(router.port, lockout, () => gate);
   const gatePort = createGatePort(router.port, port, lockout);
   // Fake mode: the check reads only the fake's INTERNET_GET (status, WAN address); no
   // ping or DNS from this host, which says nothing about the fake line.

@@ -376,6 +376,8 @@ export type FakeBehavior = {
   bye: { reason: number; on: "alloc" | "request" } | undefined;
   // Refuse the TMP session at ALLOC.
   assocRefuse: boolean;
+  // Never answers the channel open after the login.
+  silentForward: boolean;
   // Before each reply: an unsolicited 0x4015 push and a stale reply with the
   // right opcode but the wrong txid.
   unsolicitedPushes: boolean;
@@ -420,6 +422,7 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   stallAfterPassword: false,
   bye: undefined,
   assocRefuse: false,
+  silentForward: false,
   unsolicitedPushes: false,
   hostKeySet: "a",
   firmware: undefined,
@@ -795,6 +798,7 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
     });
     client.on("ready", () => {
       client.on("tcpip", (accept, reject, request) => {
+        if (behavior.silentForward) return;
         if (request.destIP !== "127.0.0.1" || request.destPort !== 20002) return reject();
         stats.channels++;
         serveTmp(accept(), client);

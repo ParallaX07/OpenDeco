@@ -536,7 +536,9 @@ function openChannel(opts: ConnectOptions): Promise<Opened> {
     let handshaken = false;
     let ready = false;
     let settled = false;
+    let forwardTimer: ReturnType<typeof setTimeout> | undefined;
     const fail = (err: Error) => {
+      clearTimeout(forwardTimer);
       if (settled) return;
       settled = true;
       client.end();
@@ -567,7 +569,13 @@ function openChannel(opts: ConnectOptions): Promise<Opened> {
       // Small request/reply frames: without this, Nagle plus the peer's delayed
       // ACK add ~40 ms to every hop.
       client.setNoDelay(true);
+      forwardTimer = setTimeout(() => {
+        // credentialsSent false: the login was accepted, so no login lock.
+        fail(new SshConnectError("the TMP channel did not open in time", false));
+        client.destroy();
+      }, limits.sshForwardTimeoutMs);
       client.forwardOut(TMP_HOST, TMP_ORIGIN_PORT, TMP_HOST, TMP_PORT, (err, channel) => {
+        clearTimeout(forwardTimer);
         if (err)
           return fail(new SshConnectError(`could not open the TMP channel: ${err.message}`, false));
         if (settled) return channel.destroy();

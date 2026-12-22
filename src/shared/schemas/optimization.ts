@@ -83,8 +83,7 @@ export const scanResponseSchema = z.object({ needOptimize: z.boolean() });
 
 export const KEPT_CHANNELS = "The Deco kept the same channels";
 
-// Every band that is on reads the channel it had: no proof that Optimize did anything.
+// Every band reads the channel it had: no proof that Optimize did anything. A band whose main
+// switch is off still has a backhaul channel, so it counts too.
 export const keptChannels = (before: BandChannel[], after: BandChannel[]): boolean =>
-  before.every(
-    (b) => b.enabled === false || after.find((a) => a.band === b.band)?.channel === b.channel,
-  );
+  before.every((b) => after.find((a) => a.band === b.band)?.channel === b.channel);

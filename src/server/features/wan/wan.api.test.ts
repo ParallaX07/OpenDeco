@@ -117,11 +117,30 @@ async function mk(
   const deco = memoryDeco(opts.initial, opts.deco);
   const session = stubSession();
   const mode = opts.gate ?? "open";
+  // The link drops and the control port shuts for `shutPolls` probes, once the write was read
+  // back (when `dropAfterReadBack` is set).
+  const link = { dropAfterReadBack: 0, shutPolls: 0, readsWhileShut: 0 };
+  const read = deco.port.read.bind(deco.port);
+  deco.port.read = async (name, readOpts) => {
+    if (link.shutPolls > 0) link.readsWhileShut++;
+    const value = await read(name, readOpts);
+    if (link.dropAfterReadBack > 0 && deco.sent.length > 0) {
+      link.shutPolls = link.dropAfterReadBack;
+      link.dropAfterReadBack = 0;
+    }
+    return value;
+  };
   const gateDeps: GateDeps = {
     db: t.db,
     mode: "fake",
     port: deco.port,
-    session: { status: () => session.status() as never, probeReachable: async () => true },
+    session: {
+      status: () =>
+        (link.shutPolls > 0
+          ? { ...session.status(), state: "disconnected" }
+          : session.status()) as never,
+      probeReachable: async () => link.shutPolls === 0 || --link.shutPolls === 0,
+    },
     lockout: createLockout(),
     enabledAreas: ["wan"],
     allowUnverified: mode !== "prod",
@@ -133,7 +152,7 @@ async function mk(
   const gate = createGate(gateDeps);
   const app = createApp(await panelEnv(), { db: t.db, port: deco.port, session, gate });
   const api = authed(app, await login(app));
-  return { api, deco, gate, gateDeps };
+  return { api, deco, gate, gateDeps, link };
 }
 type Api = Awaited<ReturnType<typeof mk>>["api"];
 
@@ -784,6 +803,16 @@ describe("restores and credentials on the fake", () => {
     expect(policyRepo.stopped(t.db)).toBeTruthy();
     // a line that is only down gets its settings from before back, then writes stop
     expect(deco.sent).toHaveLength(2);
+  });
+
+  it("the PPPoE check does not read while there is no link and the port is shut", async () => {
+    const { api, gate, link } = await mk();
+    const v = await view(api);
+    link.dropAfterReadBack = 2;
+    await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: IPV4_CONFIRM });
+    await gate.settled();
+    expect(link.readsWhileShut).toBe(0);
+    expect(link.shutPolls).toBe(0);
   });
 
   it("an intact PPPoE account passes the check and the job is done", async () => {

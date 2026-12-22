@@ -259,6 +259,9 @@ const values = {
   // Connect + SSH handshake + password login. The Deco's dropbear can be slow
   // to answer a login; 15 s matches the probe and the app.
   sshReadyTimeoutMs: 15 * SECOND,
+  // After the login, opening the TMP channel. A Deco gone silent here would hang the session
+  // queue: the client is closed. Not a rejected login.
+  sshForwardTimeoutMs: 15 * SECOND,
   // One TMP request, including every PULL chunk. 15 s (the spike's value) is
   // generous for a LAN read; the app itself waits 30 s.
   requestTimeoutMs: 15 * SECOND,

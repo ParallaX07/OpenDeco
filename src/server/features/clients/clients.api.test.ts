@@ -20,6 +20,7 @@ import { CLIENT_REMOVE_GRADES } from "../../gate/clientBody.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { auditRepo } from "../../repos/auditRepo.ts";
 import { writeJobsRepo } from "../../repos/writeJobsRepo.ts";
+import { limits } from "../../limits.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
 import { createReads } from "../reads.ts";
@@ -148,11 +149,19 @@ async function mk(
 ) {
   const deco = memoryDeco(opts.initial);
   const session = stubSession();
+  // `shutPolls` > 0: no live link and a shut control port, for that many probes.
+  const link = { shutPolls: 0 };
   const gate = createGate({
     db: t.db,
     mode: "fake",
     port: deco.port,
-    session: { status: () => session.status() as never, probeReachable: async () => true },
+    session: {
+      status: () =>
+        (link.shutPolls > 0
+          ? { ...session.status(), state: "disconnected" }
+          : session.status()) as never,
+      probeReachable: async () => link.shutPolls === 0 || --link.shutPolls === 0,
+    },
     lockout: createLockout(),
     enabledAreas: opts.areas ?? ["clients", "reservations"],
     allowUnverified: opts.production ? undefined : true, // tests only
@@ -175,7 +184,7 @@ async function mk(
     neighbourMac: () => opts.requesterArpMac,
   });
   const api = authed(app, await login(app));
-  return { app, api, deco, gate, hostReads: () => hostReads };
+  return { app, api, deco, gate, link, hostReads: () => hostReads };
 }
 type Api = Awaited<ReturnType<typeof mk>>["api"];
 
@@ -1193,6 +1202,29 @@ describe("client settings from the panel", () => {
     for (const r of deco.get("IP_RESERVATION_LIST_GET").reservation_list) {
       expect(macs).not.toContain(r.mac);
     }
+  });
+
+  it("waits for a port that shuts after the removal, without reading it", async () => {
+    const { deps, deco, link } = await actions();
+    // The link drops and the port shuts once the removal is sent.
+    let readsWhileShut = 0;
+    const read = deco.port.read.bind(deco.port);
+    const write = deco.port.write.bind(deco.port);
+    deco.port.read = async (name, readOpts) => {
+      if (link.shutPolls > 0) {
+        readsWhileShut++;
+        throw new Error("the control port is shut");
+      }
+      return read(name, readOpts);
+    };
+    deco.port.write = async (name, body, writeOpts) => {
+      await write(name, body, writeOpts);
+      link.shutPolls = limits.removeReadbackTries + 3;
+    };
+    const job = await finish(await removeClient(deps, who, { mac: OFFLINE }));
+    expect(job.state).toBe("done");
+    expect(readsWhileShut).toBe(0);
+    expect(policyRepo.stopped(t.db)).toBeFalsy();
   });
 
   it("the gate itself refuses to remove an online or blocked client", async () => {

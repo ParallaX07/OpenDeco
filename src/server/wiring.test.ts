@@ -7,7 +7,7 @@ import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
 import { overrideLimits } from "./testing/limits.ts";
 import { stubSession } from "./testing/panel.ts";
-import { createGatePort } from "./wiring.ts";
+import { createAppPort, createGatePort } from "./wiring.ts";
 
 const LED = loadFixtures().reads.get(0x401a) as Record<string, unknown>;
 
@@ -87,5 +87,19 @@ describe("gate port", () => {
     s.lockout.start();
     await s.gatePort.read("AUTO_LED_GET"); // a snapshot read: no write sent yet
     expect(await s.cached.read("AUTO_LED_GET")).toBe("old");
+  });
+});
+
+describe("app port", () => {
+  it("answers from the cache while the gate watches a reboot, though the lockout is over", async () => {
+    let reads = 0;
+    let watched = false;
+    const raw: RouterPort = { read: async () => ++reads, write: async () => undefined };
+    const port = createAppPort(raw, createLockout(), () => ({ holdsReads: () => watched }));
+    await port.read("DEVICE_LIST_GET");
+    watched = true;
+    expect(await port.read("DEVICE_LIST_GET")).toBe(1);
+    await expect(port.read("WIRELESS_GET")).rejects.toThrow("busy");
+    expect(reads).toBe(1);
   });
 });

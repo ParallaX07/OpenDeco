@@ -2,7 +2,6 @@ import {
   KEPT_CHANNELS,
   keptChannels,
   OPTIMIZE_WORD,
-  type BandChannel,
   type OptimizationView,
 } from "@shared/schemas/optimization";
 import type { WifiBand } from "@shared/schemas/wifi";
@@ -20,19 +19,10 @@ import { WritesOffNote } from "@/components/WritesOffNote";
 import { Card, InfoRow, SectionLabel } from "@/features/ipv6/rows";
 import { useJobActive } from "@/features/wifi/useWifi";
 import { useWritesOn } from "@/hooks/useWritesOn";
+import { bandValue, resultValue } from "./format";
 import { useOptimization, useOptimize, useScan } from "./useOptimization";
 
 const BAND_NAME: Record<WifiBand, string> = { band2_4: "2.4 GHz", band5_1: "5 GHz" };
-
-const channel = (b: BandChannel | undefined) =>
-  b?.channel == null ? "unknown" : `Channel ${b.channel}`;
-
-// One band: off when its switch is off, never "perfect" for a band that is not on.
-function bandValue(band: BandChannel, scanning: boolean): string {
-  if (band.enabled === false) return "Off";
-  if (scanning) return "Detecting...";
-  return channel(band);
-}
 
 function headline(view: OptimizationView, scanning: boolean): { title: string; text: string } {
   if (scanning) return { title: "Scanning...", text: "Wi-Fi Interference: detecting." };
@@ -135,13 +125,7 @@ function Body({ view }: { view: OptimizationView }) {
                 <InfoRow
                   key={b.band}
                   label={`${BAND_NAME[b.band]} Wi-Fi`}
-                  value={
-                    now?.enabled === false
-                      ? "Off"
-                      : now?.channel === b.channel
-                        ? `${channel(now)}, unchanged`
-                        : `${channel(b)} → ${channel(now)}`
-                  }
+                  value={resultValue(b, now)}
                 />
               );
             })}

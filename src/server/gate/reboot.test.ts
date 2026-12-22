@@ -65,13 +65,15 @@ function scripted(
 ) {
   let shut = 0;
   let readsWhileShut = 0;
+  const nodeOpts: unknown[] = [];
   const sent: unknown[] = [];
   const states = [...(opts.states ?? ["connected"])];
   let nodeReads = 0;
   const port = {
-    read: async (name: string) => {
+    read: async (name: string, readOpts?: unknown) => {
       if (name !== "DEVICE_LIST_GET") return {};
       nodeReads++;
+      nodeOpts.push(readOpts);
       if (shut > 0) readsWhileShut++;
       const state = (states.length > 1 ? states.shift() : states[0])!;
       if (state === "throw") throw new Error("the Deco is not answering");
@@ -104,7 +106,7 @@ function scripted(
     enabledGuarded: opts.enabledGuarded ?? GUARDED,
     allowUnverified: opts.allowUnverified ?? true,
   });
-  return { gate, sent, nodeReads: () => nodeReads, readsWhileShut: () => readsWhileShut };
+  return { gate, sent, nodeReads: () => nodeReads, readsWhileShut: () => readsWhileShut, nodeOpts };
 }
 
 const rebootSpec = (ids: string[], over: Partial<WriteSpec> = {}): WriteSpec => ({
@@ -289,6 +291,21 @@ describe("the reboot job", () => {
     await gate.submit(rebootSpec([SATELLITE])).finished;
     expect(sent).toHaveLength(1);
     expect(readsWhileShut()).toBe(0);
+  });
+
+  it("reads a live link only as that link, so a drop in between cannot log in", async () => {
+    const { gate, nodeOpts } = scripted({ states: ["connected", "disconnected", "connected"] });
+    await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(nodeOpts.at(-1)).toEqual({ existingLinkOnly: true });
+  });
+
+  it("holds the app's reads for as long as the reboot is watched", async () => {
+    const { gate } = scripted({ states: ["connected", "disconnected", "connected"] });
+    expect(gate.holdsReads()).toBe(false);
+    const running = gate.submit(rebootSpec([SATELLITE]));
+    expect(gate.holdsReads()).toBe(true);
+    await running.finished;
+    expect(gate.holdsReads()).toBe(false);
   });
 
   it("stops at a changed host key during the watch, without resending", async () => {
