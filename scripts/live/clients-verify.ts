@@ -36,6 +36,9 @@
 // Device Isolation is four steps in the app's order, each its own job and go-ahead:
 // global-on (nobody flagged), isolation (switch on), isolation-restore (switch on),
 // global-off (nobody flagged). The Deco ignored the flag while the switch was off.
+// block takes an offline client, or an online phone (which loses Wi-Fi until unblock).
+// global-on, isolation and block save their undo record before sending, so a killed run
+// can still be undone once its job is no longer in flight. isolation takes a phone only.
 // If a flag cannot be removed, global-off --leave-flagged still turns the switch
 // off: with the switch off nobody is isolated.
 //
@@ -264,6 +267,9 @@ type Pending = {
   set: string;
   at: number;
   unverified?: boolean;
+  // Saved before the send and never completed (the run was killed). A restore still only
+  // acts when the fresh read shows the value `set`.
+  pending?: boolean;
 };
 const RESTORES = {
   "rename-restore": "rename",
@@ -481,6 +487,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
 
   // The only MACs a body may name this run.
   const allowed = new Set<string>(listed.map((t) => macKey(t.mac)));
+  const recordsFirst = step === "global-on" || step === "isolation" || step === "block";
   if (RESERVATION_STEPS.includes(step)) allowed.add(macKey(THROWAWAY_MAC));
   if (target) allowed.add(macKey(target.mac));
   const sentBodies: WriteBody[] = [];
@@ -500,6 +507,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       print(JSON.stringify(maskDeep(spec.body, allowed)));
       if (dryRun) throw DRY_RUN;
       sentBodies.push(spec.body);
+      // On disk before the send: a killed run must not leave the undo refused.
+      if (recordsFirst) updatePending(target, step, true);
       sentWrite = spec.write;
       if (step === "global-on") switchLeftOn = true;
       return realGate.submit(spec);
@@ -588,7 +597,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         if (
           (step === "type-restore" && entry?.client_type === original) ||
           ((step === "isolation-restore" || step === "mesh-restore") && held === original) ||
-          (step === "link-auto" && link0 !== undefined && !isPin(link0))
+          (step === "link-auto" && link0 !== undefined && !isPin(link0)) ||
+          (step === "unblock" && !blockedEntry)
         ) {
           return alreadyBack(`target ${target.index}`);
         }
@@ -603,7 +613,19 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
           );
           return { exitCode, file: null, bodies: [] };
         }
-        if (OFFLINE_STEPS.includes(step) && entry && entry.online !== false) {
+        // An online phone may be blocked (blockClient's guards still apply); unblock takes
+        // the device however it reads.
+        const onlineBlock = step === "block" && entry?.online === true;
+        if (onlineBlock) {
+          print(`target: ${unb64(entry.name)} ${target.masked} (${entry.client_type ?? "-"})`);
+          if (entry.client_type !== "phone") {
+            stop("only a phone may be blocked while it is online; nothing sent");
+            return { exitCode, file: null, bodies: [] };
+          }
+          print("WARNING: this phone loses Wi-Fi until --step unblock");
+        }
+        const anyState = onlineBlock || step === "unblock";
+        if (OFFLINE_STEPS.includes(step) && !anyState && entry && entry.online !== false) {
           stop(
             `target ${target.index} (${target.masked}) is online; only offline clients; nothing sent`,
           );
@@ -649,6 +671,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         throw err;
       }
       if (!started.ok) {
+        if (recordsFirst) dropPending();
         stop(`refused (${started.reason ?? started.kind}): ${started.error}`);
         return { exitCode, file: null, bodies: [] };
       }
@@ -660,6 +683,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       if (kindOfChange || kindOfRestore) {
         if (kindOfRestore ? job?.state === "done" : job?.state !== "restored") {
           updatePending(target, step);
+        } else if (recordsFirst) {
+          dropPending();
         }
       }
       // A switch that reads off again is not left on.
@@ -744,8 +769,14 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     return { exitCode: 0, file: null, bodies: [] };
   }
 
-  // A finished change is kept until its restore finishes.
-  function updatePending(t: Target | null, which: Step) {
+  // The record saved before a send that turned out to change nothing.
+  function dropPending() {
+    const mac = macKey(target?.mac ?? "");
+    writePending(readPending().filter((p) => !(macKey(p.mac) === mac && p.kind === kindOfChange)));
+  }
+
+  // A change is kept until its restore finishes.
+  function updatePending(t: Target | null, which: Step, sending = false) {
     const mac = t?.mac ?? "";
     const kind = (CHANGES[which as keyof typeof CHANGES] ??
       RESTORES[which as keyof typeof RESTORES])!;
@@ -766,7 +797,9 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       };
       const [original, set] = values[kind]!;
       const unverified = job?.error?.includes(`${COULD_NOT_VERIFY}:`) === true;
-      rest.push({ kind, mac, masked: t?.masked ?? "", original, set, at: now(), unverified });
+      const masked = t?.masked ?? "";
+      const flags = { unverified, ...(sending && { pending: true }) };
+      rest.push({ kind, mac, masked, original, set, at: now(), ...flags });
     }
     writePending(rest);
   }
@@ -787,7 +820,19 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     const flagged = ctx.clients.filter((c) => c.enable_isolation === true);
     const list = flagged.map((c) => `${unb64(c.name)} ${maskMac(c.mac)}`).join(", ");
     print(`on the isolation list: ${list || "none"}`);
+    if (step === "isolation") {
+      const entry = findClient(ctx, target!.mac);
+      print(
+        `target: ${unb64(entry?.name)} ${target!.masked} (${entry?.client_type ?? "type unknown"})`,
+      );
+      // Nothing but a phone: isolating the NAS or a server cuts everyone off from it.
+      if (entry?.client_type !== "phone") return "only a phone may be isolated";
+    }
     if (step === "global-on") {
+      // An entry that does not say may be on the list.
+      if (ctx.clients.some((c) => typeof c.enable_isolation !== "boolean")) {
+        return "the Deco does not say for every device whether it is on the isolation list";
+      }
       return flagged.length > 0
         ? "the isolation list is not empty: turning the switch on would isolate it (ask the user)"
         : null;

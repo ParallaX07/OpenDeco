@@ -561,6 +561,128 @@ describe("live:clients-verify (against the fake Deco)", () => {
     expect(gone.map((c) => c.mac)).not.toContain("MAC-00000012");
   });
 
+  // The process dies once the job ends, before the run saves anything more.
+  const killedAtJob = () => {
+    let thrown = false;
+    return (line: string) => {
+      lines.push(line);
+      if (!thrown && line.startsWith("job ")) {
+        thrown = true;
+        throw new Error("killed");
+      }
+    };
+  };
+  const records = () => JSON.parse(readFileSync(join(out, "pending.local.json"), "utf8"));
+
+  it("a killed global-on or isolation run can still be undone", { timeout: 30_000 }, async () => {
+    await isolationDeco();
+    const target = await onlineIndex("0012");
+    await expect(step("global-on", { print: killedAtJob() })).rejects.toThrow("killed");
+    expect(records()).toMatchObject([{ kind: "global", set: "true", pending: true }]);
+    policyRepo.clear(t.db);
+    expect((await step("global-off")).exitCode).toBe(0);
+    expect(records()).toEqual([]);
+
+    expect((await step("global-on")).exitCode).toBe(0);
+    await expect(step("isolation", { target, print: killedAtJob() })).rejects.toThrow("killed");
+    expect(records().at(-1)).toMatchObject({ kind: "isolation", set: "true", pending: true });
+    policyRepo.clear(t.db);
+    expect((await step("isolation-restore", { target })).exitCode).toBe(0);
+    expect((await step("global-off")).exitCode).toBe(0);
+    expect(records()).toEqual([]);
+  });
+
+  it("isolation takes a phone only, and the dry run names the target", async () => {
+    await isolationDeco({ enable: true });
+    const iot = await onlineIndex("0013");
+    expect((await step("isolation", { target: iot })).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/only a phone/);
+    const phone = await onlineIndex("0012");
+    lines = [];
+    expect((await run({ step: "isolation", target: phone })).exitCode).toBe(0);
+    expect(lines).toContain(`target: Device-4 ${maskMac("MAC-00000012")} (phone)`);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("global-on is refused while an entry does not say whether it is on the list", async () => {
+    await fake!.stop();
+    const base = loadFixtures();
+    const reads = new Map(base.reads);
+    const list = structuredClone(reads.get(0x4012)) as { client_list: object[] };
+    delete (list.client_list.at(-1) as { enable_isolation?: boolean }).enable_isolation;
+    reads.set(0x4012, list);
+    fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
+    expect((await step("global-on")).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/does not say/);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("blocks an online phone, says it loses Wi-Fi, and unblocks it", async () => {
+    const target = await onlineIndex("0012");
+    lines = [];
+    expect((await run({ step: "block", target })).exitCode).toBe(0);
+    expect(lines).toContain("WARNING: this phone loses Wi-Fi until --step unblock");
+    expect(lines).toContain(`target: Device-4 ${maskMac("MAC-00000012")} (phone)`);
+    expect(fake!.stats.writes).toBe(0);
+    const block = await step("block", { target });
+    expect(block.exitCode).toBe(0);
+    // the body blockClient builds: the MAC, name and type as read
+    expect(block.bodies[0]).toEqual({
+      operation: "block",
+      params: {
+        client_list: [{ mac: "MAC-00000012", name: "RGV2aWNlLTQ=", client_type: "phone" }],
+      },
+    });
+    const back = await step("unblock", { target });
+    expect(back.exitCode).toBe(0);
+    expect(back.bodies[0]).toEqual({
+      operation: "unblock",
+      params: { client_list: ["MAC-00000012"] },
+    });
+    expect(saved(back).postRead.targetBlocked).toBe(false);
+    expect(records()).toEqual([]);
+  });
+
+  it("refuses to block an online device that is not a phone, or this device", async () => {
+    const iot = await onlineIndex("0013");
+    expect((await step("block", { target: iot })).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/only a phone/);
+    const phone = await onlineIndex("0012");
+    const host = () => ({
+      macs: new Set<string>(),
+      ips: new Set(["192.168.68.2", "192.168.68.100"]),
+    });
+    expect((await step("block", { target: phone, host })).exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(0);
+    expect(records()).toEqual([]);
+  });
+
+  it("a killed block run can still be unblocked", async () => {
+    const target = await onlineIndex("0012");
+    await expect(step("block", { target, print: killedAtJob() })).rejects.toThrow("killed");
+    expect(records()).toMatchObject([{ kind: "block", pending: true }]);
+    policyRepo.clear(t.db);
+    expect((await step("unblock", { target })).exitCode).toBe(0);
+    expect(records()).toEqual([]);
+  });
+
+  it("unblock of a device that never made the block list clears the record, sending nothing", async () => {
+    const target = await onlineIndex("0012");
+    const record = {
+      kind: "block",
+      mac: "MAC-00000012",
+      masked: maskMac("MAC-00000012"),
+      original: null,
+      set: "blocked",
+      at: 1,
+      pending: true,
+    };
+    writeFileSync(join(out, "pending.local.json"), JSON.stringify([record]));
+    expect((await step("unblock", { target })).exitCode).toBe(0);
+    expect(records()).toEqual([]);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
   it("the panel host and this device are refused", async () => {
     await isolationDeco({ enable: true });
     const target = await onlineIndex("0012");
