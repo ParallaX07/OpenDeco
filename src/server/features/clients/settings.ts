@@ -1,11 +1,12 @@
 // Client settings beyond the name: Device Isolation (per client and global), Mesh Technology,
 // Specified Connection and removing offline clients (docs/protocol/clients.md sections 9-13).
-// One gate job each. Every shape is inferred, so the panel shows them read-only until a live
-// run; the gate refuses them too.
+// One gate job each. A shape below m4-verified (gate/clientBody.ts) is shown read-only and the
+// gate refuses it too.
 
 import { macKey } from "../../../shared/mac.ts";
 import {
   LINK_BAND_LABELS,
+  LINK_UNTRIED_REASON,
   REMOVE_ALL_CONFIRM,
   type ClientIsolationView,
   type ClientSettings,
@@ -23,6 +24,8 @@ import {
   CLIENT_REMOVE_GRADES,
   CLIENT_SHAPE_GRADES,
   isPin,
+  linkTried,
+  usedNow,
   type ClientShape,
   type LinkPriority,
   type RemoveShape,
@@ -283,6 +286,9 @@ export async function setLinkPriority(
   if (sameValue(next, current) && !opts.writeBack) {
     return refuse("invalid", "It is already set to that.", "unchanged");
   }
+  if (!deps.verifiedShapes && !linkTried(next, entry)) {
+    return refuse("conflict", LINK_UNTRIED_REASON, "unverified_shape");
+  }
   const at = `client_list.[mac=${entry.mac}].link_priority`;
   // The body is the whole entry: a change to any of these must not pass unseen.
   const same = untouched(entry, [
@@ -512,7 +518,12 @@ export function clientSettings(
           node: pin.device_auto ? null : (pin.device_id ?? null),
           band: pin.band_auto ? null : ((pin.band?.[0] as LinkBand | undefined) ?? null),
           ...links,
-          writable: state("link", false),
+          current: usedNow(e),
+          // A pin only goes to where the device is now.
+          writable:
+            state("link", false).ok && !usedNow(e)
+              ? not("Only for a connected device.")
+              : state("link", false),
           auto: shapeState("link"),
         }
       : null,

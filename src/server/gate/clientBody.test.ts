@@ -4,6 +4,7 @@ import {
   buildDeviceType,
   buildIsolation,
   buildLink,
+  buildMesh,
   buildRename,
 } from "../features/clients/body.ts";
 import { checkClientState, classifyClient, clientWord, removeProblem } from "./clientBody.ts";
@@ -17,7 +18,7 @@ const wifi = clients.client_list.find((c) => c.mac === "MAC-00000012")!;
 const reads = {
   clients,
   devices: fixtures.reads.get(0x400f),
-  wireless: fixtures.reads.get(0x400c),
+  wireless: fixtures.reads.get(0x4009),
 };
 const params = (b: { params?: unknown }) => b.params;
 
@@ -53,6 +54,45 @@ describe("client bodies", () => {
     expect(classifyClient(params(bad)).kind).toBe("refused");
   });
 
+  it("takes only Auto, or both pinned where the client is now, as the tried link shape", () => {
+    const node = (wifi.linked_device_info as { device_id: string }).device_id;
+    const other = "DEC0DE0000000000000000000000000000000001";
+    const both = (device_id: string, band: string) => ({
+      band_auto: false,
+      band: [band],
+      device_auto: false,
+      device_id,
+    });
+    const shape = (b: { params?: unknown }, over: Partial<typeof reads> = {}) =>
+      checkClientState(params(b), {
+        ...reads,
+        // both bands on, so a 2.4 GHz pin is judged as a shape
+        wireless: { band2_4: { host: { enable: true } }, band5_1: { host: { enable: true } } },
+        ...over,
+      });
+    const tried = { ok: true, shape: "link" };
+    const untried = { ok: true, shape: "linkOther" };
+    expect(shape(buildLink(wifi, { band_auto: true, device_auto: true }))).toEqual(tried);
+    expect(shape(buildLink(wifi, both(node, "band5")))).toEqual(tried);
+    expect(shape(buildLink(wifi, both(other, "band5")))).toEqual(untried);
+    expect(shape(buildLink(wifi, both(node, "band2_4")))).toEqual(untried);
+    const one = [
+      { band_auto: false, band: ["band5"], device_auto: true },
+      { band_auto: true, device_auto: false, device_id: node },
+    ];
+    for (const p of one) expect(shape(buildLink(wifi, p))).toEqual(untried);
+    // offline: the Deco and band in its entry are where it was, not where it is
+    const offline = { ...wifi, online: false };
+    const gone = {
+      ...clients,
+      client_list: clients.client_list.map((c) => (c === wifi ? offline : c)),
+    };
+    expect(shape(buildLink(offline, both(node, "band5")), { clients: gone })).toEqual(untried);
+    expect(
+      shape(buildLink(offline, { band_auto: true, device_auto: true }), { clients: gone }),
+    ).toEqual(tried);
+  });
+
   it("asks for a word for a pin and for several removals only", () => {
     const pin = buildLink(wifi, { band_auto: false, band: ["band5"], device_auto: true });
     const auto = buildLink(wifi, { band_auto: true, device_auto: true });
@@ -75,6 +115,12 @@ describe("the port's second grade check", () => {
     // same keys as a rename: the gate's fresh-read check separates them
     expect(weak("CLIENT_LIST_SET", buildDeviceType(wifi, "pc"))).toBeNull();
     expect(weak("CLIENT_LIST_SET", buildIsolation(wifi, true))).toMatch(/isolation/);
+    expect(weak("CLIENT_LIST_SET", buildMesh(wifi, false))).toBeNull();
+    expect(
+      weak("CLIENT_LIST_SET", buildLink(wifi, { band_auto: true, device_auto: true })),
+    ).toBeNull();
+    const oneOnly = buildLink(wifi, { band_auto: false, band: ["band5"], device_auto: true });
+    expect(weak("CLIENT_LIST_SET", oneOnly)).toMatch(/linkOther/);
     expect(weak("CLIENT_LIST_SET", { params: {} })).toMatch(/refused/);
     expect(weak("CLIENT_LIST_REMOVE", { params: { client_list: [{ mac: "a" }] } })).toMatch(/one/);
   });

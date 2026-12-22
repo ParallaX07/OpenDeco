@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CLIENT_TYPE_WIRE,
   LINK_BAND_LABELS,
+  LINK_UNTRIED_REASON,
   PIN_CONFIRM,
   linkPriorityRequestSchema,
   PRIORITY_CHOICES,
@@ -67,6 +68,14 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
   // Pinning needs `writable`; Auto only needs the change itself to be allowed.
   const pinOff = !p.link.writable.ok;
   const why = p.link.writable.reason ?? undefined;
+  // Only the Deco and band in use have been tried, and only together: picking either one picks
+  // both, and Auto puts both back.
+  const at = p.link.current;
+  const pick = (v: string) => {
+    const pin = v === AUTO ? null : at;
+    f.setValue("node", pin?.node ?? null, { shouldDirty: true });
+    f.setValue("band", pin?.band ?? null, { shouldDirty: true });
+  };
   return (
     <form
       className="flex flex-col gap-3"
@@ -80,7 +89,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
           can't join Wi-Fi at all.
         </AlertDescription>
       </Alert>
-      {pinOff && why ? <p className="text-[13px] text-ink-muted">{why}</p> : null}
+      <p className="text-[13px] text-ink-muted">{pinOff ? why : LINK_UNTRIED_REASON}</p>
       <Controller
         control={f.control}
         name="node"
@@ -92,9 +101,13 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
               value={field.value ?? AUTO}
               options={[
                 { value: AUTO, label: "Auto" },
-                ...p.link.nodes.map((n) => ({ value: n.id, label: n.name, disabled: pinOff })),
+                ...p.link.nodes.map((n) => ({
+                  value: n.id,
+                  label: n.name,
+                  disabled: pinOff || n.id !== at?.node,
+                })),
               ]}
-              onSelect={(v) => field.onChange(v === AUTO ? null : v)}
+              onSelect={pick}
             />
           </div>
         )}
@@ -113,10 +126,10 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
                 ...p.link.bands.map((b) => ({
                   value: b,
                   label: LINK_BAND_LABELS[b],
-                  disabled: pinOff,
+                  disabled: pinOff || b !== at?.band,
                 })),
               ]}
-              onSelect={(v) => field.onChange(v === AUTO ? null : v)}
+              onSelect={pick}
             />
           </div>
         )}

@@ -130,6 +130,9 @@ export const linkBandSchema = z.enum(["band2_4", "band5"]);
 export type LinkBand = z.infer<typeof linkBandSchema>;
 export const LINK_BAND_LABELS: Record<LinkBand, string> = { band2_4: "2.4 GHz", band5: "5 GHz" };
 
+export const LINK_UNTRIED_REASON =
+  "Only Auto, or the Deco and band this device uses now (both together), have been tried on this Deco. For anything else use the Deco app.";
+
 export const clientSwitchRequestSchema = z.object({ enabled: z.boolean() });
 // null = Auto. `confirm` is the typed word, needed for anything but Auto and Auto.
 export const linkPriorityRequestSchema = z.object({
@@ -155,6 +158,8 @@ export const clientSettingsSchema = z.object({
       // Connected Decos and bands that are on: the only ones offered.
       nodes: z.array(z.object({ id: z.string(), name: z.string() })),
       bands: z.array(linkBandSchema),
+      // The Deco and band it uses now: the only pin that has been tried.
+      current: z.object({ node: z.string(), band: linkBandSchema }).nullable(),
       // Pinning, and going back to Auto.
       writable: settingSchema,
       auto: settingSchema,

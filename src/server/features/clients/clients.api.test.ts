@@ -33,7 +33,7 @@ import {
   setGlobalIsolation,
   setLinkPriority,
 } from "./settings.ts";
-import { buildGlobalIsolation, buildIsolation, buildLink, buildMesh, buildRemove } from "./body.ts";
+import { buildGlobalIsolation, buildIsolation, buildLink, buildRemove } from "./body.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import type { Identity } from "./guard.ts";
 
@@ -995,6 +995,7 @@ describe("with the app's own gate (nothing below m4-verified)", () => {
 
 const WIFI = "MAC-00000012"; // online phone, 192.168.68.100, on node 4 over 5 GHz
 const NODE = "DEC0DE0000000000000000000000000000000004";
+const OTHER_NODE = "DEC0DE0000000000000000000000000000000001";
 const BLOCKED = "MAC-00000010";
 
 // The feature actions as the live script runs them: the inferred shapes allowed.
@@ -1021,9 +1022,10 @@ const why = (started: Started) => (started.ok ? "started" : started.reason);
 
 describe("client settings from the panel", () => {
   it.each([
-    [`/api/clients/${WIFI}/mesh`, { enabled: false }],
     [`/api/clients/${WIFI}/isolation`, { enabled: true }],
     [`/api/clients/${WIFI}/link`, { node: NODE, band: null, confirm: "pin" }],
+    [`/api/clients/${WIFI}/link`, { node: null, band: "band5", confirm: "pin" }],
+    [`/api/clients/${WIFI}/link`, { node: OTHER_NODE, band: "band5", confirm: "pin" }],
     [`/api/clients/${OFFLINE}/remove`, undefined],
     ["/api/offline-clients/clear", { confirm: "clear" }],
     ["/api/client-isolation", { enabled: true }],
@@ -1039,9 +1041,11 @@ describe("client settings from the panel", () => {
     const { api } = await mk();
     const detail = clientDetailViewSchema.parse(await (await api(`/api/clients/${WIFI}`)).json());
     const { type, mesh, isolation, link } = detail.settings;
-    for (const s of [type, mesh!, isolation!, link!]) {
+    for (const s of [type, isolation!]) {
       expect(s.writable).toEqual({ ok: false, reason: expect.stringMatching(/verified/i) });
     }
+    expect([mesh!.writable.ok, link!.writable.ok]).toEqual([true, true]);
+    expect(link!.current).toEqual({ node: NODE, band: "band5" });
     const view = await (await api("/api/client-isolation")).json();
     expect(view).toMatchObject({ writable: { ok: false }, clearAll: { writable: { ok: false } } });
   });
@@ -1052,8 +1056,8 @@ describe("client settings from the panel", () => {
     const pin = { band_auto: true, device_auto: false, device_id: NODE };
     const specs = [
       ["CLIENT_LIST_SET", buildIsolation(e, true)],
-      ["CLIENT_LIST_SET", buildMesh(e, false)],
       ["CLIENT_LIST_SET", buildLink(e, pin)],
+
       ["CLIENT_ISOLATION_SET", buildGlobalIsolation(true)],
       ["CLIENT_LIST_REMOVE", buildRemove([OFFLINE])],
     ] as const;
@@ -1075,6 +1079,91 @@ describe("client settings from the panel", () => {
       expect(job.state).toBe("failed");
     }
     expect(deco.sent).toEqual([]);
+  });
+
+  it("the gate refuses a pin of both to another Deco: only the fresh read can tell", async () => {
+    const { gate, deco, entry } = await actions({ production: true });
+    const at = `client_list.[mac=${WIFI}].link_priority`;
+    const pin = { band_auto: false, band: ["band5"], device_auto: false, device_id: OTHER_NODE };
+    const job = await gate.submit({
+      area: "clients",
+      write: "CLIENT_LIST_SET",
+      read: "CLIENT_LIST_GET",
+      body: buildLink(entry(WIFI), pin),
+      paths: [at],
+      expected: { [at]: pin },
+      disruptive: true,
+      confirm: "pin",
+    }).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toContain("linkOther is below m4-verified");
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("Mesh Technology and the tried Specified Connection go through the panel's own gate", async () => {
+    const { api, deco } = await mk({ production: true });
+    const entry = () =>
+      deco.get("CLIENT_LIST_GET").client_list.find((c: { mac: string }) => c.mac === WIFI);
+    const send = async (path: string, body: object) =>
+      (await waitJob(await post(api, `/api/clients/${WIFI}/${path}`, body))).state;
+    expect(await send("mesh", { enabled: false })).toBe("done");
+    expect(await send("link", { node: NODE, band: "band5", confirm: "pin" })).toBe("done");
+    expect(entry().link_priority).toEqual({
+      band_auto: false,
+      band: ["band5"],
+      device_auto: false,
+      device_id: NODE,
+    });
+    expect(await send("link", { node: null, band: null })).toBe("done");
+    expect(entry()).toMatchObject({
+      client_mesh: false,
+      link_priority: { band_auto: true, device_auto: true },
+    });
+    expect(deco.sent).toHaveLength(3);
+  });
+
+  // The user's own earlier pin of one of the two: a shape the gate never sends.
+  const ownPin = () => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+      client_list: Record<string, unknown>[];
+    };
+    clients.client_list.find((c) => c.mac === WIFI)!.link_priority = {
+      band_auto: false,
+      band: ["band5"],
+      device_auto: true,
+    };
+    return { CLIENT_LIST_GET: clients };
+  };
+
+  it("sets a client with its own one-sided pin to Auto", async () => {
+    const { deps, deco } = await actions({ production: true, initial: ownPin() });
+    const auto = await setLinkPriority(deps, who, { mac: WIFI, node: null, band: null });
+    expect((await finish(auto)).state).toBe("done");
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("a Specified Connection that does not take has no undo to be refused: nothing more is sent", async () => {
+    const { deps, deco, entry } = await actions({ production: true, initial: ownPin() });
+    deco.flags.ignoreWrites = true;
+    const auto = await setLinkPriority(deps, who, { mac: WIFI, node: null, band: null });
+    expect((await finish(auto)).state).toBe("failed");
+    expect(deco.sent).toHaveLength(1);
+    expect(entry(WIFI).link_priority).toMatchObject({ band: ["band5"] });
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("the Mesh Technology undo passes the panel's own gate", async () => {
+    const { deps, deco, entry } = await actions({ production: true });
+    let first = true;
+    // the write lands, and something else changes with it: the old value is sent back
+    deco.flags.afterWrite = (e) => {
+      if (first) e.name = "eA==";
+      first = false;
+    };
+    const job = await finish(await setClientMesh(deps, who, { mac: WIFI, enabled: false }));
+    expect(deco.sent).toHaveLength(2);
+    expect(entry(WIFI).client_mesh).toBe(true);
+    expect(job.state).not.toBe("done");
   });
 
   it("refuses this device, the panel host, a Deco unit and the gateway", async () => {

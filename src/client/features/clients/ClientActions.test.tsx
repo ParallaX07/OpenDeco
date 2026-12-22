@@ -19,7 +19,8 @@ const settings = (): ClientDetailView["settings"] => ({
     node: null,
     band: null,
     nodes: [{ id: "n1", name: "Bedroom" }],
-    bands: ["band5"],
+    bands: ["band2_4", "band5"],
+    current: { node: "n1", band: "band5" },
     writable: OK,
     auto: OK,
   },
@@ -219,17 +220,20 @@ describe("client settings", () => {
     expect(on.setIsolation).toHaveBeenCalledWith(true);
   });
 
-  it("pins only after the typed word", async () => {
+  it("pins only where the device is now, both together, after the typed word", async () => {
     const on = handlers();
     view(detail(), on);
     fireEvent.click(btn(/Specified Connection/));
+    expect(screen.getByRole("radio", { name: /2\.4 GHz/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     fireEvent.click(await screen.findByRole("radio", { name: /Bedroom/ }));
     fireEvent.click(btn("Save"));
     const word = await screen.findByLabelText(/to confirm/);
     expect(on.setLink).not.toHaveBeenCalled();
     fireEvent.change(word, { target: { value: "pin" } });
     fireEvent.click(btn("Pin"));
-    expect(on.setLink).toHaveBeenCalledWith({ node: "n1", band: null, confirm: "pin" });
+    expect(on.setLink).toHaveBeenCalledWith({ node: "n1", band: "band5", confirm: "pin" });
   });
 
   it("says a removal can't be undone and asks first", async () => {

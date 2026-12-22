@@ -6,14 +6,24 @@ import { PIN_CONFIRM, REMOVE_ALL_CONFIRM } from "../../shared/schemas/clients.ts
 import type { Grade } from "../deco/registry.ts";
 import { sameValue } from "./verify.ts";
 
-export type ClientShape = "rename" | "type" | "mesh" | "isolation" | "link" | "priority";
+// "link" is Specified Connection as tried: Auto and Auto, or a pin of both the Deco and the band
+// the client uses now. "linkOther" is every other pin.
+export type ClientShape =
+  | "rename"
+  | "type"
+  | "mesh"
+  | "isolation"
+  | "link"
+  | "linkOther"
+  | "priority";
 // Promote only with the evidence in docs/capabilities.md.
 export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   rename: "m4-verified", // jobs 17-18
   type: "inferred",
-  mesh: "inferred",
+  mesh: "m4-verified", // jobs 105-107
   isolation: "inferred",
-  link: "inferred",
+  link: "m4-verified", // jobs 108-110
+  linkOther: "inferred",
   priority: "inferred",
 };
 
@@ -134,7 +144,11 @@ export function classifyClient(params: unknown): Classified {
       return refused("unknown keys for Specified Connection");
     }
     const why = linkProblem(e.link_priority);
-    return why ? refused(why) : ok("link");
+    if (why) return refused(why);
+    // Whether a pin of both is the one the client uses now takes the fresh read.
+    const p = e.link_priority as LinkPriority;
+    if (!isPin(p)) return ok("link");
+    return p.band_auto || p.device_auto ? ok("linkOther") : ok("link", "linkOther");
   }
   if (keys(e) === ISOLATION_KEYS && typeof e.enable_isolation === "boolean") return ok("isolation");
   if (keys(e) === MESH_KEYS && typeof e.client_mesh === "boolean") return ok("mesh");
@@ -152,6 +166,28 @@ const bandOn = (wireless: unknown, band: string) => {
   const b = (wireless as BandState | undefined)?.[band === "band5" ? "band5_1" : "band2_4"];
   return isObj(b?.host) && b.host.enable === true;
 };
+
+const isLinkShape = (s: ClientShape | undefined) => s === "link" || s === "linkOther";
+
+// The Deco and band a connected client uses now, from its 0x4012 entry; null when not reported.
+export function usedNow(
+  entry: unknown,
+): { node: string; band: (typeof LINK_BANDS)[number] } | null {
+  if (!isObj(entry) || entry.online !== true || !isObj(entry.linked_device_info)) return null;
+  const { device_id: node, connection_type: bands } = entry.linked_device_info;
+  if (!isText(node) || !Array.isArray(bands) || bands.length !== 1) return null;
+  const band = LINK_BANDS.find((b) => b === bands[0]);
+  return band ? { node, band } : null;
+}
+
+// Whether a link_priority is one that was tried on this client: Auto, or both where it is now.
+export function linkTried(p: LinkPriority, entry: unknown): boolean {
+  if (!isPin(p)) return true;
+  const at = usedNow(entry);
+  return (
+    !p.band_auto && !p.device_auto && at?.node === p.device_id && at?.band === (p.band ?? [])[0]
+  );
+}
 
 // The body against the Deco's fresh reads: only the one setting may differ from what the Deco
 // holds, and a pin needs a connected Deco and a band that is on.
@@ -176,7 +212,7 @@ export function checkClientState(
     }
     return { ok: true, shape: changed[0] === "client_type" ? "type" : "rename" };
   }
-  const shape = cls.shapes[0]!;
+  const shape = isLinkShape(cls.shapes[0]) ? "link" : cls.shapes[0]!;
   if (shape === "priority") {
     const changes = ["enable_priority", "remain_time"];
     if (now.enable_priority === undefined)
@@ -211,6 +247,7 @@ export function checkClientState(
       if (node?.group_status !== "connected") return no("that Deco is not connected");
     }
     if (!pin.band_auto && !bandOn(reads.wireless, pin.band![0]!)) return no("that band is off");
+    if (!linkTried(pin, now)) return { ok: true, shape: "linkOther" };
   }
   return { ok: true, shape };
 }
@@ -256,7 +293,7 @@ const LINK_MAY_VANISH = new Set([
 // Auto when Auto is what was sent.
 export function absentIsFine(params: unknown, current: unknown, path: string): boolean {
   const cls = classifyClient(params);
-  if (cls.kind !== "ok" || cls.shapes[0] !== "link") return false;
+  if (cls.kind !== "ok" || !isLinkShape(cls.shapes[0])) return false;
   const list = (current as { client_list?: Obj[] } | undefined)?.client_list;
   const now = list?.find((c) => c.mac === cls.entry.mac);
   const key = path.slice(path.lastIndexOf(".") + 1);
@@ -293,7 +330,7 @@ export function clientWord(write: string, params: unknown): string | null {
   if (write !== "CLIENT_LIST_SET") return null;
   const cls = classifyClient(params);
   return cls.kind === "ok" &&
-    cls.shapes[0] === "link" &&
+    isLinkShape(cls.shapes[0]) &&
     isPin(cls.entry.link_priority as LinkPriority)
     ? PIN_CONFIRM
     : null;

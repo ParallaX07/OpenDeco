@@ -1884,7 +1884,8 @@ export function createGate(deps: GateDeps): Gate {
     const cls = classifyClient((JSON.parse(job.requestJson) as WriteBody).params);
     return cls.kind === "ok" ? cls.shapes[0]! : null;
   };
-  const clientPin = (job: WriteJobRow): boolean => clientShape(job) === "link";
+  const clientPin = (job: WriteJobRow): boolean =>
+    clientShape(job) === "link" || clientShape(job) === "linkOther";
 
   // A removal cannot be put back, so there is no restore: the job is done only when the Deco's
   // list no longer holds any removed entry and the block, reservation and owner lists still read

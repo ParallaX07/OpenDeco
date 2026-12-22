@@ -2,8 +2,9 @@
 // docs/protocol/clients.md gives them: the {"operation","params"} envelope, no
 // config_version, the MAC and base64 name echoed as the Deco read them.
 // Evidence: rename Atlantis (M5), block/unblock/reservations deco-local (X60);
-// device type, isolation, Mesh Technology, Specified Connection and remove are
-// inferred shapes from the app (docs/protocol/clients.md sections 2 and 9-13).
+// Mesh Technology and Specified Connection (Auto, or where the client is now) are
+// verified on our M4; device type, isolation, other pins and remove are inferred
+// shapes from the app (docs/protocol/clients.md sections 2 and 9-13).
 
 import type { WriteBody } from "../../deco/port.ts";
 import { LINK_ENTRY_KEYS, type LinkPriority } from "../../gate/clientBody.ts";
