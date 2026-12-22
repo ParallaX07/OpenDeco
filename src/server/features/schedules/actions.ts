@@ -30,8 +30,8 @@ export type Plan =
   | { kind: "send"; send: () => Promise<Started> };
 
 // Actions that may be sent unattended in live mode; changed only by written
-// amendment. Empty: unattended writes are not approved yet, and a guest on/off has
-// not had an attended run with the main 2.4 GHz band off. The fake Deco runs all.
+// amendment. The four are approved in writing (22 Dec 2026), but each joins only after an
+// attended first run and an audit (docs/safety.md), so it is empty. The fake Deco runs all.
 export const LIVE_SCHEDULE_ACTIONS: ReadonlySet<ScheduleAction> = new Set([]);
 
 // A missing mode counts as live.
