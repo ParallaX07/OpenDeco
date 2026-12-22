@@ -67,6 +67,7 @@ const run = (over: Partial<NodesDeps> = {}) =>
   runNodes({
     env: LIVE,
     panelRunning: async () => false,
+    ping: async () => "unavailable",
     db: t.db,
     step: "location-writeback",
     yes: true,

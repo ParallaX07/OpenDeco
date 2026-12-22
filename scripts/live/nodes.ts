@@ -52,6 +52,8 @@ import {
   saveSchedule,
   type Deps,
 } from "../../src/server/features/nodes/nodes.ts";
+import type { Probe } from "../../src/server/features/connectivity/connectivity.ts";
+import { createSystemProbe } from "../../src/server/features/connectivity/probe.ts";
 import { createReads, ReadsUnavailableError } from "../../src/server/features/reads.ts";
 import { createGate, type Gate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
@@ -105,6 +107,8 @@ export type NodesDeps = {
   enabledGuarded?: ReadonlySet<number>;
   outDir?: string;
   capabilitiesFile?: string;
+  // Tests: stands in for the panel host's ping of the rebooting satellite.
+  ping?: Probe["ping"];
   now?: () => number;
   print?: (line: string) => void;
 };
@@ -170,6 +174,7 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
       enabledGuarded: deps.enabledGuarded,
       ...extra,
     } satisfies SessionDeps);
+  const systemProbe = createSystemProbe();
   const inner = createLivePort(session, deps.enabledGuarded);
   const realGate: Gate = createGate({
     db: deps.db,
@@ -177,6 +182,7 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
     port: inner,
     session,
     lockout: createLockout(),
+    ping: deps.ping ?? ((host) => systemProbe.ping(host)),
     enabledAreas: ["nodes", "reboot", "reboot-schedule"],
     enabledGuarded: deps.enabledGuarded,
     allowUnverified: true,

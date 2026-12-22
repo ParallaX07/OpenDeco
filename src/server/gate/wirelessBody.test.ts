@@ -11,6 +11,7 @@ import { leafPaths, mismatches } from "./verify.ts";
 import {
   WIRELESS_SHAPE_GRADES,
   checkWirelessState,
+  wirelessUndoParams,
   classifyWirelessParams,
 } from "./wirelessBody.ts";
 
@@ -193,6 +194,35 @@ const tweak = (fn: (s: any) => void) => {
   return s;
 };
 const BOTH_ON = tweak((s) => (s.band2_4.host.enable = true));
+
+// Some Decos read the limit's speeds back as strings; the undo must still be a body the gate takes.
+it("puts a guest limit back with whole numbers when the Deco reads strings", () => {
+  const snap = structuredClone(SNAP);
+  for (const b of ["band2_4", "band5_1"]) {
+    snap[b].guest.bandwidth_limit = {
+      enable: false,
+      downstream_bandwidth: "102400",
+      upstream_bandwidth: "-1",
+    };
+  }
+  const sent = Object.fromEntries(
+    ["band2_4", "band5_1"].map((b) => [
+      b,
+      {
+        guest: Object.fromEntries(
+          ["ssid", "password", "enable", "encryption_mode", "vlan_id", "bandwidth_limit"].map(
+            (k) => [k, snap[b].guest[k]],
+          ),
+        ),
+      },
+    ]),
+  );
+  const undo = wirelessUndoParams(sent, snap);
+  expect(undo).toMatchObject({
+    band5_1: { guest: { bandwidth_limit: { downstream_bandwidth: 102400 } } },
+  });
+  expect(classifyWirelessParams(undo)).toEqual({ kind: "guest", shapes: ["guest-limit"] });
+});
 
 describe("checkWirelessState", () => {
   it("refuses a one-band off body when the other band is off", () => {

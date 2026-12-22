@@ -27,6 +27,7 @@ import {
   OPTIMIZE_WORD,
   type BandChannel,
 } from "../../src/shared/schemas/optimization.ts";
+import { REBOOT_UNPROVEN } from "../../src/shared/schemas/nodes.ts";
 import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
 import { createLivePort, type RouterPort } from "../../src/server/deco/port.ts";
 import { EXPECTED_FIRMWARE, getEntry } from "../../src/server/deco/registry.ts";
@@ -41,6 +42,8 @@ import {
   runScan,
   scanNotSent,
 } from "../../src/server/features/optimization/optimization.ts";
+import type { Probe } from "../../src/server/features/connectivity/connectivity.ts";
+import { createSystemProbe } from "../../src/server/features/connectivity/probe.ts";
 import { createReads } from "../../src/server/features/reads.ts";
 import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
@@ -77,6 +80,8 @@ export type OptimizationDeps = {
   makeSession?: (extra: Pick<SessionDeps, "singleLogin">) => DecoSession;
   outDir?: string;
   capabilitiesFile?: string;
+  // Tests: stands in for the panel host's pings of the Decos.
+  ping?: Probe["ping"];
   now?: () => number;
   print?: (line: string) => void;
 };
@@ -128,6 +133,7 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
       config: sessionConfigFromEnv(deps.env),
       ...extra,
     } satisfies SessionDeps);
+  const systemProbe = createSystemProbe();
   const raw = createLivePort(session);
   // The scan was, or may have been, sent: a STOPPED from then on stops writes.
   let scanSent = false;
@@ -151,6 +157,7 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
     port,
     session,
     lockout: createLockout(),
+    ping: deps.ping ?? ((host) => systemProbe.ping(host)),
     enabledAreas: ["optimization"],
     allowUnverified: true,
     holdFullWhenNeverClosed: true,
@@ -280,6 +287,9 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
             summary.job = job && { id: job.id, state: job.state, error: job.error };
             print(`job ${job?.id}: ${job?.state}${job?.error ? ` - ${job.error}` : ""}`);
             if (job?.state !== "done") stop("the job did not finish as done");
+            else if (job.error?.startsWith(REBOOT_UNPROVEN)) {
+              stop(`the optimization is unproven (${job.error})`);
+            }
             // Waits out the post-write lock (probes no faster than the gap in limits.ts).
             await gate.settled();
           }

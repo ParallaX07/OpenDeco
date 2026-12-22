@@ -47,6 +47,8 @@ beforeEach(async () => {
     optimizationScanTimeoutMs: 2_000,
     optimizationWatchPollMs: 20,
     optimizationSettleMs: 30,
+    optimizationPingWindowMs: 30,
+    watchPingGapMs: 5,
     optimizationWatchMaxMs: 2_000,
     wifiReadbackSettleMs: 5,
   });
@@ -65,6 +67,7 @@ const run = (over: Partial<OptimizationDeps> = {}) =>
   runOptimization({
     env: LIVE,
     panelRunning: async () => false,
+    ping: async () => "reply",
     db: t.db,
     step: "optimize",
     confirm: "optimize",
@@ -182,6 +185,12 @@ describe("live:optimization", () => {
     expect((await run()).exitCode).toBe(1);
     expect(sent(OPTIMIZE)).toBe(1);
     expect(policyRepo.stopped(t.db)?.reason).toContain("have not come back");
+  });
+
+  it("stops writes when a Deco cannot be pinged: the run is unproven", async () => {
+    expect((await run({ ping: async () => "unavailable" })).exitCode).toBe(1);
+    expect(sent(OPTIMIZE)).toBe(1);
+    expect(policyRepo.stopped(t.db)?.reason).toContain("unproven");
   });
 
   it("stops writes when a band switch moved", async () => {

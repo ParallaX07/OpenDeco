@@ -149,6 +149,9 @@ export const localAccessRequestSchema = z
     "Confirm that guests reach your network",
   );
 
+export const GUEST_LIMIT_ON_REASON =
+  "Turn the Guest Network off to change its limit: a change while it is on has not been tried on this Deco";
+
 // POST /api/wifi/guest/limit. A speed left out is written back exactly as read.
 const mbps = z
   .number("Enter a speed in Mbps")

@@ -310,6 +310,15 @@ const values = {
   rebootSettleMs: 5 * MINUTE,
   // Longest the job waits before it gives up and stops writes.
   rebootWatchMaxMs: 10 * MINUTE,
+  // The panel host also pings the Deco while it is watched (one packet, LAN only), and counts it
+  // as away after this many misses in a row: about 20 s with the 3 s ping timeout, so one lost
+  // packet is not a reboot and the 26 s to 2 min outage seen on 22 Dec 2026 is.
+  watchPingGapMs: 4 * SECOND,
+  rebootPingMisses: 3,
+  // Optimize: no clean done this soon after the send while Decos are being pinged. A satellite
+  // was gone for 112 s from 26 s after a send (22 Dec 2026) while the node list said connected,
+  // so the pings run on past the longest such outage seen (about 140 s after the send).
+  optimizationPingWindowMs: 150 * SECOND,
 
   // --- Network Optimization (docs/protocol/optimization.md) ---
   // The scan answers with its result, so the request waits for the radios. ceiling: the app

@@ -14,6 +14,7 @@
 
 import {
   GUEST_DURATIONS,
+  GUEST_LIMIT_ON_REASON,
   MAIN_SECURITIES,
   WIFI_BANDS,
   GUEST_LIMIT_MAX_KBPS,
@@ -22,7 +23,7 @@ import {
   ssidSchema,
 } from "../../shared/schemas/wifi.ts";
 import type { Grade } from "../deco/registry.ts";
-import { getPath } from "./verify.ts";
+import { getPath, sameAt } from "./verify.ts";
 
 // Every WIRELESS_SET shape has its own evidence grade (docs/protocol/wifi.md
 // "Confidence"). The gate refuses a shape below m4-verified unless it allows
@@ -273,11 +274,31 @@ export function hostSwitches(before: unknown, after: unknown) {
   return { changed, missing };
 }
 
+// Guest settings a limit write must leave alone though they are not in its body, as paths that
+// read differently now. A band whose guest object cannot be read is left to the read-back check.
+// (`remain_time` counts by itself and is not compared.)
+export function guestLimitSideChanges(before: unknown, after: unknown): string[] {
+  return WIFI_BANDS.filter((b) => getPath(after, `${b}.guest`) !== undefined).flatMap((b) =>
+    ["access_duration", "host_isolation"]
+      .map((k) => `${b}.guest.${k}`)
+      .filter((p) => getPath(before, p) !== undefined)
+      .filter((p) => !sameAt(p, getPath(before, p), getPath(after, p))),
+  );
+}
+
 // What puts back only what a guest or IoT body set: the same keys at their snapshot values.
 // IoT goes to both bands (each its own `enable`), a form the classifier accepts.
 export function wirelessUndoParams(params: Obj, snapshot: unknown): Obj {
-  // The Deco reads access_duration as a string and takes an int.
-  const sent = (k: string, v: unknown) => (k === "access_duration" ? Number(v) : v);
+  // The Deco reads access_duration and (on some) the limit's speeds as strings, and takes ints.
+  const sent = (k: string, v: unknown) => {
+    if (k === "access_duration") return Number(v);
+    if (k !== "bandwidth_limit" || !isObj(v)) return v;
+    return {
+      ...v,
+      downstream_bandwidth: Number(v.downstream_bandwidth),
+      upstream_bandwidth: Number(v.upstream_bandwidth),
+    };
+  };
   const pick = (from: unknown, keys: readonly string[]) =>
     Object.fromEntries(
       keys.filter((k) => getPath(from, k) !== undefined).map((k) => [k, sent(k, getPath(from, k))]),
@@ -356,6 +377,8 @@ export function checkWirelessState(
       const sent = at(params, band, "guest")!;
       const was = cur?.bandwidth_limit;
       if (!cur || !isObj(was)) return no(`the Deco reports no guest limit on ${band}`);
+      // jobs 87-89 ran with the Guest Network off; on has never been sent.
+      if (cur.enable !== false) return no(GUEST_LIMIT_ON_REASON);
       // Everything but the limit goes exactly as read.
       const moved = LIMIT_FORM_KEYS.filter((k) => k !== "bandwidth_limit").find(
         (k) => sent[k] !== cur[k],

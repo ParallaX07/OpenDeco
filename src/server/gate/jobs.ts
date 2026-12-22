@@ -116,6 +116,7 @@ import { WPS_SHAPE_GRADES, checkWpsState, wpsShape, wpsVerifyProblem } from "./w
 import {
   WIRELESS_SHAPE_GRADES,
   hostSwitches,
+  guestLimitSideChanges,
   checkWirelessState,
   classifyWirelessParams,
   wirelessUndoParams,
@@ -129,6 +130,7 @@ import {
   sameAt,
   sameValue,
 } from "./verify.ts";
+import { decoIps, replying, watchPings, type Ping } from "./pingWatch.ts";
 
 // restore_json: {"body", "lead"?, "write"?} (`lead`: requests sent before `body`, in
 // order; `write` names the write that sends them when it is not the job's own). Rows
@@ -253,6 +255,9 @@ export type GateDeps = {
   // be a wired client of the main Deco); without them it is refused.
   hostMacs?: () => string[];
   lockout: Lockout;
+  // One ping from the panel host, for the reboot and Optimize watches (wiring supplies the
+  // connectivity probe's). Without it they go by the node list alone.
+  ping?: Ping;
   // DECO_WRITES, read on every submit.
   enabledAreas: readonly string[];
   // Lets writes below m4-verified through. Only scripts/live/ builds a gate
@@ -981,6 +986,7 @@ export function createGate(deps: GateDeps): Gate {
     let undo: Record<string, unknown> | undefined;
     let before: unknown;
     let now: unknown = current;
+    let limit = false;
     if (job.name === "WIRELESS_SET") {
       const stored = (JSON.parse(job.requestJson) as WriteBody).params;
       const kind = classifyWirelessParams(wifiSent.get(job.id) ?? stored).kind;
@@ -988,6 +994,7 @@ export function createGate(deps: GateDeps): Gate {
       if (kind === "main" || paths.some((p) => /\.host\./.test(p))) return null;
       before = wirelessSnapshot(job);
       undo = wifiSent.get(job.id);
+      limit = paths.some((p) => p.includes(".guest.bandwidth_limit."));
     } else if (job.name === "ECO_MODE_SETTINGS_SET" || job.name === "WIFI_SCHEDULE_SETTINGS_SET") {
       before = wirelessSnapshot(job);
       await settleRadios();
@@ -995,18 +1002,30 @@ export function createGate(deps: GateDeps): Gate {
     } else if (job.name === "NETWORK_OPTIMIZATION_OPTIMIZE") {
       before = wirelessSnapshot(job);
     } else return null;
-    let seen = hostSwitches(before, now);
-    if (seen.changed.length === 0 && seen.missing.length === 0) return null;
+    // A limit write must also leave the guest's duration and local access as they were.
+    const look = () => ({
+      ...hostSwitches(before, now),
+      guest: limit ? guestLimitSideChanges(before, now) : [],
+    });
+    let seen = look();
+    if (seen.changed.length + seen.missing.length + seen.guest.length === 0) return null;
     await settleRadios();
     now = await readWireless();
-    seen = hostSwitches(before, now);
-    if (seen.changed.length === 0) {
+    seen = look();
+    if (seen.changed.length === 0 && seen.guest.length === 0) {
       if (seen.missing.length === 0) return null;
       const why = `${COULD_NOT_VERIFY}: the main network's on/off cannot be read on ${seen.missing.join(", ")}; nothing was re-sent`;
       stopWrites(job, why);
       return why;
     }
-    const why = `the main network's on/off changed on ${seen.changed.join(", ")}: turn it back in the Deco app`;
+    const why = [
+      seen.changed.length > 0 &&
+        `the main network's on/off changed on ${seen.changed.join(", ")}: turn it back in the Deco app`,
+      seen.guest.length > 0 &&
+        `an unexpected change in ${seen.guest.join(", ")}: set it back in the Deco app`,
+    ]
+      .filter(Boolean)
+      .join("; ");
     stopWrites(job, why);
     if (!undo) return `${why}; nothing was re-sent`;
     const params = wirelessUndoParams(undo, before);
@@ -1799,6 +1818,11 @@ export function createGate(deps: GateDeps): Gate {
         );
       }
     }
+    // Which Decos answer a ping now: Optimize's watch wants them all to answer again.
+    const pinged =
+      entry.effect === "optimize"
+        ? await replying(deps.ping, decoIps(values.get("DEVICE_LIST_GET")))
+        : [];
     const stoppedLate = stoppedNow();
     if (stoppedLate) return fail(job, stoppedLate);
     job = update(id, { state: "sending", restoreJson, firstSentAt: now() });
@@ -1845,9 +1869,9 @@ export function createGate(deps: GateDeps): Gate {
         return partway(job, `request ${i + 1} of ${requests.length} got no clear answer`);
       }
     }
-    if (entry.effect === "reboot") return awaitReboot(job);
+    if (entry.effect === "reboot") return awaitReboot(job, values);
     if (entry.effect === "remove") return confirmRemoval(job, values);
-    if (entry.effect === "optimize") return awaitOptimize(job, values);
+    if (entry.effect === "optimize") return awaitOptimize(job, values, pinged);
     return confirm(job, false, spec);
   }
 
@@ -1956,12 +1980,17 @@ export function createGate(deps: GateDeps): Gate {
   // back. Never resent. Only satellites get this far. They are watched on the node list, at the
   // fast loop's pace, until they are connected again no sooner than rebootSettleMs after the send
   // (a Deco can come back briefly and drop again); still being online is not a failure, but a
-  // reboot never seen is reported as unproven.
-  async function awaitReboot(start: WriteJobRow): Promise<WriteJobRow> {
+  // reboot never seen is reported as unproven. The node list can miss a reboot altogether, so the
+  // panel host also pings them: misses (while the main Deco replies) count as away, and a Deco that
+  // had replied must reply again.
+  async function awaitReboot(
+    start: WriteJobRow,
+    before: ReadonlyMap<string, unknown>,
+  ): Promise<WriteJobRow> {
     let job = start;
-    const done = (note: string | null) => {
+    const done = (note: string | null, seen?: string) => {
       const row = update(job.id, { state: "done", busyUntil: null, error: note });
-      audit(row, note ? `done: ${note}` : "done", {}, {});
+      audit(row, note ? `done: ${note}` : `done${seen ? `: ${seen}` : ""}`, {}, {});
       return row;
     };
     // No ACK: it may or may not be restarting. Never sent again, and writes stop.
@@ -1974,8 +2003,25 @@ export function createGate(deps: GateDeps): Gate {
     }
     const ids = rebootTargets(job);
     job = update(job.id, { state: "router_busy", busyUntil: now() + limits.rebootWatchMaxMs });
+    const nodeList = before.get("DEVICE_LIST_GET");
+    const pings = watchPings(deps.ping, decoIps(nodeList, { ids }), now, {
+      control: decoIps(nodeList, { role: "master" })[0],
+    });
+    try {
+      return await watchReboot(job, ids, pings, done);
+    } finally {
+      pings.stop();
+    }
+  }
+
+  async function watchReboot(
+    job: WriteJobRow,
+    ids: string[],
+    pings: ReturnType<typeof watchPings>,
+    done: (note: string | null, seen?: string) => WriteJobRow,
+  ): Promise<WriteJobRow> {
     const from = now();
-    let away = false;
+    let listAwayAt: number | null = null;
     let back = 0;
     while (now() - from < limits.rebootWatchMaxMs) {
       await new Promise((resolve) => setTimeout(resolve, limits.rebootWatchPollMs));
@@ -1989,14 +2035,17 @@ export function createGate(deps: GateDeps): Gate {
         continue;
       }
       if (!up) {
-        away = true;
+        listAwayAt ??= now();
         back = 0;
         continue;
       }
       back += 1;
-      if (back >= limits.rebootStablePolls && now() - from >= limits.rebootSettleMs) {
-        return done(away ? null : `${REBOOT_UNPROVEN}the Deco was not seen to go offline`);
-      }
+      if (back < limits.rebootStablePolls || now() - from < limits.rebootSettleMs) continue;
+      if (pings.silent()) continue;
+      const awayAt = pings.awayAt() ?? listAwayAt;
+      if (awayAt === null) return done(`${REBOOT_UNPROVEN}the Deco was not seen to go offline`);
+      const at = (ms: number) => new Date(ms).toISOString();
+      return done(null, `seen away from ${at(awayAt)}, back by ${at(now())}`);
     }
     return fail(job, "the reboot was sent but the Deco has not come back online; check it", {
       stop: true,
@@ -2005,12 +2054,15 @@ export function createGate(deps: GateDeps): Gate {
 
   // Optimize picks new channels: there is no undo, so it is never resent or restored. The Wi-Fi
   // may drop for a while. Done when the Wi-Fi read answers and every Deco that was online before
-  // is connected again; a new channel is the result, not a condition. A main-network band switch
+  // is connected again. The node list can miss a Deco that dropped out, so those that replied to a
+  // ping before the send are pinged all through and must be replying, no sooner than
+  // optimizationPingWindowMs; a Deco with no such evidence makes the done "unproven"; a new channel is the result, not a condition. A main-network band switch
   // that moved fails the job and stops writes. Unacknowledged, it is watched the same way, then
   // fails and stops writes whatever the watch saw.
   async function awaitOptimize(
     start: WriteJobRow,
     before: ReadonlyMap<string, unknown>,
+    pinged: readonly string[],
   ): Promise<WriteJobRow> {
     let job = start;
     const unacked = job.requestsSent < 1;
@@ -2023,10 +2075,21 @@ export function createGate(deps: GateDeps): Gate {
         .parse(value)
         .device_list.filter((n) => n.group_status === "connected")
         .map((n) => n.device_id);
-    const wanted = online(before.get("DEVICE_LIST_GET"));
+    const nodeList = before.get("DEVICE_LIST_GET");
+    const wanted = online(nodeList);
+    const unseen = wanted.filter(
+      (id) => !decoIps(nodeList, { ids: [id ?? ""] }).some((ip) => pinged.includes(ip)),
+    ).length;
+    const unproven =
+      unseen > 0 &&
+      `${REBOOT_UNPROVEN}${unseen} Deco(s) could not be pinged, so a drop-out could have gone unseen`;
     // At least the scan's own estimate, capped so the stable polls still fit in the watch.
     const settleMs = Math.min(
-      Math.max(limits.optimizationSettleMs, (optimizeSeconds.get(job.id) ?? 0) * 1000),
+      Math.max(
+        limits.optimizationSettleMs,
+        (optimizeSeconds.get(job.id) ?? 0) * 1000,
+        pinged.length > 0 ? limits.optimizationPingWindowMs : 0,
+      ),
       limits.optimizationWatchMaxMs -
         (limits.optimizationStablePolls + 1) * limits.optimizationWatchPollMs,
     );
@@ -2036,53 +2099,59 @@ export function createGate(deps: GateDeps): Gate {
     });
     const from = now();
     let back = 0;
-    while (now() - from < limits.optimizationWatchMaxMs) {
-      await new Promise((resolve) => setTimeout(resolve, limits.optimizationWatchPollMs));
-      let wireless: unknown;
-      try {
-        const up = online(await watchRead("DEVICE_LIST_GET"));
-        back = wanted.every((id) => up.includes(id)) ? back + 1 : 0;
-        if (back < limits.optimizationStablePolls) continue;
-        if (now() - from < settleMs) continue;
-        wireless = await watchRead("WIRELESS_GET");
-      } catch (err) {
-        if (fatalWait(err)) return give(errorText(err));
-        back = 0;
-        continue;
+    const pings = watchPings(deps.ping, pinged, now, { known: true });
+    try {
+      while (now() - from < limits.optimizationWatchMaxMs) {
+        await new Promise((resolve) => setTimeout(resolve, limits.optimizationWatchPollMs));
+        let wireless: unknown;
+        try {
+          const up = online(await watchRead("DEVICE_LIST_GET"));
+          back = wanted.every((id) => up.includes(id)) ? back + 1 : 0;
+          if (back < limits.optimizationStablePolls) continue;
+          if (now() - from < settleMs || pings.silent()) continue;
+          wireless = await watchRead("WIRELESS_GET");
+        } catch (err) {
+          if (fatalWait(err)) return give(errorText(err));
+          back = 0;
+          continue;
+        }
+        job = update(job.id, { state: "verifying", busyUntil: null });
+        const moved = await hostSwitchesMoved(job, wireless);
+        const old = before.get("WIRELESS_GET");
+        const channels = { before: bandChannels(old), after: bandChannels(wireless) };
+        const changed = otherWifiChanges(old, wireless);
+        optimizationStore.setResult(db, { at: now(), jobId: job.id, ...channels, changed });
+        const kept = keptChannels(channels.before, channels.after);
+        const note = [
+          unproven,
+          kept && KEPT_CHANNELS,
+          changed.length > 0 && `other Wi-Fi fields changed: ${changed.join(", ")}`,
+        ]
+          .filter(Boolean)
+          .join("; ")
+          .slice(0, limits.jobErrorMaxChars);
+        if (moved) return unacked ? give(moved) : fail(job, moved);
+        if (unacked) {
+          const seen = channels.after.map((b) => `${b.band} ${b.channel ?? "unknown"}`).join(", ");
+          return give(`every Deco came back, channels ${seen}${note ? `; ${note}` : ""}`);
+        }
+        job = update(job.id, { state: "done", error: note || null });
+        audit(
+          job,
+          note ? `done: ${note}` : "done",
+          { channels: channels.before },
+          { channels: channels.after },
+        );
+        return job;
       }
-      job = update(job.id, { state: "verifying", busyUntil: null });
-      const moved = await hostSwitchesMoved(job, wireless);
-      const old = before.get("WIRELESS_GET");
-      const channels = { before: bandChannels(old), after: bandChannels(wireless) };
-      const changed = otherWifiChanges(old, wireless);
-      optimizationStore.setResult(db, { at: now(), jobId: job.id, ...channels, changed });
-      const kept = keptChannels(channels.before, channels.after);
-      const note = [
-        kept && KEPT_CHANNELS,
-        changed.length > 0 && `other Wi-Fi fields changed: ${changed.join(", ")}`,
-      ]
-        .filter(Boolean)
-        .join("; ")
-        .slice(0, limits.jobErrorMaxChars);
-      if (moved) return unacked ? give(moved) : fail(job, moved);
-      if (unacked) {
-        const seen = channels.after.map((b) => `${b.band} ${b.channel ?? "unknown"}`).join(", ");
-        return give(`every Deco came back, channels ${seen}${note ? `; ${note}` : ""}`);
-      }
-      job = update(job.id, { state: "done", error: note || null });
-      audit(
-        job,
-        note ? `done: ${note}` : "done",
-        { channels: channels.before },
-        { channels: channels.after },
+      return give(
+        unacked
+          ? "the Wi-Fi settings or a Deco have not come back; check the Deco app"
+          : "Optimize was sent but the Wi-Fi settings or a Deco have not come back; check the Deco app",
       );
-      return job;
+    } finally {
+      pings.stop();
     }
-    return give(
-      unacked
-        ? "the Wi-Fi settings or a Deco have not come back; check the Deco app"
-        : "Optimize was sent but the Wi-Fi settings or a Deco have not come back; check the Deco app",
-    );
   }
 
   const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {

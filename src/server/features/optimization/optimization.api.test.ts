@@ -49,6 +49,8 @@ beforeEach(() => {
   restore = overrideLimits({
     optimizationWatchPollMs: 5,
     optimizationSettleMs: 0,
+    optimizationPingWindowMs: 0,
+    watchPingGapMs: 1,
     optimizationWatchMaxMs: 500,
     postWriteLockoutMs: 10,
     lockNeverClosedCutoffMs: 1,
@@ -73,8 +75,8 @@ function state() {
     WIRELESS_GET: { band2_4: BAND(9, false), band5_1: BAND(153, true) },
     DEVICE_LIST_GET: {
       device_list: [
-        { device_id: "main", role: "master", group_status: "connected" },
-        { device_id: "sat", role: "slave", group_status: "connected" },
+        { device_id: "main", role: "master", group_status: "connected", ip: "192.168.68.1" },
+        { device_id: "sat", role: "slave", group_status: "connected", ip: "192.168.68.250" },
       ],
     },
   };
@@ -84,6 +86,8 @@ async function setup(opts: {
   enabled?: string[];
   busy?: string;
   after?: (s: ReturnType<typeof state>) => void;
+  // Default: every ping replies. null: the gate has no ping.
+  ping?: ((writes: number) => "reply" | "no_reply") | null;
 }) {
   // `up` false: no live link and the control port shut, for `shutPolls` probes.
   const link = { shutPolls: 0, readsWhileShut: 0 };
@@ -123,6 +127,8 @@ async function setup(opts: {
       probeReachable: async () => link.shutPolls === 0 || --link.shutPolls === 0,
     },
     lockout: createLockout(),
+    ping:
+      opts.ping === null ? undefined : async () => (opts.ping ?? (() => "reply"))(writes.length),
     enabledAreas: opts.enabled ?? ["optimization"],
   });
   if (opts.busy) gate.busy = () => opts.busy!;
@@ -245,6 +251,63 @@ describe("network optimization", () => {
       s.DEVICE_LIST_GET.device_list[1]!.group_status = "disconnected";
     });
     expect(why).toContain("have not come back");
+  });
+
+  it("wants a Deco that replied to a ping before Optimize to reply again", async () => {
+    setGrades("m4-read", "m4-verified");
+    const gone = await setup({ ping: (writes) => (writes === 0 ? "reply" : "no_reply") });
+    expect((await optimizeOnce(gone)).state).toBe("failed");
+    expect(policyRepo.stopped(db)!.reason).toContain("have not come back");
+    policyRepo.clear(db);
+    optimizationStore.setScan(db, { attemptedAt: 0, answer: null }, 0);
+  });
+
+  it.each([
+    ["never replied", () => "no_reply" as const],
+    ["a host that cannot ping", null],
+  ])("is done but unproven when %s", async (_what, ping) => {
+    setGrades("m4-read", "m4-verified");
+    const job = await optimizeOnce(await setup({ ping }));
+    expect(job.state).toBe("done");
+    expect(job.error).toMatch(/^unproven: 2 Deco/);
+    expect(policyRepo.stopped(db)).toBeFalsy();
+  });
+
+  // The audit's case: gone for longer than the settle time while the list says connected.
+  it("waits out a silent Deco, and never finishes clean before the ping window", async () => {
+    setGrades("m4-read", "m4-verified");
+    restore();
+    restore = overrideLimits({
+      optimizationWatchPollMs: 5,
+      optimizationSettleMs: 0,
+      optimizationPingWindowMs: 120,
+      watchPingGapMs: 1,
+      optimizationWatchMaxMs: 1_000,
+      postWriteLockoutMs: 10,
+      lockNeverClosedCutoffMs: 1,
+      lockedPortProbeGapMs: 1,
+      minRequestGapMs: 0,
+      wifiReadbackSettleMs: 1,
+    });
+    let back = 0;
+    const t = await setup({
+      ping: (writes) => {
+        if (writes === 0) return "reply";
+        back ||= Date.now() + 250;
+        return Date.now() < back ? "no_reply" : "reply";
+      },
+    });
+    const from = Date.now();
+    const job = await optimizeOnce(t);
+    expect(job).toMatchObject({ state: "done" });
+    expect(job.error ?? "").not.toMatch(/unproven/);
+    expect(Date.now() - from).toBeGreaterThanOrEqual(250);
+
+    optimizationStore.setScan(db, { attemptedAt: 0, answer: null }, 0);
+    const quick = await setup({});
+    const start = Date.now();
+    await optimizeOnce(quick);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(120);
   });
 
   it("an unanswered Optimize is still watched, not sent again, and writes stop", async () => {

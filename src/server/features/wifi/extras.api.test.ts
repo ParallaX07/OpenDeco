@@ -3,7 +3,7 @@
 // and the gate's guards.
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { wifiViewSchema } from "../../../shared/schemas/wifi.ts";
+import { wifiViewSchema, GUEST_LIMIT_ON_REASON } from "../../../shared/schemas/wifi.ts";
 import { createApp } from "../../app.ts";
 import { makeTempDb } from "../../db/testDb.ts";
 import { WRITE_APPLIERS } from "../../deco/fake/index.ts";
@@ -247,6 +247,40 @@ describe("guest local access and limit", () => {
     ]) {
       expect(text).not.toContain(b64(GUEST_PASS));
     }
+  });
+
+  it("refuses a limit while the Guest Network is on, and says why", async () => {
+    const ctx = await mk();
+    ctx.deco.get("WIRELESS_GET").band2_4.guest.enable = true;
+    const res = await ctx.post("/api/wifi/guest/limit", { enabled: true, upstreamMbps: 5 });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await errorOf(res)).toBe(GUEST_LIMIT_ON_REASON);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
+  it.each([
+    ["access_duration", "14400"],
+    ["host_isolation", false],
+  ])("fails a limit write after which guest %s changed, and stops", async (key, value) => {
+    const ctx = await mk({
+      after: (get) => {
+        const w = get("WIRELESS_GET");
+        w.band5_1.guest[key] = value;
+        w.band5_1.guest.remain_time = 7;
+      },
+    });
+    const job = await ctx.run("/api/wifi/guest/limit", { enabled: true, upstreamMbps: 5 });
+    expect(job.state).toBe("failed");
+    expect(job.error).toContain(`unexpected change in band5_1.guest.${key}`);
+    expect(ctx.gate.writesStopped()).toMatchObject({ jobId: job.id });
+  });
+
+  it("does not take a ticking remain_time for a change", async () => {
+    const ctx = await mk({
+      after: (get) => (get("WIRELESS_GET").band5_1.guest.remain_time = 7),
+    });
+    const job = await ctx.run("/api/wifi/guest/limit", { enabled: true, upstreamMbps: 5 });
+    expect(job.state, job.error ?? "").toBe("done");
   });
 
   it("refuses speeds outside 1 to 1000 Mbps", async () => {

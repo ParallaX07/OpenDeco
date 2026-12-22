@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { makeTempDb } from "../db/testDb.ts";
 import type { RouterPort } from "../deco/port.ts";
 import { SessionUnavailableError } from "../deco/session.ts";
+import { auditRepo } from "../repos/auditRepo.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { rebootBody, scheduleBody } from "../features/nodes/nodes.ts";
@@ -29,6 +30,7 @@ const node = (id: string, role: string, status = "connected") => ({
   role,
   group_status: status,
   nickname: "office",
+  ip: role === "master" ? "192.168.68.1" : "192.168.68.250",
 });
 const list = (satellite = "connected") => ({
   device_list: [node(MAIN, "master"), node(SATELLITE, "slave", satellite)],
@@ -44,6 +46,7 @@ beforeEach(() => {
     rebootWatchPollMs: 5,
     rebootSettleMs: 60,
     rebootWatchMaxMs: 400,
+    watchPingGapMs: 1,
   });
 });
 afterEach(() => {
@@ -61,6 +64,10 @@ function scripted(
     allowUnverified?: boolean;
     // No live link and a shut port for this many probes, from the send on.
     shutPolls?: number;
+    // Ping answers in turn (last one repeats); none: the gate has no ping.
+    pings?: ("reply" | "no_reply" | "unavailable")[];
+    // The main Deco's answers, the same way; it replies unless said otherwise.
+    mainPings?: ("reply" | "no_reply")[];
   } = {},
 ) {
   let shut = 0;
@@ -69,6 +76,9 @@ function scripted(
   const sent: unknown[] = [];
   const states = [...(opts.states ?? ["connected"])];
   let nodeReads = 0;
+  const pinged: string[] = [];
+  const pings = [...(opts.pings ?? [])];
+  const mainPings = [...(opts.mainPings ?? ["reply" as const])];
   const port = {
     read: async (name: string, readOpts?: unknown) => {
       if (name !== "DEVICE_LIST_GET") return {};
@@ -102,11 +112,25 @@ function scripted(
       probeReachable: async () => shut === 0 || --shut === 0,
     },
     lockout: createLockout(),
+    ping: opts.pings
+      ? async (host) => {
+          pinged.push(host);
+          const from = host === "192.168.68.1" ? mainPings : pings;
+          return (from.length > 1 ? from.shift() : from[0])!;
+        }
+      : undefined,
     enabledAreas: AREAS,
     enabledGuarded: opts.enabledGuarded ?? GUARDED,
     allowUnverified: opts.allowUnverified ?? true,
   });
-  return { gate, sent, nodeReads: () => nodeReads, readsWhileShut: () => readsWhileShut, nodeOpts };
+  return {
+    gate,
+    sent,
+    pinged,
+    nodeReads: () => nodeReads,
+    readsWhileShut: () => readsWhileShut,
+    nodeOpts,
+  };
 }
 
 const rebootSpec = (ids: string[], over: Partial<WriteSpec> = {}): WriteSpec => ({
@@ -240,6 +264,54 @@ describe("the reboot job", () => {
     const job = await gate.submit(rebootSpec([SATELLITE])).finished;
     expect(job.state).toBe("done");
     expect(job.error).toMatch(/^unproven: /);
+    expect(sent).toHaveLength(1);
+  });
+
+  // Live job 90, 22 Dec 2026: the list said "connected" all through the satellite's reboot.
+  it("counts lost pings as away when the node list never shows the reboot", async () => {
+    const lost = Array<"no_reply">(8).fill("no_reply");
+    const { gate, sent, pinged } = scripted({
+      pings: ["reply", "reply", ...lost, "reply", "no_reply", "reply"],
+    });
+    const job = await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(job).toMatchObject({ state: "done", error: null });
+    expect(sent).toHaveLength(1);
+    expect(new Set(pinged)).toEqual(new Set(["192.168.68.1", "192.168.68.250"]));
+    expect(auditRepo.list(t.db, { limit: 20 }).map((r) => r.result)).toContainEqual(
+      expect.stringMatching(/^done: seen away from .+, back by /),
+    );
+    expect(gate.writesStopped()).toBeUndefined();
+    // The pings end with the job.
+    const count = pinged.length;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pinged.length).toBeLessThanOrEqual(count + 2);
+  });
+
+  it.each([
+    ["one lost packet", ["reply", "no_reply", "reply"]],
+    ["misses before any reply", ["no_reply", "no_reply", "no_reply", "no_reply", "reply"]],
+    ["a ping that never works", ["no_reply"]],
+    ["a host that cannot ping", ["unavailable"]],
+  ] as const)("stays unproven with %s", async (_name, pings) => {
+    const { gate } = scripted({ pings: [...pings] });
+    const job = await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(job.state).toBe("done");
+    expect(job.error).toMatch(/^unproven: /);
+  });
+
+  it("takes no evidence from misses while the main Deco misses too", async () => {
+    const lost = ["reply", ...Array<"no_reply">(8).fill("no_reply"), "reply"] as const;
+    const { gate } = scripted({ pings: [...lost], mainPings: [...lost] });
+    const job = await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(job.state).toBe("done");
+    expect(job.error).toMatch(/^unproven: /);
+  });
+
+  it("stops writes when a ping that answered stays dead, whatever the list says", async () => {
+    const { gate, sent } = scripted({ pings: ["reply", "no_reply"] });
+    const job = await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(job.state).toBe("failed");
+    expect(gate.writesStopped()).toMatchObject({ jobId: job.id });
     expect(sent).toHaveLength(1);
   });
 

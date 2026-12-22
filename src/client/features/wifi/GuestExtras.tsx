@@ -1,5 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { KBPS_PER_MBPS, guestLimitRequestSchema, type WifiView } from "@shared/schemas/wifi";
+import {
+  GUEST_LIMIT_ON_REASON,
+  KBPS_PER_MBPS,
+  guestLimitRequestSchema,
+  type WifiView,
+} from "@shared/schemas/wifi";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -97,6 +102,8 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
   const saveLimit = useSaveGuestLimit();
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
+  // As the gate: a limit is only changed while the Guest Network is off.
+  const limitOff = view.guest.enabled !== false;
   if (localAccess === null && limit === null) return null;
   return (
     <>
@@ -119,12 +126,15 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
                 ? `${speed(limit.downstreamKbps)} down, ${speed(limit.upstreamKbps)} up`
                 : "Off"
             }
-            disabled={locked || saveLimit.isPending || !view.verified.guestLimit}
+            disabled={locked || saveLimit.isPending || !view.verified.guestLimit || limitOff}
             onClick={() => setEditing(true)}
           />
         )}
       </Card>
       <NotVerified show={!view.verified.guestAccess || !view.verified.guestLimit} />
+      {limit && view.verified.guestLimit && limitOff && (
+        <p className="px-1 text-[13px] text-ink-muted">{GUEST_LIMIT_ON_REASON}.</p>
+      )}
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>
           <DialogHeader>

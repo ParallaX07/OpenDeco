@@ -106,6 +106,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     port: gatePort,
     session: router.session,
     lockout,
+    ping: (host) => probe.ping(host),
     enabledAreas: env.DECO_WRITES,
     hostNets: localHostNets,
     hostMacs: () => [...localHostIdentity().macs],
