@@ -2,12 +2,19 @@
 // body is one whole template; anything else is refused. One opcode (0x4013) carries several
 // settings, so each shape has its own grade. Pure.
 
-import { PIN_CONFIRM, REMOVE_ALL_CONFIRM } from "../../shared/schemas/clients.ts";
+import {
+  PIN_CONFIRM,
+  PRIORITY_OFF_FIRST,
+  PRIORITY_RESTORED_SHORT,
+  PRIORITY_TESTED_SECONDS,
+  REMOVE_ALL_CONFIRM,
+} from "../../shared/schemas/clients.ts";
 import type { Grade } from "../deco/registry.ts";
 import { sameValue } from "./verify.ts";
 
 // "link" is Specified Connection as tried: Auto and Auto, or a pin of both the Deco and the band
-// the client uses now. "linkOther" is every other pin.
+// the client uses now. "linkOther" is every other pin. "priority" is High Priority as tried: on for
+// one hour, or off; "priorityOther" is every other time.
 export type ClientShape =
   | "rename"
   | "type"
@@ -15,7 +22,8 @@ export type ClientShape =
   | "isolation"
   | "link"
   | "linkOther"
-  | "priority";
+  | "priority"
+  | "priorityOther";
 // Promote only with the evidence in docs/capabilities.md.
 export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   rename: "m4-verified", // jobs 17-18
@@ -24,7 +32,8 @@ export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   isolation: "m4-verified", // jobs 117-118, with the Device Isolation switch on
   link: "m4-verified", // jobs 108-110
   linkOther: "inferred",
-  priority: "inferred",
+  priority: "m4-verified", // jobs 126-127
+  priorityOther: "inferred",
 };
 
 // CLIENT_LIST_REMOVE is graded by how many entries it names, so a verified single removal
@@ -59,6 +68,9 @@ const ISOLATION_KEYS =
 const PRIORITY_KEYS = "client_type,enable_priority,mac,remain_time,space_id,user_set_name_type";
 // The app's longest choice (4 hours); -1 is Always.
 const PRIORITY_MAX_SECONDS = 14_400;
+// The shape of a priority body: only the two times sent live are tried.
+export const priorityShape = (on: boolean, seconds: unknown): "priority" | "priorityOther" =>
+  seconds === (on ? PRIORITY_TESTED_SECONDS : -1) ? "priority" : "priorityOther";
 const priorityTimeOk = (on: boolean, t: unknown) =>
   Number.isInteger(t) &&
   (on
@@ -154,7 +166,7 @@ export function classifyClient(params: unknown): Classified {
   if (keys(e) === MESH_KEYS && typeof e.client_mesh === "boolean") return ok("mesh");
   if (keys(e) === PRIORITY_KEYS && typeof e.enable_priority === "boolean") {
     return priorityTimeOk(e.enable_priority, e.remain_time)
-      ? ok("priority")
+      ? ok(priorityShape(e.enable_priority, e.remain_time))
       : refused("remain_time is -1 (always) or up to 4 hours in seconds");
   }
   return refused("not one of the app's client entry shapes");
@@ -219,7 +231,7 @@ export function checkClientState(
     return { ok: true, shape: changed[0] === "client_type" ? "type" : "rename" };
   }
   const shape = isLinkShape(cls.shapes[0]) ? "link" : cls.shapes[0]!;
-  if (shape === "priority") {
+  if (shape === "priority" || shape === "priorityOther") {
     const changes = ["enable_priority", "remain_time"];
     if (now.enable_priority === undefined)
       return no("the Deco reports no priority for this client");
@@ -240,6 +252,8 @@ export function checkClientState(
   const target = { mesh: "client_mesh", isolation: "enable_isolation", link: "link_priority" }[
     shape as "mesh" | "isolation" | "link"
   ];
+  // Their bodies echo the priority and its time, which was never sent live with priority on.
+  if (now.enable_priority === true) return no(PRIORITY_OFF_FIRST);
   if (now[target] === undefined) return no(`the Deco reports no ${target} for this client`);
   const other = stale.filter((k) => k !== target && !(shape === "link" && VOLATILE.has(k)));
   if (other.length > 0) return no(`the entry differs from the Deco's read (${other.join(", ")})`);
@@ -263,6 +277,37 @@ export function checkClientState(
     if (!linkTried(pin, now)) return { ok: true, shape: "linkOther" };
   }
   return { ok: true, shape };
+}
+
+// An undo is checked against no state of its own, so these two look at what it would do.
+const restoreEntry = (params: unknown) => {
+  const cls = classifyClient(params);
+  return cls.kind === "ok" ? { entry: cls.entry, shape: cls.shapes[0]! } : null;
+};
+const listed = (read: unknown, mac: unknown) =>
+  (read as { client_list?: Obj[] } | undefined)?.client_list?.find((c) => c.mac === mac);
+
+export const PRIORITY_ON_MEANWHILE = `High Priority was turned on meanwhile, so the change was not undone. ${PRIORITY_OFF_FIRST}`;
+
+// Another setting's undo would switch off a priority turned on since the write.
+export function undoDropsPriority(restore: unknown, current: unknown): boolean {
+  const r = restoreEntry(restore);
+  return (
+    r !== null &&
+    !r.shape.startsWith("priority") &&
+    r.entry.enable_priority === false &&
+    listed(current, r.entry.mac)?.enable_priority === true
+  );
+}
+
+// A priority undo that could not give the earlier time back.
+export function priorityRestoreNote(restore: unknown, snapshot: unknown): string | null {
+  const r = restoreEntry(restore);
+  return r?.shape === "priority" &&
+    r.entry.enable_priority === true &&
+    listed(snapshot, r.entry.mac)?.remain_time !== PRIORITY_TESTED_SECONDS
+    ? PRIORITY_RESTORED_SHORT
+    : null;
 }
 
 export function isolationProblem(params: unknown): string | null {

@@ -6,6 +6,7 @@
 //
 // High Priority is set in settings.ts.
 
+import { PRIORITY_OFF_FIRST } from "../../../shared/schemas/clients.ts";
 import { intToIpv4, ipv4ToInt } from "../../../shared/ipv4.ts";
 import { macKey, parseMac } from "../../../shared/mac.ts";
 import {
@@ -140,11 +141,7 @@ export async function renameClient(
   if (!entry) return notFound();
   // The live rename only proved an entry with enable_priority false, remain_time 0.
   if (entry.enable_priority === true || entry.remain_time !== 0) {
-    return refuse(
-      "conflict",
-      "Renaming a device with priority set is not supported yet.",
-      "unverified_shape",
-    );
+    return refuse("conflict", PRIORITY_OFF_FIRST, "unverified_shape");
   }
   if (entry.name === undefined) {
     return refuse("conflict", "The Deco did not report this device's name.", "unsupported");

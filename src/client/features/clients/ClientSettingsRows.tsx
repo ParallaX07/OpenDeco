@@ -10,6 +10,8 @@ import {
   PIN_CONFIRM,
   linkPriorityRequestSchema,
   PRIORITY_CHOICES,
+  PRIORITY_TESTED_SECONDS,
+  PRIORITY_UNTESTED,
   type ClientDetailView,
   type ClientSettings,
   type LinkPriorityRequest,
@@ -303,8 +305,9 @@ export function ClientSettingsRows(p: {
   );
 }
 
+// remain_time is seconds; -1 is Always, and 0 on a device still marked on has run out.
 export const priorityText = (p: { enabled: boolean; remainTime: number | null }) =>
-  !p.enabled
+  !p.enabled || p.remainTime === 0
     ? "Off"
     : p.remainTime !== null && p.remainTime > 0
       ? `${Math.ceil(p.remainTime / 60)} min left`
@@ -326,7 +329,13 @@ export function PriorityRow(p: {
   const value = priorityText(priority);
   const options = [
     ...(priority.enabled ? [{ value: "off", label: "Off" }] : []),
-    ...(canSet ? PRIORITY_CHOICES.map((c) => ({ value: `${c.seconds}`, label: c.label })) : []),
+    ...(canSet
+      ? PRIORITY_CHOICES.map((c) => ({
+          value: `${c.seconds}`,
+          label: c.label,
+          ...(c.seconds !== PRIORITY_TESTED_SECONDS && { disabled: true, hint: PRIORITY_UNTESTED }),
+        }))
+      : []),
   ];
   return (
     <>
@@ -335,11 +344,16 @@ export function PriorityRow(p: {
       ) : (
         <ReadOnlyRow label="High Priority" value={value} reason={writable.reason} />
       )}
+      <Item size="row">
+        <ItemDescription className="line-clamp-none text-[13px]">
+          The panel can set only 1 hour. If you renamed this device, check its name afterwards.
+        </ItemDescription>
+      </Item>
       {priority.qosReady === false ? (
         <Item size="row" className="justify-between gap-4">
           <ItemContent className="min-w-0 gap-0">
             <ItemDescription className="line-clamp-none text-[13px]">
-              High Priority works only with QoS on and a bandwidth set.
+              High Priority works only with QoS on and a bandwidth set. Turn QoS on in the Deco app.
             </ItemDescription>
           </ItemContent>
           <ItemActions>

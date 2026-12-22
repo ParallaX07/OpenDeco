@@ -74,7 +74,7 @@ describe("speed test fill", () => {
     // 145 of a 150 limit is the limit; 47 is above 110% of 40, so it is the line.
     const fill = speedFill(result({ downloadMbps: 145 }), limited);
     expect(fill.values).toEqual({ upMbps: 42 });
-    expect(fill.text).toContain("Download may be the current QoS limit");
+    expect(fill.text).toContain("Download may be held down by QoS");
     expect(speedFill(result({ downloadMbps: 165 }), limited).values.downMbps).toBeUndefined();
     expect(speedFill(result({ downloadMbps: 170 }), limited).values.downMbps).toBe(153);
     // With QoS off the stored limit caps nothing.
@@ -90,7 +90,10 @@ describe("speed test fill", () => {
     expect(recentResult([result({ downloadMbps: 145 })], now, limited)).toBeDefined();
   });
 
-  const open = async (qos = { ...max, downMbps: 10, upMbps: 10 }, onSet = vi.fn()) => {
+  const open = async (
+    qos = { ...max, enabled: true, downMbps: 10, upMbps: 10 },
+    onSet = vi.fn(),
+  ) => {
     render(
       <BandwidthView
         bandwidth={qos}
@@ -117,6 +120,21 @@ describe("speed test fill", () => {
     expect(screen.getByText(/Measured 95 Mbps down, 47 Mbps up/)).toBeTruthy();
     expect(speed.run).not.toHaveBeenCalled();
     expect(form.onSet).not.toHaveBeenCalled();
+  });
+
+  it("saves what it filled after the typed word", async () => {
+    speed.results = [result()];
+    const form = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Use speed test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(await screen.findByLabelText(/to confirm/), { target: { value: "qos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(form.onSet).toHaveBeenCalledWith({
+      enable: true,
+      downMbps: 85,
+      upMbps: 42,
+      confirm: "qos",
+    });
   });
 
   it("runs a test when there is no recent one, and keeps what it could not measure", async () => {

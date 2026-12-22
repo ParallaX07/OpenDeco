@@ -178,7 +178,15 @@ export const clientIsolationViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
   enabled: z.boolean(),
-  devices: z.array(z.object({ mac: z.string(), name: z.string(), online: z.boolean() })),
+  devices: z.array(
+    z.object({
+      mac: z.string(),
+      name: z.string(),
+      online: z.boolean(),
+      // Why this one can't be removed now.
+      removeReason: z.string().nullable().optional(),
+    }),
+  ),
   // Turning it on, and off.
   writable: settingSchema,
   off: settingSchema,
@@ -197,6 +205,14 @@ export const PRIORITY_CHOICES = [
   { seconds: 7200, label: "2 hours" },
   { seconds: 14_400, label: "4 hours" },
 ] as const;
+// The one time tried on our M4 (job 126): the other choices and Always are refused until tried.
+export const PRIORITY_TESTED_SECONDS = 3600;
+export const PRIORITY_UNTESTED = "Not tested on this Deco: set it in the Deco app.";
+// Mesh Technology, Device Isolation, Specified Connection and rename echo the priority fields.
+export const PRIORITY_OFF_FIRST = "Choose Off for High Priority first.";
+// The note of an undo that could only give a priority back for the tried time.
+export const PRIORITY_RESTORED_SHORT =
+  "High Priority is back on for 1 hour; check its time in the Deco app";
 export const priorityRequestSchema = z.object({
   seconds: z.union([z.literal(-1), z.literal(3600), z.literal(7200), z.literal(14_400), z.null()]),
 });

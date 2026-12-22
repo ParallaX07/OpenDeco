@@ -67,7 +67,7 @@ export function IsolationView(p: {
               <ItemContent className="min-w-0 gap-0">
                 <ItemTitle className="text-base">{d.name}</ItemTitle>
                 <ItemDescription className="text-[13px] text-ink-muted">
-                  {d.online ? "Online" : "Offline"}
+                  {d.removeReason ?? (d.online ? "Online" : "Offline")}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -76,7 +76,7 @@ export function IsolationView(p: {
                   variant="outline"
                   size="pill"
                   aria-label={`Remove ${d.name}`}
-                  disabled={!p.writesOn || !view.enabled || p.pending}
+                  disabled={!p.writesOn || !view.enabled || !!d.removeReason || p.pending}
                   onClick={() => p.onRemove(d.mac)}
                 >
                   Remove

@@ -1,4 +1,5 @@
 import { DONE_LINGER_MS } from "@shared/polling";
+import { PRIORITY_RESTORED_SHORT } from "@shared/schemas/clients";
 import { QOS_KEPT_OFF } from "@shared/schemas/qos";
 import type { JobView } from "@shared/schemas/jobs";
 import { REBOOT_UNPROVEN } from "@shared/schemas/nodes";
@@ -56,7 +57,9 @@ export function jobText(job: JobView, secondsLeft: number | null): string {
     case "done":
       return `${what}: done`;
     case "restored":
-      return `${what}: restored the previous value`;
+      return job.error?.startsWith(PRIORITY_RESTORED_SHORT)
+        ? `${what}: ${PRIORITY_RESTORED_SHORT}`
+        : `${what}: restored the previous value`;
     case "failed":
       return `${what}: failed${job.error ? `, ${job.error}` : ""}`;
   }

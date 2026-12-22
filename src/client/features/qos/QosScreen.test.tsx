@@ -6,6 +6,12 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children?: React.ReactNode }) => <a href="/">{children}</a>,
 }));
 
+vi.mock("../diagnostics/useSpeedOnu", () => ({
+  notConfigured: () => false,
+  useSpeedTests: () => ({ data: { results: [], running: false }, isPending: false }),
+  useRunSpeedTest: () => ({ isPending: false, mutate: vi.fn() }),
+}));
+
 import { BandwidthView, capWarning } from "./QosScreen";
 
 afterEach(cleanup);
@@ -26,35 +32,38 @@ describe("QoS bandwidth", () => {
     expect(screen.getByRole("switch").getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("warns about a cap far below the last speed test, and needs the typed word", async () => {
+  it("never offers to turn QoS on or off", () => {
+    const on = { ...notSet, enabled: true, downMbps: 10, upMbps: 10 };
+    for (const bandwidth of [notSet, on]) {
+      render(
+        <BandwidthView bandwidth={bandwidth} locked={false} measured={NONE} onSet={vi.fn()} />,
+      );
+      expect(screen.getByRole("switch").getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText(/in the Deco app/)).toBeTruthy();
+      const set = screen.getByRole<HTMLButtonElement>("button", { name: "Set bandwidth" });
+      expect(set.disabled).toBe(!bandwidth.enabled);
+      cleanup();
+    }
+  });
+
+  it("warns about rates far below the last speed test, and needs the typed word", async () => {
     const onSet = vi.fn();
     render(
       <BandwidthView
-        bandwidth={{ ...notSet, downMbps: 10, upMbps: 10 }}
+        bandwidth={{ ...notSet, enabled: true, downMbps: 10, upMbps: 10 }}
         locked={false}
         measured={{ down: 90, up: 12 }}
         onSet={onSet}
       />,
     );
-    fireEvent.click(screen.getByRole("switch"));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("measured 90 Mbps down.");
-    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "qos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set bandwidth" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    const word = await screen.findByLabelText(/to confirm/);
+    expect(screen.getByRole("dialog").textContent).toContain("measured 90 Mbps down.");
+    expect(screen.getByRole("dialog").textContent).toContain("not a hard speed limit");
+    fireEvent.change(word, { target: { value: "qos" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSet).toHaveBeenCalledWith({ enable: true, confirm: "qos" });
-  });
-
-  it("says that turning QoS off is not undone by itself", async () => {
-    render(
-      <BandwidthView
-        bandwidth={{ ...notSet, enabled: true, downMbps: 10, upMbps: 10 }}
-        locked={false}
-        measured={NONE}
-        onSet={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("switch"));
-    expect((await screen.findByRole("dialog")).textContent).toContain("QoS stays off");
+    expect(onSet).toHaveBeenCalledWith({ enable: true, downMbps: 10, upMbps: 10, confirm: "qos" });
   });
 
   it("warns only under half of a measured speed", () => {

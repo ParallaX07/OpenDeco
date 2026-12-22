@@ -12,7 +12,7 @@ import {
 import { clientListResultSchema } from "../../../shared/schemas/routerReads.ts";
 import type { WriteBody } from "../../deco/port.ts";
 import type { Gate } from "../../gate/jobs.ts";
-import { QOS_ON_UNSET } from "../../gate/qosBody.ts";
+import { QOS_ON_UNSET, QOS_SWITCH_UNTESTED } from "../../gate/qosBody.ts";
 import { sameValue } from "../../gate/verify.ts";
 import { decodeText } from "../decode.ts";
 import { fromGate, refuse, type Started } from "../ipv6/ipv6.ts";
@@ -92,6 +92,13 @@ export async function setBandwidth(
   } catch (err) {
     return fromGate(err);
   }
+  const untested = () =>
+    refuse(
+      "conflict",
+      `${QOS_SWITCH_UNTESTED[0]!.toUpperCase()}${QOS_SWITCH_UNTESTED.slice(1)}.`,
+      "unverified_shape",
+    );
+  if (!deps.verifiedShapes && !req.enable) return untested();
   deps.reads.invalidate("BANDWIDTH_GET");
   const parsed = bandwidthReadSchema.safeParse((await deps.reads.get("BANDWIDTH_GET")).value);
   if (!parsed.success) {
@@ -100,6 +107,7 @@ export async function setBandwidth(
   const read = parsed.data;
   // Switching it off from this state could never be verified on the way back.
   if (read.enable && !bandwidthIsSet(read)) return refuse("conflict", QOS_ON_UNSET, "unsupported");
+  if (!deps.verifiedShapes && !read.enable) return untested();
   const given = req.downMbps !== undefined && req.upMbps !== undefined;
   if (!given && !bandwidthIsSet(read)) {
     return refuse("invalid", "Enter the download and upload speed first.", "not_set");

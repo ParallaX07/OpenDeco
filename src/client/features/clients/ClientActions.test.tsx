@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
 import { ClientActionsView, type ClientActionHandlers } from "./ClientActions";
+import { priorityText } from "./ClientSettingsRows";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, ...p }: { to: string }) => <a href={to} {...(p as object)} />,
@@ -131,6 +132,31 @@ describe("ClientActionsView", () => {
       "works only with QoS on and a bandwidth set",
     );
     expect(btn("Open QoS")).toBeTruthy();
+  });
+
+  it("offers High Priority for one hour only, and shows the time left from seconds", async () => {
+    const on = detail();
+    on.priority = {
+      ...on.priority,
+      enabled: true,
+      remainTime: 3341,
+      qosReady: true,
+      writable: { ok: true, reason: null },
+      off: { ok: true, reason: null },
+    };
+    view(on, handlers());
+    expect(screen.getByTestId("client-actions").textContent).toContain("56 min left");
+    fireEvent.click(btn(/High Priority/));
+    const radio = async (name: RegExp) => screen.findByRole("radio", { name });
+    expect((await radio(/^1 hour/)).getAttribute("aria-disabled")).not.toBe("true");
+    for (const name of [/^Always/, /^2 hours/, /^4 hours/]) {
+      expect((await radio(name)).getAttribute("aria-disabled")).toBe("true");
+    }
+  });
+
+  it("shows a priority that ran out as off", () => {
+    expect(priorityText({ enabled: true, remainTime: 0 })).toBe("Off");
+    expect(priorityText({ enabled: true, remainTime: -1 })).toBe("Always");
   });
 
   it("rejects a bad IP in the reservation form without calling the server", async () => {

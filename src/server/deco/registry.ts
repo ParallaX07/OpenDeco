@@ -543,13 +543,19 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // m4-verified 2026-12-09 (jobs 17-20, docs/capabilities.md). CLIENT_LIST_SET's
   // grade covers the rename shape only: every other shape is graded in gate/clientBody.ts.
   // The whole line's speed: watched like a write that could cut it (docs/protocol/qos.md).
-  write("BANDWIDTH_SET", 0x421a, {
-    area: "qos",
-    disruptive: true,
-    rollback: true,
-    confirm: "qos",
-    reads: ["BANDWIDTH_GET", "CLIENT_LIST_GET"],
-  }),
+  // m4-verified with QoS on before and after only (jobs 124-125); gate/qosBody.ts holds the rest.
+  write(
+    "BANDWIDTH_SET",
+    0x421a,
+    {
+      area: "qos",
+      disruptive: true,
+      rollback: true,
+      confirm: "qos",
+      reads: ["BANDWIDTH_GET", "CLIENT_LIST_GET"],
+    },
+    "m4-verified",
+  ),
   // The report switch. MONTHLY_REPORT_GET is not snapshotted: it holds client names and MACs,
   // and a copy could not be written back anyway.
   write("MONTHLY_REPORT_MGR_SET", 0x4223, { area: "report", reads: ["MONTHLY_REPORT_MGR_GET"] }),

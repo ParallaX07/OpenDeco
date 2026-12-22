@@ -37,7 +37,7 @@ export function speedFill(result: SpeedTestResult, qos: Qos): SpeedFill {
   one("upMbps", "Upload", result.uploadMbps, qos.maxUpMbps);
   if (capped.length) {
     skipped.push(
-      `${capped.join(" and ")} may be the current QoS limit, so not filled. Turn QoS off to measure the line.`,
+      `${capped.join(" and ")} may be held down by QoS, so not filled. Turn QoS off in the Deco app to measure the line.`,
     );
   }
   const read = (v: number | null) => (v === null ? "not measured" : `${Math.round(v)} Mbps`);

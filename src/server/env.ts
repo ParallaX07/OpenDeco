@@ -47,8 +47,9 @@ const passwordString = z
 // every time; the main Deco and several at once are refused.
 // `optimization` (Network Optimization): the scan is m4-read and Optimize m4-verified
 // (2026-12-22), so the panel sends both once the area is enabled.
-// `qos` (bandwidth) and `report` (the Monthly Report switch): `upstream-verified`, refused until a
-// live run.
+// `qos` (bandwidth): m4-verified with QoS on before and after (jobs 124-125, 2026-12-23), so the
+// panel changes the rates while QoS is on; turning QoS on or off is refused (gate/qosBody.ts).
+// `report` (the Monthly Report switch): `upstream-verified`, refused until a live run.
 export const WRITE_AREAS = [
   "led",
   "ipv6",

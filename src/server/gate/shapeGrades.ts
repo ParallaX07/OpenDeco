@@ -63,9 +63,15 @@ export function classifyExtra(
   if (name === "WPS_SET") {
     return judge(wpsProblem(params), () => [wpsShape(params)], WPS_SHAPE_GRADES);
   }
-  // One shape each: the entry grade covers it, only the template is checked here.
-  if (name === "BANDWIDTH_SET" || name === "MONTHLY_REPORT_MGR_SET") {
-    const why = name === "BANDWIDTH_SET" ? bandwidthProblem(params) : reportSettingProblem(params);
+  // The body alone shows a switch off; on from off takes the gate's fresh read (jobs.ts).
+  if (name === "BANDWIDTH_SET") {
+    const why = bandwidthProblem(params);
+    if (why) return { refused: why };
+    return { weak: (params as { enable: boolean }).enable ? [] : ["QoS off"] };
+  }
+  // One shape: the entry grade covers it, only the template is checked here.
+  if (name === "MONTHLY_REPORT_MGR_SET") {
+    const why = reportSettingProblem(params);
     return why ? { refused: why } : { weak: [] };
   }
   return undefined;

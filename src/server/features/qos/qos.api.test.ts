@@ -126,6 +126,14 @@ async function mk(
   return { api, deco, gate, deps };
 }
 
+const qosSet = (deco: ReturnType<typeof memoryDeco>) =>
+  Object.assign(deco.get("BANDWIDTH_GET"), {
+    enable: true,
+    has_set_bandwidth: true,
+    upstream_bandwidth: 20_480,
+    downstream_bandwidth: 40_960,
+  });
+
 const done = async (id: number) => {
   for (let i = 0; i < 600; i++) {
     const job = writeJobsRepo.get(t.db, id)!;
@@ -144,14 +152,41 @@ const idOf = (r: Awaited<ReturnType<typeof setBandwidth>>) => {
 };
 
 describe("the panel's own refusals", () => {
+  const rates = { downMbps: 100, upMbps: 50, confirm: "qos" };
   it.each([
-    ["/api/qos/bandwidth", { enable: true, downMbps: 100, upMbps: 50, confirm: "qos" }],
-    ["/api/report/setting", { enable: false }],
-    [`/api/clients/${DEVICE}/priority`, { seconds: -1 }],
-  ])("%s is not verified, so nothing is sent", async (path, body) => {
+    ["turning QoS on", false, "/api/qos/bandwidth", { enable: true, ...rates }],
+    ["rates saved with QoS off", false, "/api/qos/bandwidth", { enable: false, ...rates }],
+    ["turning QoS off", true, "/api/qos/bandwidth", { enable: false, confirm: "qos" }],
+    ["the report switch", true, "/api/report/setting", { enable: false }],
+    ["Always priority", true, `/api/clients/${DEVICE}/priority`, { seconds: -1 }],
+    ["2 hours of priority", true, `/api/clients/${DEVICE}/priority`, { seconds: 7200 }],
+    ["4 hours of priority", true, `/api/clients/${DEVICE}/priority`, { seconds: 14_400 }],
+  ])("%s is not verified, so nothing is sent", async (_, on, path, body) => {
     const { api, deco } = await mk({ production: true });
+    if (on) qosSet(deco);
     const res = await api(path, { method: "POST", body });
     expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/not |unconfirmed/i) });
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("the gate refuses the untested shapes whoever submits them", async () => {
+    const { gate, deco } = await mk({ production: true });
+    const read = structuredClone(qosSet(deco));
+    const bandwidth = (enable: boolean) => () =>
+      gate.submit({
+        area: "qos",
+        write: "BANDWIDTH_SET",
+        read: "BANDWIDTH_GET",
+        body: buildBandwidth(read, { enable, up: 10_240, down: 10_240 }),
+        paths: ["enable"],
+        confirm: "qos",
+      });
+    expect(bandwidth(false)).toThrowError(/below m4-verified/);
+    // On from off only shows against the gate's own read.
+    deco.get("BANDWIDTH_GET").enable = false;
+    const job = await bandwidth(true)().finished;
+    expect(job).toMatchObject({ state: "failed", error: expect.stringMatching(/Deco app/) });
     expect(deco.sent).toEqual([]);
   });
 
@@ -501,6 +536,99 @@ describe("a verify_failed undo made again after a restart", () => {
   });
 });
 
+// What the panel itself may send: the shapes tried on the M4.
+describe("in the panel", () => {
+  const post = async (m: Awaited<ReturnType<typeof mk>>, path: string, body: object) => {
+    const res = await m.api(path, { method: "POST", body });
+    expect(res.status).toBe(202);
+    const { jobId } = (await res.json()) as { jobId: number };
+    await done(jobId);
+    return jobId;
+  };
+  const rates = { enable: true, downMbps: 100, upMbps: 50, confirm: "qos" };
+  const change = async () => {
+    const m = await mk({ production: true });
+    qosSet(m.deco);
+    const id = await post(m, "/api/qos/bandwidth", rates);
+    await until(() => writeJobsRepo.get(t.db, id)!.rollbackDeadline !== null);
+    return { ...m, id };
+  };
+
+  it("changes the rates while QoS is on, and Keep keeps them", async () => {
+    const m = await change();
+    expect((await m.api(`/api/jobs/${m.id}/keep`, { method: "POST", body: {} })).status).toBe(200);
+    expect(writeJobsRepo.get(t.db, m.id)!.rollbackState).toBe("kept");
+    expect(m.deco.get("BANDWIDTH_GET")).toMatchObject({
+      enable: true,
+      downstream_bandwidth: 102_400,
+      upstream_bandwidth: 51_200,
+    });
+  });
+
+  it("a Revert sends the old rates with QoS on", async () => {
+    const m = await change();
+    await m.api(`/api/jobs/${m.id}/revert`, { method: "POST", body: {} });
+    await done(writeJobsRepo.get(t.db, m.id)!.rollbackJobId!);
+    await m.gate.settled();
+    expect(m.deco.sent[1]!.body.params).toMatchObject({
+      enable: true,
+      downstream_bandwidth: 40_960,
+      upstream_bandwidth: 20_480,
+    });
+  });
+
+  it("not even a pressed Revert turns QoS back on", async () => {
+    const m = await change();
+    m.deco.get("BANDWIDTH_GET").enable = false;
+    await m.api(`/api/jobs/${m.id}/revert`, { method: "POST", body: {} });
+    await until(() => policyRepo.stopped(t.db) !== undefined);
+    await m.gate.settled();
+    const job = writeJobsRepo.get(t.db, m.id)!;
+    expect(writeJobsRepo.get(t.db, job.rollbackJobId!)!.error).toMatch(/no longer holds enable/);
+    expect(policyRepo.stopped(t.db)!.reason).toMatch(/nothing sent/);
+    expect(m.deco.sent).toHaveLength(1);
+    expect(m.deco.get("BANDWIDTH_GET").enable).toBe(false);
+    expect(policyRepo.stopped(t.db)).toBeDefined();
+  });
+
+  it("gives one hour of High Priority and takes it away", async () => {
+    const m = await mk({ production: true });
+    qosSet(m.deco);
+    const path = `/api/clients/${DEVICE}/priority`;
+    for (const seconds of [3600, null]) {
+      expect(writeJobsRepo.get(t.db, await post(m, path, { seconds }))!.state).toBe("done");
+    }
+    expect(
+      m.deco.sent.map((s) => (s.body.params as { client_list: object[] }).client_list[0]),
+    ).toMatchObject([
+      { enable_priority: true, remain_time: 3600 },
+      { enable_priority: false, remain_time: -1 },
+    ]);
+  });
+
+  it.each([-1, 600])("an undo of a priority with %s left sends one hour", async (remain) => {
+    const m = await mk({ production: true });
+    qosSet(m.deco);
+    const entry = () =>
+      m.deco
+        .get("CLIENT_LIST_GET")
+        .client_list.find((c: { mac: string }) => c.mac === DEVICE) as Record<string, unknown>;
+    Object.assign(entry(), { enable_priority: true, remain_time: remain });
+    m.deco.flags.mangle = () => void (entry().client_type = "other");
+    const id = await post(m, `/api/clients/${DEVICE}/priority`, { seconds: null });
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({
+      state: "restored",
+      error: expect.stringMatching(/^High Priority is back on for 1 hour only/),
+    });
+    expect((m.deco.sent[1]!.body.params as { client_list: object[] }).client_list[0]).toMatchObject(
+      {
+        enable_priority: true,
+        remain_time: 3600,
+      },
+    );
+  });
+});
+
 describe("High Priority", () => {
   const entry = (deco: ReturnType<typeof memoryDeco>) =>
     deco.get("CLIENT_LIST_GET").client_list.find((c: { mac: string }) => c.mac === DEVICE);
@@ -542,6 +670,29 @@ describe("High Priority", () => {
     expect(await done(id)).toMatchObject({ state: "restored", error: expect.any(String) });
     const sent = (deco.sent[1]!.body.params as { client_list: object[] }).client_list[0];
     expect(sent).toMatchObject({ enable_priority: false, remain_time: -1 });
+  });
+
+  it.each([
+    ["off", false, -1],
+    ["one hour", true, 3600],
+  ])("an undo that gives back %s keeps the normal message", async (_, on, remain) => {
+    const { deps, deco } = await mk();
+    qosOn(deco);
+    Object.assign(at(deco), { enable_priority: on, remain_time: remain });
+    deco.flags.mangle = () => void (at(deco).client_type = "other");
+    const id = idOf(await setPriority(deps, who, { mac: DEVICE, seconds: on ? null : 3600 }));
+    const job = await done(id);
+    expect(job.state).toBe("restored");
+    expect(job.error).not.toMatch(/High Priority is back/);
+  });
+
+  it("Off can be sent once the hour has run out", async () => {
+    const { deps, deco } = await mk();
+    qosOn(deco);
+    Object.assign(at(deco), { enable_priority: true, remain_time: 0 });
+    const id = idOf(await setPriority(deps, who, { mac: DEVICE, seconds: null }));
+    expect(await done(id)).toMatchObject({ state: "done" });
+    expect(at(deco).enable_priority).toBe(false);
   });
 
   it("needs QoS on, and never turns it on", async () => {

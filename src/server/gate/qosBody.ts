@@ -35,6 +35,17 @@ export const QOS_ON_UNSET =
   "the Deco reports QoS on with no bandwidth set: fix it in the Deco app first";
 export const QOS_NO_AUTO_ON = `undoing this would turn QoS back on, which only a Revert you press may do: ${QOS_KEPT_OFF}, turn it on yourself if you want it`;
 
+// Verified on our M4 with QoS on before and after (a write-back and a rate change, jobs 124-125).
+// Switching it off, or on from off, has never been sent: only the live script may.
+export const QOS_SWITCH_UNTESTED =
+  "turning QoS on or off is not tested on this Deco: do it in the Deco app";
+
+export function bandwidthShapeProblem(params: unknown, current: unknown): string | null {
+  return isObj(params) && params.enable === true && isObj(current) && current.enable === true
+    ? null
+    : QOS_SWITCH_UNTESTED;
+}
+
 // The write switched QoS off from on, so sending the snapshot back switches it on.
 export function bandwidthRevertTurnsOn(params: unknown, snapshot: unknown): boolean {
   return isObj(params) && params.enable === false && isObj(snapshot) && snapshot.enable === true;

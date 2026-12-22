@@ -178,6 +178,22 @@ describe("live:dhcp steps", () => {
     expect(lines.join("\n")).toContain("session released");
   });
 
+  it("the check still has its link when the session would go idle before a full lock ends", async () => {
+    // As on the real Deco: idle release (2 min) before the full lockout, port never closed.
+    const undo = overrideLimits({
+      sessionIdleReleaseMs: 500,
+      postWriteLockoutMs: 1_500,
+      rollbackConfirmMs: 2_000,
+      lanRollbackConfirmMs: 2_120,
+    });
+    const r = await run();
+    undo();
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    expect(record(r).decision).toBe("kept");
+    // The session did go idle: the script logged in again for its reads after the hold.
+    expect(fake!.stats.logins).toBeGreaterThan(1);
+  });
+
   it("dhcp-dns kept, then dhcp-dns-restore puts the values before it back", async () => {
     const dns = await run({ step: "dhcp-dns", dns1: "203.0.113.2", dns2: "203.0.113.1" });
     expect(dns.exitCode).toBe(0);

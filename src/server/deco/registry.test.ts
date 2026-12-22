@@ -125,6 +125,7 @@ describe("registry", () => {
           "NETWORK_OPTIMIZATION_OPTIMIZE",
           "DEVICE_LIST_REBOOT", // one satellite (gate/nodeBody.ts)
           "CLIENT_ISOLATION_SET", // jobs 116 and 119
+          "BANDWIDTH_SET", // jobs 124-125, QoS on before and after (gate/qosBody.ts)
         ].includes(w.name)
           ? "m4-verified"
           : // app-derived (3.10.795) only: no source has run them on any Deco (wan.md).

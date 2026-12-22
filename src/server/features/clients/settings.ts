@@ -15,6 +15,9 @@ import {
   type LinkBand,
   type LinkPriorityRequest,
   type PriorityRequest,
+  PRIORITY_OFF_FIRST,
+  PRIORITY_TESTED_SECONDS,
+  PRIORITY_UNTESTED,
 } from "../../../shared/schemas/clients.ts";
 import { deviceListResultSchema } from "../../../shared/schemas/deviceList.ts";
 import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
@@ -32,6 +35,7 @@ import {
   type LinkPriority,
   type RemoveShape,
   priorityLapsed,
+  priorityShape,
 } from "../../gate/clientBody.ts";
 import { sameValue } from "../../gate/verify.ts";
 import { decodeText, nodeName } from "../decode.ts";
@@ -102,6 +106,7 @@ function untouched(entry: ClientEntry, keys: readonly (keyof ClientEntry)[]) {
 }
 
 type Unsent = { reason: string; message: string };
+const priorityOn = () => refuse("conflict", PRIORITY_OFF_FIRST, "priority_on");
 const OFFLINE_ONLY = { reason: "offline", message: "Only a connected device can be changed." };
 
 async function isolationOn(reads: Reads): Promise<boolean> {
@@ -147,6 +152,7 @@ async function setSwitch(
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
+  if (entry.enable_priority === true) return priorityOn();
   const why = await s.refusal(ctx, entry);
   if (why) return refuse("conflict", why.message, why.reason);
   const current = entry[s.key];
@@ -158,13 +164,7 @@ async function setSwitch(
     return refuse("invalid", "It is already set to that.", "unchanged");
   }
   const at = `client_list.[mac=${entry.mac}].${s.key}`;
-  // remain_time counts down while priority is on, so it is only held when priority is off.
-  const same = untouched(entry, [
-    "name",
-    "space_id",
-    "enable_priority",
-    ...(entry.enable_priority === true ? [] : (["remain_time"] as const)),
-  ]);
+  const same = untouched(entry, ["name", "space_id", "enable_priority", "remain_time"]);
   return submit(deps, {
     area: "clients",
     write: "CLIENT_LIST_SET",
@@ -222,7 +222,7 @@ export const setClientMesh = (
 
 // --- High Priority ---
 
-const QOS_FIRST = "Turn QoS on and set its bandwidth first (More, QoS).";
+const QOS_FIRST = "Turn QoS on and set its bandwidth in the Deco app first.";
 
 export async function setPriority(
   deps: ActionDeps,
@@ -241,6 +241,9 @@ export async function setPriority(
   if (missing) return unsupported(missing.replaceAll("_", " "));
   const on = req.seconds !== null;
   const seconds = req.seconds ?? -1;
+  if (!deps.verifiedShapes && !verified(priorityShape(on, seconds))) {
+    return refuse("conflict", PRIORITY_UNTESTED, "unverified_shape");
+  }
   // Never turns QoS on by itself.
   if (on && ctx.qosReady !== true) return refuse("conflict", QOS_FIRST, "qos_off");
   // A timed priority may always be restarted.
@@ -276,9 +279,10 @@ export async function setPriority(
     restore: (snap) => {
       const was = entryAt(entry.mac)(snap) as ClientEntry;
       const wasOn = was.enable_priority === true && !priorityLapsed(was);
-      return buildPriority(was, wasOn, wasOn ? (was.remain_time ?? -1) : -1);
+      // Only the tried times are ever sent: a priority that was on comes back for one hour.
+      return buildPriority(was, wasOn, wasOn ? PRIORITY_TESTED_SECONDS : -1);
     },
-    failureNote: "Check the device's High Priority in the Deco app",
+    failureNote: "Check the device's High Priority and its time left in the Deco app",
   });
 }
 
@@ -303,6 +307,7 @@ export async function setLinkPriority(
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
+  if (entry.enable_priority === true) return priorityOn();
   const current = entry.link_priority as LinkPriority | undefined;
   if (!current) return unsupported("Specified Connection");
   if (entry.name === undefined) return unsupported("name");
@@ -337,7 +342,7 @@ export async function setLinkPriority(
     "owner_id",
     "client_type",
     "interface",
-    ...(entry.enable_priority === true ? [] : (["remain_time"] as const)),
+    "remain_time",
   ]);
   return submit(deps, {
     area: "clients",
@@ -529,6 +534,7 @@ function isolationState(
   const graded = shapeState("isolation");
   if (!graded.ok) return graded;
   if (iso.on === null) return not("Device Isolation could not be read.");
+  if (e.enable_priority === true) return not(PRIORITY_OFF_FIRST);
   if (!iso.on) {
     return not(
       e.enable_isolation === true
@@ -563,6 +569,7 @@ export function clientSettings(
     const graded = shapeState(shape);
     if (!graded.ok) return graded;
     if (guard) return not(guard.message);
+    if (e.enable_priority === true && shape !== "type") return not(PRIORITY_OFF_FIRST);
     return needsOnline && e.online !== true ? not("Only for a connected device.") : OK;
   };
   const pin = e.link_priority as LinkPriority | undefined;
@@ -589,7 +596,7 @@ export function clientSettings(
             state("link", false).ok && !usedNow(e)
               ? not("Only for a connected device.")
               : state("link", false),
-          auto: shapeState("link"),
+          auto: e.enable_priority === true ? not(PRIORITY_OFF_FIRST) : shapeState("link"),
         }
       : null,
     remove: e.online === false ? (!removal.ok ? removal : why ? not(why.message) : OK) : null,
@@ -614,6 +621,7 @@ export async function loadIsolation(
       mac: c.mac,
       name: nameOf(c),
       online: c.online === true,
+      removeReason: c.enable_priority === true ? PRIORITY_OFF_FIRST : null,
     })),
     writable: !global.ok ? global : blocker ? not(blocker) : OK,
     off: global,

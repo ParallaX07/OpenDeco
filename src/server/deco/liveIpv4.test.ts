@@ -131,6 +131,22 @@ describe("live:ipv4 (against the fake Deco)", () => {
     expect(lines.join("\n")).toContain("session released");
   });
 
+  it("the check still has its link when the session would go idle before a full lock ends", async () => {
+    await start();
+    // As on the real Deco: idle release (2 min) before the full lockout, port never closed.
+    const undo = overrideLimits({
+      sessionIdleReleaseMs: 500,
+      postWriteLockoutMs: 1_500,
+      rollbackConfirmMs: 2_000,
+    });
+    const r = await run();
+    undo();
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    expect(record(r)).toMatchObject({ job: { state: "done", rollbackState: "kept" } });
+    // The session did go idle: the script logged in again for its reads after the hold.
+    expect(fake!.stats.logins).toBeGreaterThan(1);
+  });
+
   it("ping-flip then ping-restore (from the flip's record)", async () => {
     await start();
     const flip = await run({ step: "ping-flip" });

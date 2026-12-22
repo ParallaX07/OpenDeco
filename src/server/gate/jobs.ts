@@ -97,9 +97,13 @@ import {
   classifyClient,
   removeStateProblem,
   removeTargets,
+  PRIORITY_ON_MEANWHILE,
+  priorityRestoreNote,
+  undoDropsPriority,
 } from "./clientBody.ts";
 import {
   bandwidthRevertTurnsOn,
+  bandwidthShapeProblem,
   bandwidthStateProblem,
   bandwidthUndoCompares,
   QOS_NO_AUTO_ON,
@@ -1248,6 +1252,14 @@ export function createGate(deps: GateDeps): Gate {
         state: job.restoreAttempted ? "restored" : "done",
         ...(watched && { rollbackState: "pending" as const }),
       });
+      const short =
+        job.restoreAttempted && job.name === "CLIENT_LIST_SET" && job.snapshotId !== null
+          ? priorityRestoreNote(
+              parseRestore(job.restoreJson).body?.params,
+              snapshotsRepo.get(db, job.snapshotId)?.json,
+            )
+          : null;
+      if (short) job = update(job.id, { error: `${short} (${job.error ?? ""})` });
       // A restore sent by another write (unblock for a block) names it.
       const via = job.restoreAttempted ? parseRestore(job.restoreJson).write : undefined;
       if (via) job = update(job.id, { error: `${job.error ?? ""} (restored via ${via})`.trim() });
@@ -1324,6 +1336,12 @@ export function createGate(deps: GateDeps): Gate {
           current: after,
         },
       );
+    }
+    if (
+      job.name === "CLIENT_LIST_SET" &&
+      undoDropsPriority(parseRestore(job.restoreJson).body?.params, current)
+    ) {
+      return fail(job, `${why}; ${PRIORITY_ON_MEANWHILE}`, { stop: true, current: after });
     }
     job = update(job.id, { restoreAttempted: true, state: "sending", error: why, busyUntil: null });
     try {
@@ -1509,7 +1527,7 @@ export function createGate(deps: GateDeps): Gate {
         ...(spec.expectedPaths ? [spec.expectedPaths.read] : []),
         ...(spec.precondition ? [spec.precondition.read] : []),
         ...(clientPin(job) ? ["DEVICE_LIST_GET", "WIRELESS_GET"] : []),
-        ...(clientShape(job) === "priority" ? ["BANDWIDTH_GET"] : []),
+        ...(clientShape(job)?.startsWith("priority") ? ["BANDWIDTH_GET"] : []),
         ...(clientShape(job) === "isolation" ? ["CLIENT_ISOLATION_GET"] : []),
         ...(turnsScheduleOn(job) ? ["CLIENT_LIST_GET", "DEVICE_LIST_GET"] : []),
         ...(job.name === "WPS_SET" ? ["WIRELESS_GET"] : []),
@@ -1590,11 +1608,11 @@ export function createGate(deps: GateDeps): Gate {
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
     if (job.name === "BANDWIDTH_SET") {
-      const why = bandwidthStateProblem(
-        (JSON.parse(job.requestJson) as WriteBody).params,
-        snapshot,
-        job.rollbackOf !== null,
-      );
+      const { params } = JSON.parse(job.requestJson) as WriteBody;
+      // The shape check covers undos too: no Revert may send an untested switch.
+      const why =
+        bandwidthStateProblem(params, snapshot, job.rollbackOf !== null) ??
+        (deps.allowUnverified ? null : bandwidthShapeProblem(params, snapshot));
       if (why) return fail(job, `BANDWIDTH_SET refused: ${why}; nothing sent`);
     }
     if (job.name === "CLIENT_LIST_SET") {

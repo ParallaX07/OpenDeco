@@ -64,7 +64,7 @@ export function capWarning(next: BandwidthForm, measured: Measured): string | nu
       : null,
   ].filter(Boolean);
   return low.length
-    ? `Your last speed test measured ${low.join(" and ")}. These values would slow your internet well below that.`
+    ? `Your last speed test measured ${low.join(" and ")}. These values are far below that.`
     : null;
 }
 
@@ -120,30 +120,32 @@ export function BandwidthView(p: {
 }) {
   const { bandwidth: b, locked } = p;
   const [editing, setEditing] = useState(false);
-  const [ask, setAsk] = useState<BandwidthRequest | null>(null);
-  const isSet = b.downMbps !== null && b.upMbps !== null;
-  const down = ask?.downMbps ?? b.downMbps;
-  const up = ask?.upMbps ?? b.upMbps;
-  const warning =
-    ask?.enable && down !== null && up !== null
-      ? capWarning({ downMbps: down, upMbps: up }, p.measured)
-      : null;
+  const [ask, setAsk] = useState<BandwidthForm | null>(null);
+  const warning = ask ? capWarning(ask, p.measured) : null;
   return (
     <>
       <Card>
+        {/* Turning QoS on or off is not tested on this Deco, so the panel only shows it. */}
         <SwitchRow
           label="QoS"
           helper={
-            isSet ? "Limits the whole line so priority can work." : "Set the bandwidth first."
+            b.enabled
+              ? "Shares the line so High Priority can work. Turn it off in the Deco app."
+              : "Turn it on in the Deco app; the bandwidth can be changed here while it is on."
           }
           checked={b.enabled}
-          disabled={locked || (!b.enabled && !isSet)}
-          onChange={(enable) => setAsk({ enable })}
+          disabled
+          onChange={() => {}}
         />
         <InfoRow label="Download bandwidth" value={mbps(b.downMbps)} />
         <InfoRow label="Upload bandwidth" value={mbps(b.upMbps)} />
       </Card>
-      <Button size="pill" variant="secondary" disabled={locked} onClick={() => setEditing(true)}>
+      <Button
+        size="pill"
+        variant="secondary"
+        disabled={locked || !b.enabled}
+        onClick={() => setEditing(true)}
+      >
         Set bandwidth
       </Button>
       <EditPanel open={editing} onOpenChange={setEditing} title="Bandwidth">
@@ -152,7 +154,7 @@ export function BandwidthView(p: {
             bandwidth={b}
             onSubmit={(v) => {
               setEditing(false);
-              setAsk({ enable: b.enabled, ...v });
+              setAsk(v);
             }}
           />
         ) : null}
@@ -161,29 +163,21 @@ export function BandwidthView(p: {
         <TypedConfirmDialog
           open
           onOpenChange={(open) => !open && setAsk(null)}
-          title={ask.enable ? "Limit the line's speed?" : "Save with QoS off?"}
+          title="Change the bandwidth?"
           description={
             <div className="flex flex-col gap-2">
               <p>
-                {ask.enable
-                  ? `The whole line, every device, is limited to ${down} Mbps down and ${up} Mbps up.`
-                  : `QoS stays off. The Deco keeps ${down} Mbps down and ${up} Mbps up.`}
+                QoS is set to {ask.downMbps} Mbps down and {ask.upMbps} Mbps up. It is not a hard
+                speed limit: faster downloads have been measured on this Deco.
               </p>
-              {isSet ? null : (
-                <p>The Deco remembers that a bandwidth is set. That can't be undone.</p>
-              )}
               {warning ? <p className="text-warn">{warning}</p> : null}
-              <p>
-                {b.enabled && !ask.enable
-                  ? "Afterwards choose Keep Changes or Revert. With no answer, or a failed check, QoS stays off and writes stop; only Revert turns it back on."
-                  : "Afterwards choose Keep Changes or Revert. With no answer it reverts."}
-              </p>
+              <p>Afterwards choose Keep Changes or Revert. With no answer it reverts.</p>
             </div>
           }
           expected={QOS_CONFIRM}
           confirmLabel="Save"
           onConfirm={(confirm) => {
-            p.onSet({ ...ask, confirm });
+            p.onSet({ enable: true, ...ask, confirm });
             setAsk(null);
           }}
         />

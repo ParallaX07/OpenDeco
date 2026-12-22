@@ -1,3 +1,4 @@
+import { PRIORITY_RESTORED_SHORT } from "@shared/schemas/clients";
 import type { WriteJobState } from "@shared/schemas/jobs";
 import { QOS_KEPT_OFF } from "@shared/schemas/qos";
 import { toast } from "sonner";
@@ -21,6 +22,15 @@ describe("jobText", () => {
     ["restored", "restored the previous value"],
   ])("describes %s", (state, text) => {
     expect(jobText(makeJob({ state }), null)).toContain(text);
+  });
+
+  it("says when a High Priority undo gave back one hour only", () => {
+    const job = makeJob({
+      name: "CLIENT_LIST_SET",
+      state: "restored",
+      error: `${PRIORITY_RESTORED_SHORT} (read-back did not match)`,
+    });
+    expect(jobText(job, null)).toBe(`Client settings: ${PRIORITY_RESTORED_SHORT}`);
   });
 
   it("router busy shows the live countdown", () => {

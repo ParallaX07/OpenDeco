@@ -737,7 +737,7 @@ describe("client detail", () => {
       remainTime: 0,
       countMax: 16,
       qosReady: false,
-      writable: { ok: false, reason: expect.stringMatching(/verified/i) },
+      writable: { ok: false, reason: expect.stringMatching(/Turn QoS on .* Deco app/) },
     });
     expect(d).toMatchObject({ canBlock: true, blockRefusal: null, blocked: false });
   });
@@ -937,7 +937,10 @@ describe("shapes the live runs did not cover", () => {
       const { api, deco } = await mk({ initial: withClient(patch) });
       const res = await post(api, `/api/clients/${OFFLINE}/rename`, { name: "New" });
       expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
+      expect(await res.json()).toMatchObject({
+        reason: "unverified_shape",
+        error: "Choose Off for High Priority first.",
+      });
       expect(deco.sent).toEqual([]);
     }
   });
@@ -1521,18 +1524,49 @@ describe("read-backs that lose or change other keys", () => {
     expect((await finish(await setLinkPriority(deps, who, req))).state).toBe("failed");
   });
 
-  it.each([
-    [false, "failed"],
-    [true, "done"],
-  ])("remain_time is held only with priority off (priority %s)", async (priority, state) => {
-    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
-      client_list: Record<string, unknown>[];
-    };
-    clients.client_list.find((c) => c.mac === WIFI)!.enable_priority = priority;
-    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+  it("remain_time must read back unchanged", async () => {
+    const { deps, deco } = await actions();
     deco.flags.afterWrite = (e) => void (e.remain_time = 77);
     const job = await finish(await setClientIsolation(deps, who, { mac: WIFI, enabled: true }));
-    expect(job.state === "done" ? "done" : "failed").toBe(state);
+    expect(job.state).not.toBe("done");
+  });
+
+  it.each([-1, 0, 3600])(
+    "with High Priority on (%s) mesh, isolation and Specified Connection are refused",
+    async (remain) => {
+      const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+        client_list: Record<string, unknown>[];
+      };
+      Object.assign(
+        clients.client_list.find((c) => c.mac === WIFI)!,
+        {
+          enable_priority: true,
+          remain_time: remain,
+        },
+      );
+      const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+      const results = [
+        await setClientMesh(deps, who, { mac: WIFI, enabled: false }),
+        await setClientIsolation(deps, who, { mac: WIFI, enabled: true }),
+        await setLinkPriority(deps, who, { mac: WIFI, node: null, band: null }),
+      ];
+      for (const r of results) {
+        expect(r).toMatchObject({ ok: false, error: "Choose Off for High Priority first." });
+      }
+      expect(deco.sent).toEqual([]);
+    },
+  );
+
+  it("never undoes a setting over a High Priority turned on meanwhile", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.afterWrite = (e) => Object.assign(e, { enable_priority: true, remain_time: -1 });
+    const job = await finish(await setClientIsolation(deps, who, { mac: WIFI, enabled: true }, {}));
+    expect(job).toMatchObject({
+      state: "failed",
+      error: expect.stringMatching(/High Priority was turned on meanwhile.*Choose Off/),
+    });
+    expect(deco.sent).toHaveLength(1);
+    expect(policyRepo.stopped(t.db)).toBeDefined();
   });
 
   it("a removed device that reconnected does not fail the job, and the audit says so", async () => {
