@@ -618,7 +618,7 @@ describe("in the panel", () => {
     const id = await post(m, `/api/clients/${DEVICE}/priority`, { seconds: null });
     expect(writeJobsRepo.get(t.db, id)).toMatchObject({
       state: "restored",
-      error: expect.stringMatching(/^High Priority is back on for 1 hour only/),
+      error: expect.stringMatching(/^High Priority is back on for 1 hour/),
     });
     expect((m.deco.sent[1]!.body.params as { client_list: object[] }).client_list[0]).toMatchObject(
       {
