@@ -12,6 +12,7 @@ import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountLanRoutes } from "./features/lan/routes.ts";
 import { mountNodeRoutes } from "./features/nodes/routes.ts";
 import { mountOptimizationRoutes } from "./features/optimization/routes.ts";
+import { mountScheduleRoutes } from "./features/schedules/routes.ts";
 import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
 import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
 import { mountOnuRoutes } from "./features/diagnostics/onu/routes.ts";
@@ -122,6 +123,16 @@ export function createApp(env: Env, options: AppOptions = {}) {
     mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
     if (options.diagnostics)
       mountDiagnosticsRoutes(app, { diagnostics: options.diagnostics, db, now });
+    mountScheduleRoutes(app, {
+      db,
+      reads,
+      enabledAreas: env.DECO_WRITES,
+      mode: env.DECO_MODE,
+      requestIp: options.requestIp ?? requestIp,
+      neighbourMac,
+      host: options.hostIdentity,
+      now,
+    });
     if (options.speedtest) mountSpeedTestRoutes(app, options.speedtest);
     if (options.onu) mountOnuRoutes(app, options.onu);
     const submit = options.gate?.submit?.bind(options.gate);

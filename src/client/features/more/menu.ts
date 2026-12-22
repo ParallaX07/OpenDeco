@@ -1,6 +1,7 @@
 import {
   Ban,
   BellOff,
+  CalendarClock,
   CircuitBoard,
   Cog,
   FlaskConical,
@@ -105,6 +106,7 @@ export const moreMenu = {
     item("led-control", "LED Control", Lightbulb, "built"),
     item("system", "System", Server, "built"),
     // Ours, not the app's.
+    item("schedules", "Schedules", CalendarClock, "built"),
     item("about", "About", Info, "built"),
   ],
 };

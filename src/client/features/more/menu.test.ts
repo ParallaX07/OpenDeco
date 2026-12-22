@@ -26,6 +26,7 @@ describe("more menu", () => {
       "managers",
       "led-control",
       "system",
+      "schedules",
       "about",
     ]);
     expect(ids(findMenuItem("advanced")?.children ?? [])).toEqual([
@@ -84,6 +85,7 @@ describe("more menu", () => {
       "upnp",
       "led-control",
       "system",
+      "schedules",
       "about",
     ]);
   });

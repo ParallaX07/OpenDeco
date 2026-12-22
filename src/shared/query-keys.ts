@@ -16,6 +16,7 @@ export const queryKeys = {
   bulk: ["bulk"] as const,
   clientIsolation: ["clients", "isolation"] as const,
   reservations: ["clients", "reservations"] as const,
+  schedules: ["schedules"] as const,
   ipv6: ["ipv6"] as const,
   ipv6Firewall: ["ipv6", "firewall"] as const,
   ipv4: ["ipv4"] as const,

@@ -40,6 +40,7 @@ import { Route as AppMoreNetworkOptimizationRouteImport } from './routes/_app.mo
 import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
 import { Route as AppMoreQosRouteImport } from './routes/_app.more.qos'
 import { Route as AppMoreRebootScheduleRouteImport } from './routes/_app.more.reboot-schedule'
+import { Route as AppMoreSchedulesRouteImport } from './routes/_app.more.schedules'
 import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
 import { Route as AppMoreStaticRoutingRouteImport } from './routes/_app.more.static-routing'
 import { Route as AppMoreSystemRouteImport } from './routes/_app.more.system'
@@ -208,6 +209,11 @@ const AppMoreRebootScheduleRoute = AppMoreRebootScheduleRouteImport.update({
   path: '/more/reboot-schedule',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreSchedulesRoute = AppMoreSchedulesRouteImport.update({
+  id: '/more/schedules',
+  path: '/more/schedules',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreSipAlgRoute = AppMoreSipAlgRouteImport.update({
   id: '/more/sip-alg',
   path: '/more/sip-alg',
@@ -279,6 +285,7 @@ export interface FileRoutesByFullPath {
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/qos': typeof AppMoreQosRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
+  '/more/schedules': typeof AppMoreSchedulesRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
   '/more/system': typeof AppMoreSystemRoute
@@ -319,6 +326,7 @@ export interface FileRoutesByTo {
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/qos': typeof AppMoreQosRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
+  '/more/schedules': typeof AppMoreSchedulesRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
   '/more/static-routing': typeof AppMoreStaticRoutingRoute
   '/more/system': typeof AppMoreSystemRoute
@@ -361,6 +369,7 @@ export interface FileRoutesById {
   '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/_app/more/qos': typeof AppMoreQosRoute
   '/_app/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
+  '/_app/more/schedules': typeof AppMoreSchedulesRoute
   '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
   '/_app/more/static-routing': typeof AppMoreStaticRoutingRoute
   '/_app/more/system': typeof AppMoreSystemRoute
@@ -403,6 +412,7 @@ export interface FileRouteTypes {
     | '/more/port-forwarding'
     | '/more/qos'
     | '/more/reboot-schedule'
+    | '/more/schedules'
     | '/more/sip-alg'
     | '/more/static-routing'
     | '/more/system'
@@ -443,6 +453,7 @@ export interface FileRouteTypes {
     | '/more/port-forwarding'
     | '/more/qos'
     | '/more/reboot-schedule'
+    | '/more/schedules'
     | '/more/sip-alg'
     | '/more/static-routing'
     | '/more/system'
@@ -484,6 +495,7 @@ export interface FileRouteTypes {
     | '/_app/more/port-forwarding'
     | '/_app/more/qos'
     | '/_app/more/reboot-schedule'
+    | '/_app/more/schedules'
     | '/_app/more/sip-alg'
     | '/_app/more/static-routing'
     | '/_app/more/system'
@@ -719,6 +731,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreRebootScheduleRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/schedules': {
+      id: '/_app/more/schedules'
+      path: '/more/schedules'
+      fullPath: '/more/schedules'
+      preLoaderRoute: typeof AppMoreSchedulesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/sip-alg': {
       id: '/_app/more/sip-alg'
       path: '/more/sip-alg'
@@ -807,6 +826,7 @@ interface AppRouteChildren {
   AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
   AppMoreQosRoute: typeof AppMoreQosRoute
   AppMoreRebootScheduleRoute: typeof AppMoreRebootScheduleRoute
+  AppMoreSchedulesRoute: typeof AppMoreSchedulesRoute
   AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
   AppMoreStaticRoutingRoute: typeof AppMoreStaticRoutingRoute
   AppMoreSystemRoute: typeof AppMoreSystemRoute
@@ -847,6 +867,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMorePortForwardingRoute: AppMorePortForwardingRoute,
   AppMoreQosRoute: AppMoreQosRoute,
   AppMoreRebootScheduleRoute: AppMoreRebootScheduleRoute,
+  AppMoreSchedulesRoute: AppMoreSchedulesRoute,
   AppMoreSipAlgRoute: AppMoreSipAlgRoute,
   AppMoreStaticRoutingRoute: AppMoreStaticRoutingRoute,
   AppMoreSystemRoute: AppMoreSystemRoute,

@@ -1,9 +1,10 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import {
   ROLLBACK_STATES,
   WRITE_JOB_STATES,
   type WriteJobState,
 } from "../../shared/schemas/jobs.ts";
+import { RUN_STATUSES, SCHEDULE_ACTIONS } from "../../shared/schemas/schedules.ts";
 
 // All instants are UTC epoch milliseconds (integer columns named *_at).
 // JSON columns are text holding JSON; parse them with the shared Zod schemas.
@@ -214,3 +215,43 @@ export const onuLock = sqliteTable("onu_lock", {
   reason: text("reason"),
   lockedAt: integer("locked_at"),
 });
+
+// Panel-side schedules (features/schedules): the panel sends an already verified
+// write at a set time. Devices are held as hashes of their MAC, like device_meta.
+export const schedules = sqliteTable("schedules", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  action: text("action", { enum: SCHEDULE_ACTIONS }).notNull(),
+  targetHash: text("target_hash"), // block / unblock only
+  targetName: text("target_name"),
+  // The device that created a block schedule: never blocked by it, even later.
+  creatorHash: text("creator_hash"),
+  daysJson: text("days_json").notNull(), // JSON array, 0 = Monday
+  minutes: integer("minutes").notNull(), // after midnight in `zone`
+  zone: text("zone").notNull(), // IANA name of the panel host's zone
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  nextRunAt: integer("next_run_at"),
+  failures: integer("failures").notNull().default(0),
+  pausedReason: text("paused_reason"),
+  // Bumped by every user change, so a run already waiting gives up.
+  revision: integer("revision").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+// One row per due time, written before anything is sent: the unique index is what
+// keeps a restart or a clock step from sending a run twice.
+export const scheduleRuns = sqliteTable(
+  "schedule_runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    scheduleId: integer("schedule_id")
+      .notNull()
+      .references(() => schedules.id, { onDelete: "cascade" }),
+    dueAt: integer("due_at").notNull(),
+    status: text("status", { enum: RUN_STATUSES }).notNull().default("pending"),
+    detail: text("detail"),
+    jobId: integer("job_id"), // no FK: write jobs are swept on their own clock
+    finishedAt: integer("finished_at"),
+  },
+  (t) => [uniqueIndex("schedule_runs_schedule_due_idx").on(t.scheduleId, t.dueAt)],
+);

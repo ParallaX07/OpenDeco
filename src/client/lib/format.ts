@@ -12,6 +12,19 @@ export function formatDate(ms: number): string {
   });
 }
 
+// "Tue, 22 Dec 2026, 23:00" in a named IANA zone (panel-side schedules).
+export function formatZoned(ms: number, zone: string): string {
+  return new Date(ms).toLocaleString("en-GB", {
+    timeZone: zone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function writesLabel(writes: readonly string[]): string {
   return writes.length ? writes.join(", ") : "off";
 }

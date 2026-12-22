@@ -20,6 +20,7 @@ import { localGuardNets, systemRouteLookup } from "./features/diagnostics/onu/gu
 import { createSpeedTest, type SpeedTest } from "./features/diagnostics/speedtest.ts";
 import { createLineLoad } from "./gate/lineLoad.ts";
 import { createHistoryLoop } from "./features/diagnostics/historyLoop.ts";
+import { createScheduler } from "./features/schedules/scheduler.ts";
 import { createSystemProbe } from "./features/connectivity/probe.ts";
 import { createGate } from "./gate/jobs.ts";
 import { createLockout } from "./gate/lockout.ts";
@@ -134,6 +135,18 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   // Connection History: reads only the cache, so it adds no router traffic.
   const history = createHistoryLoop({ db, probe, reads, targets, decoHost: env.DECO_HOST });
   history.start();
+  // Panel-side schedules: sends only the named, verified actions, through the gate.
+  const schedules = createScheduler({
+    db,
+    reads,
+    gate,
+    session: router.session,
+    lockout,
+    enabledAreas: env.DECO_WRITES,
+    mode: env.DECO_MODE,
+    wake: () => port.read("INTERNET_GET"),
+  });
+  schedules.start();
   const speedtest =
     env.SPEEDTEST_PROVIDER === "cloudflare"
       ? createSpeedTest({ db, lineLoad, gateBusy: () => gate.busy() })
@@ -177,6 +190,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     onu,
     close() {
       history.stop();
+      schedules.stop();
       return router.close();
     },
   };

@@ -37,6 +37,7 @@ describe("retentionRepo.sweep", () => {
       sessions: 0,
       diagSamples: 0,
       speedTests: 0,
+      scheduleRuns: 0,
     });
     expect(db.select().from(snapshots).all()).toHaveLength(2);
     expect(db.select().from(events).all()).toHaveLength(2);
@@ -47,6 +48,7 @@ describe("retentionRepo.sweep", () => {
       sessions: 0,
       diagSamples: 0,
       speedTests: 0,
+      scheduleRuns: 0,
     });
   });
 

@@ -371,6 +371,22 @@ const values = {
   writeJobRetentionMs: 90 * DAY,
   // How often the retention sweep runs (also once at start).
   retentionSweepMs: 6 * 60 * MINUTE,
+  // --- Panel schedules (features/schedules) ---
+  // How often the runner looks for due schedules. A run starts at most this late.
+  scheduleTickMs: 15 * SECOND,
+  // Past its time, a run still waits this long for the Deco to be free, then is
+  // recorded as skipped; older ones found at start-up or after sleep are missed.
+  // Covers one post-write lockout (up to POST_WRITE_HOLD_MAX_MS) before it.
+  scheduleGraceMs: 5 * MINUTE,
+  // Between two looks while a due run waits; never under lockedPortProbeGapMs.
+  scheduleRetryMs: 30 * SECOND,
+  // Failed runs in a row before the schedule is paused.
+  scheduleMaxFailures: 3,
+  // Schedules that can exist: a home needs a handful.
+  scheduleMax: 20,
+  // Run history: kept this long, and this many are shown.
+  scheduleRunRetentionMs: 90 * DAY,
+  scheduleRunsShown: 20,
   // How many recent snapshots of one read to scan for a seed (e.g. the last
   // IPv6 on-read). Snapshots come only from writes and live runs, so 50 spans
   // weeks of history while keeping the scan cheap.
