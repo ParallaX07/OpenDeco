@@ -5,6 +5,8 @@
 
 import { macKey } from "../../../shared/mac.ts";
 import {
+  ISOLATION_LIST_REASON,
+  ISOLATION_OFF_REASON,
   LINK_BAND_LABELS,
   LINK_UNTRIED_REASON,
   REMOVE_ALL_CONFIRM,
@@ -36,6 +38,7 @@ import { decodeText, nodeName } from "../decode.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import { writeState } from "../lan/common.ts";
 import { tryGet, type Reads } from "../reads.ts";
+import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import {
   entryAt,
   freshContext,
@@ -61,7 +64,7 @@ import {
   type ClientEntry,
   type ClientsContext,
 } from "./context.ts";
-import { changeGuard } from "./guard.ts";
+import { blockGuard, changeGuard, type Refusal } from "./guard.ts";
 
 type Setting = { ok: boolean; reason: string | null };
 const OK: Setting = { ok: true, reason: null };
@@ -98,6 +101,28 @@ function untouched(entry: ClientEntry, keys: readonly (keyof ClientEntry)[]) {
   );
 }
 
+type Unsent = { reason: string; message: string };
+const OFFLINE_ONLY = { reason: "offline", message: "Only a connected device can be changed." };
+
+async function isolationOn(reads: Reads): Promise<boolean> {
+  return clientIsolationResultSchema.parse((await reads.get("CLIENT_ISOLATION_GET")).value).enable;
+}
+
+// Isolating cuts the device off from the others, so it has the block guards. Taking it off the list
+// only gives access back: any listed device, while the switch is on (off, the Deco ignores it).
+function isolateRefusal(
+  db: ActionDeps["db"],
+  ctx: ClientsContext,
+  e: ClientEntry,
+): Refusal | Unsent | null {
+  const guard = blockGuard(
+    { mac: e.mac, ip: ipOf(e), protected: deviceMetaRepo.isProtected(db, e.mac) },
+    ctx.guard,
+  );
+  // The app offers it for a connected device only, and the read-back needs it online.
+  return guard ?? (e.online === true ? null : OFFLINE_ONLY);
+}
+
 // One per-client on/off setting: the shape's builder, its key and the keys the read must hold.
 async function setSwitch(
   deps: ActionDeps,
@@ -110,6 +135,10 @@ async function setSwitch(
     needs: readonly (keyof ClientEntry)[];
     build: typeof buildMesh;
     failureNote: string;
+    // Why this device may not be changed to `enabled`; null when it may.
+    refusal: (ctx: ClientsContext, entry: ClientEntry) => Promise<Refusal | Unsent | null>;
+    // false: a failed check is never undone by itself (the undo would isolate the device again).
+    undo: boolean;
   },
 ): Promise<Started> {
   if (!deps.verifiedShapes && !verified(s.shape)) return unverified();
@@ -118,12 +147,8 @@ async function setSwitch(
   const ctx = await freshContext(deps, who);
   const entry = findClient(ctx, req.mac);
   if (!entry) return notFound();
-  const why = guardOf(ctx, entry);
+  const why = await s.refusal(ctx, entry);
   if (why) return refuse("conflict", why.message, why.reason);
-  // The app offers neither for an offline client, and the read-back needs it online.
-  if (entry.online !== true) {
-    return refuse("conflict", "Only a connected device can be changed.", "offline");
-  }
   const current = entry[s.key];
   if (typeof current !== "boolean") return unsupported("setting");
   // Sent exactly as read: no made-up priority values or space.
@@ -148,7 +173,9 @@ async function setSwitch(
     paths: [at, ...Object.keys(same)],
     expected: { [at]: req.enabled, ...same },
     expectedPaths: { read: "CLIENT_LIST_GET", values: { [at]: current } },
-    restore: (snap) => s.build(entryAt(entry.mac)(snap) as ClientEntry, current),
+    ...(s.undo
+      ? { restore: (snap) => s.build(entryAt(entry.mac)(snap) as ClientEntry, current) }
+      : { disruptive: true }),
     failureNote: s.failureNote,
   });
 }
@@ -167,6 +194,13 @@ export const setClientIsolation = (
     needs: ISOLATION_KEYS,
     build: buildIsolation,
     failureNote: "Check Device Isolation and the device's name in the Deco app",
+    refusal: async (ctx, entry) => {
+      if (!(await isolationOn(deps.reads))) {
+        return { reason: "isolation_off", message: ISOLATION_OFF_REASON };
+      }
+      return req.enabled ? isolateRefusal(deps.db, ctx, entry) : null;
+    },
+    undo: req.enabled,
   });
 
 export const setClientMesh = (
@@ -181,6 +215,9 @@ export const setClientMesh = (
     needs: [...ISOLATION_KEYS, "name", "client_type", "owner_id"],
     build: buildMesh,
     failureNote: "Check Mesh Technology and the device's name in the Deco app",
+    refusal: async (ctx, entry) =>
+      guardOf(ctx, entry) ?? (entry.online === true ? null : OFFLINE_ONLY),
+    undo: true,
   });
 
 // --- High Priority ---
@@ -346,19 +383,24 @@ export type LinkChoices = Awaited<ReturnType<typeof loadLinkChoices>>;
 
 // --- global Device Isolation ---
 
-const flagged = (list: readonly ClientEntry[]) => list.filter((c) => c.enable_isolation === true);
-const flaggedMacs = (list: readonly ClientEntry[]) =>
-  flagged(list)
-    .map((c) => c.mac)
-    .toSorted();
+// null: the switch could not be read.
+export async function readIsolationSwitch(reads: Reads): Promise<boolean | null> {
+  const got = await tryGet(reads, "CLIENT_ISOLATION_GET");
+  const parsed = got ? clientIsolationResultSchema.safeParse(got.value) : undefined;
+  return parsed?.success ? parsed.data.enable : null;
+}
 
-// Why turning the switch on would isolate a device that must not be.
-function isolationBlocker(ctx: ClientsContext): string | null {
-  for (const c of flagged(ctx.clients)) {
-    const why = guardOf(ctx, c);
-    if (why) return `${nameOf(c)} is on the isolation list. ${why.message}`;
+const flagged = (list: readonly ClientEntry[]) => list.filter((c) => c.enable_isolation === true);
+
+// Why the switch may not be turned on: it has only been tried with an empty list.
+function listProblem(ctx: ClientsContext): string | null {
+  const on = flagged(ctx.clients);
+  if (on.length > 0) {
+    return `On the list: ${on.map(nameOf).join(", ")}. ${ISOLATION_LIST_REASON}`;
   }
-  return null;
+  return ctx.clients.every((c) => c.enable_isolation === false)
+    ? null
+    : "The Deco did not report isolation for every device: turn it on in the Deco app.";
 }
 
 export async function setGlobalIsolation(
@@ -377,9 +419,8 @@ export async function setGlobalIsolation(
   if (enable === req.enabled && !opts.writeBack) {
     return refuse("invalid", "It is already set to that.", "unchanged");
   }
-  const why = req.enabled ? isolationBlocker(ctx) : null;
+  const why = req.enabled ? listProblem(ctx) : null;
   if (why) return refuse("conflict", why, "isolation_list");
-  const shown = flaggedMacs(ctx.clients);
   return submit(deps, {
     area: "clients",
     write: "CLIENT_ISOLATION_SET",
@@ -387,17 +428,19 @@ export async function setGlobalIsolation(
     body: buildGlobalIsolation(req.enabled),
     paths: ["enable"],
     expectedPaths: { read: "CLIENT_ISOLATION_GET", values: { enable } },
-    // Turning it on isolates the whole list: the list must still be the one that was checked.
-    ...(req.enabled && {
-      precondition: {
-        read: "CLIENT_LIST_GET",
-        check: (value: unknown) =>
-          sameValue(flaggedMacs(clientListResultSchema.parse(value).client_list), shown)
-            ? null
-            : "the isolation list changed",
-      },
-    }),
-    restore: () => buildGlobalIsolation(enable),
+    // Turning it off is never undone by itself: that would isolate the listed devices again.
+    ...(req.enabled && !enable
+      ? {
+          precondition: {
+            read: "CLIENT_LIST_GET",
+            check: (value: unknown) =>
+              flagged(clientListResultSchema.parse(value).client_list).length === 0
+                ? null
+                : "the isolation list changed",
+          },
+          restore: () => buildGlobalIsolation(false),
+        }
+      : { disruptive: true }),
   });
 }
 
@@ -478,10 +521,32 @@ export function priorityState(ctx: ClientsContext, e: ClientEntry | undefined) {
   };
 }
 
+function isolationState(
+  ctx: ClientsContext,
+  e: ClientEntry,
+  iso: { on: boolean | null; protected: boolean },
+): Setting {
+  const graded = shapeState("isolation");
+  if (!graded.ok) return graded;
+  if (iso.on === null) return not("Device Isolation could not be read.");
+  if (!iso.on) {
+    return not(
+      e.enable_isolation === true
+        ? "Device Isolation is off, so this does nothing now. Clear the list in the Deco app."
+        : ISOLATION_OFF_REASON,
+    );
+  }
+  if (e.enable_isolation === true) return OK;
+  const guard = blockGuard({ mac: e.mac, ip: ipOf(e), protected: iso.protected }, ctx.guard);
+  return guard ? not(guard.message) : e.online === true ? OK : not(OFFLINE_ONLY.message);
+}
+
 export function clientSettings(
   ctx: ClientsContext,
   mac: string,
   links: LinkChoices,
+  // Device Isolation: the switch as read (null: unreadable), and the panel's Protected mark.
+  iso: { on: boolean | null; protected: boolean },
 ): ClientSettings {
   const e = findClient(ctx, mac);
   if (!e) {
@@ -511,7 +576,7 @@ export function clientSettings(
         : null,
     isolation:
       typeof e.enable_isolation === "boolean"
-        ? { enabled: e.enable_isolation, writable: state("isolation", true) }
+        ? { enabled: e.enable_isolation, writable: isolationState(ctx, e, iso) }
         : null,
     link: pin
       ? {
@@ -538,7 +603,7 @@ export async function loadIsolation(
   const r = await reads.get("CLIENT_ISOLATION_GET");
   const { enable } = clientIsolationResultSchema.parse(r.value);
   const global = writeState("CLIENT_ISOLATION_SET");
-  const blocker = isolationBlocker(ctx);
+  const blocker = listProblem(ctx);
   const removal = removeState("many");
   const count = removable(ctx).length;
   return {

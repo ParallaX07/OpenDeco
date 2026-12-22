@@ -571,7 +571,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "CLIENT_ISOLATION_SET",
     0x4303,
     { area: "clients", reads: ["CLIENT_ISOLATION_GET", "CLIENT_LIST_GET"] },
-    "inferred",
+    "m4-verified",
   ),
   // Removes offline clients for good (clients.md section 13): no undo exists.
   write(

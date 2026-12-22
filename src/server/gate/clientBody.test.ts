@@ -114,7 +114,7 @@ describe("the port's second grade check", () => {
     expect(weak("CLIENT_LIST_SET", buildRename(wifi, "eA=="))).toBeNull();
     // same keys as a rename: the gate's fresh-read check separates them
     expect(weak("CLIENT_LIST_SET", buildDeviceType(wifi, "pc"))).toBeNull();
-    expect(weak("CLIENT_LIST_SET", buildIsolation(wifi, true))).toMatch(/isolation/);
+    expect(weak("CLIENT_LIST_SET", buildIsolation(wifi, true))).toBeNull();
     expect(weak("CLIENT_LIST_SET", buildMesh(wifi, false))).toBeNull();
     expect(
       weak("CLIENT_LIST_SET", buildLink(wifi, { band_auto: true, device_auto: true })),

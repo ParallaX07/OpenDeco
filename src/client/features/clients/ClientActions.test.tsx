@@ -220,6 +220,17 @@ describe("client settings", () => {
     expect(on.setIsolation).toHaveBeenCalledWith(true);
   });
 
+  it.each([
+    ["phone", false],
+    ["other", true],
+  ])("warns before isolating a %s only if it may serve others: %s", async (type, warned) => {
+    const base = settings();
+    view(detail({ settings: { ...base, type: { ...base.type, value: type } } }), handlers());
+    fireEvent.click(screen.getByRole("switch", { name: "Device Isolation" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("this panel");
+    expect(screen.queryByText(/such as a NAS/) !== null).toBe(warned);
+  });
+
   it("pins only where the device is now, both together, after the typed word", async () => {
     const on = handlers();
     view(detail(), on);

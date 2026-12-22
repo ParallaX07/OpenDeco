@@ -133,6 +133,9 @@ export const LINK_BAND_LABELS: Record<LinkBand, string> = { band2_4: "2.4 GHz", 
 export const LINK_UNTRIED_REASON =
   "Only Auto, or the Deco and band this device uses now (both together), have been tried on this Deco. For anything else use the Deco app.";
 
+export const ISOLATION_OFF_REASON = "Turn on Device Isolation first (More, Device Isolation).";
+export const ISOLATION_LIST_REASON = "Clear the list in the Deco app first.";
+
 export const clientSwitchRequestSchema = z.object({ enabled: z.boolean() });
 // null = Auto. `confirm` is the typed word, needed for anything but Auto and Auto.
 export const linkPriorityRequestSchema = z.object({

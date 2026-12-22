@@ -22,7 +22,8 @@ const passwordString = z
 // `ipv6-firewall` stays out: its writes have not run on the M4.
 // `clients` (rename, block, unblock) and `reservations`: m4-verified 2026-12-09
 // (jobs 14-20); Mesh Technology and Specified Connection (Auto, or where the client is now):
-// 2026-12-22 (jobs 105-110). Device type, isolation and other pins stay refused.
+// 2026-12-22 (jobs 105-110). Device type and other pins stay refused. Device Isolation: m4-verified
+// (jobs 116-119): on only with an empty list, a device's flag only while the switch is on.
 // `wifi`: m4-verified 2026-12-09: WIRELESS_SET (guest, main name/password, hide, 2.4 GHz band),
 // Fast Roaming and Beamforming, and (2026-12-22) the guest bandwidth limit and Allow Local Access,
 // both sent only while the Guest Network is off, and the IoT Network (WPA2; never 5 GHz on). Main security and the 5 GHz band stay refused per shape; the Wi-Fi

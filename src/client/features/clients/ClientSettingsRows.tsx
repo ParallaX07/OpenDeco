@@ -51,6 +51,9 @@ export type SettingsHandlers = {
   setPriority: (seconds: PrioritySeconds) => void;
 };
 
+// Isolating anything else (a NAS shows as "other") gets an extra warning.
+const PERSONAL_TYPES = ["phone", "pc", "laptop", "tablet"];
+
 type Link = NonNullable<ClientSettings["link"]>;
 const AUTO = "auto";
 
@@ -236,11 +239,24 @@ export function ClientSettingsRows(p: {
         onOpenChange={(open) => !open && setIsolating(null)}
         title={isolating ? `Isolate ${p.name}?` : `Stop isolating ${p.name}?`}
         description={
-          <p>
-            {isolating
-              ? "While Device Isolation is on, it keeps internet access but can't reach your other devices, and they can't reach it."
-              : "It can reach your other devices again."}
-          </p>
+          isolating ? (
+            <div className="flex flex-col gap-3">
+              <p>
+                It keeps internet access but can't reach other devices at home (NAS, printers, this
+                panel), nor they it.
+              </p>
+              {PERSONAL_TYPES.includes(type.value ?? "") ? null : (
+                <Alert>
+                  <AlertDescription>
+                    This may not be a phone or computer. If other devices rely on it, such as a NAS
+                    or a printer, they will lose it.
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
+          ) : (
+            <p>It can reach your other devices again.</p>
+          )
         }
         confirmLabel={isolating ? "Isolate" : "Stop isolating"}
         pending={p.pending}

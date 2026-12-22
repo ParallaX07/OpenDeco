@@ -18,20 +18,65 @@ const view: ClientIsolationView = {
 };
 
 describe("Device Isolation card", () => {
-  it("names the affected devices and asks before turning it on", async () => {
+  it("says what isolating does and asks before turning it on", async () => {
     const onSet = vi.fn();
-    render(<IsolationView view={view} writesOn pending={false} onSet={onSet} />);
-    expect(screen.getByText(/Isolates: Printer/)).toBeTruthy();
+    render(
+      <IsolationView
+        view={{ ...view, devices: [] }}
+        writesOn
+        pending={false}
+        onSet={onSet}
+        onRemove={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/No device is on the list/)).toBeTruthy();
     fireEvent.click(screen.getByRole("switch", { name: "Device Isolation" }));
-    expect((await screen.findByRole("dialog")).textContent).toContain("Printer");
+    expect((await screen.findByRole("dialog")).textContent).toContain("this panel");
     expect(onSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(onSet).toHaveBeenCalledWith(true);
   });
 
+  it("removes a listed device only while the switch is on", () => {
+    const onRemove = vi.fn();
+    const props = { writesOn: true, pending: false, onSet: vi.fn(), onRemove };
+    const { rerender } = render(<IsolationView view={{ ...view, enabled: true }} {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Printer" }));
+    expect(onRemove).toHaveBeenCalledWith("AA-BB-CC-00-00-10");
+    rerender(<IsolationView view={view} {...props} />);
+    const button = screen.getByRole("button", { name: "Remove Printer" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/clear the list in the Deco app/)).toBeTruthy();
+  });
+
+  it("warns that listed devices stay behind before turning it off", async () => {
+    const onSet = vi.fn();
+    render(
+      <IsolationView
+        view={{ ...view, enabled: true }}
+        writesOn
+        pending={false}
+        onSet={onSet}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Device Isolation" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("remove them first");
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(onSet).toHaveBeenCalledWith(false);
+  });
+
   it("is disabled with the reason", () => {
     const writable = { ok: false, reason: "Not verified on this Deco yet" };
-    render(<IsolationView view={{ ...view, writable }} writesOn pending={false} onSet={vi.fn()} />);
+    render(
+      <IsolationView
+        view={{ ...view, writable }}
+        writesOn
+        pending={false}
+        onSet={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
     expect(screen.getByText(/Not verified on this Deco yet/)).toBeTruthy();
     expect(screen.getByRole("switch").getAttribute("aria-disabled")).toBe("true");
   });

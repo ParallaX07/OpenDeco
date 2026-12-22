@@ -291,6 +291,9 @@ const values = {
   // "Release for the app" pauses the panel's polling and logins for this long.
   releaseForAppPauseMs: 10 * MINUTE,
 
+  // Device Isolation: a read-back that still shows the old value is read once more after this.
+  isolationReadbackSettleMs: 10 * SECOND,
+
   // A client write whose key or entry is missing from the read-back (the device dropped off)
   // is read again this often before the job ends "could not verify".
   missingKeyReadbackTries: 3,

@@ -21,7 +21,7 @@ export const CLIENT_SHAPE_GRADES: Readonly<Record<ClientShape, Grade>> = {
   rename: "m4-verified", // jobs 17-18
   type: "inferred",
   mesh: "m4-verified", // jobs 105-107
-  isolation: "inferred",
+  isolation: "m4-verified", // jobs 117-118, with the Device Isolation switch on
   link: "m4-verified", // jobs 108-110
   linkOther: "inferred",
   priority: "inferred",
@@ -193,7 +193,13 @@ export function linkTried(p: LinkPriority, entry: unknown): boolean {
 // holds, and a pin needs a connected Deco and a band that is on.
 export function checkClientState(
   params: unknown,
-  reads: { clients: unknown; devices?: unknown; wireless?: unknown; bandwidth?: unknown },
+  reads: {
+    clients: unknown;
+    devices?: unknown;
+    wireless?: unknown;
+    bandwidth?: unknown;
+    isolation?: unknown;
+  },
 ): { ok: true; shape: ClientShape } | { ok: false; why: string } {
   const no = (why: string) => ({ ok: false as const, why });
   const cls = classifyClient(params);
@@ -237,6 +243,13 @@ export function checkClientState(
   if (now[target] === undefined) return no(`the Deco reports no ${target} for this client`);
   const other = stale.filter((k) => k !== target && !(shape === "link" && VOLATILE.has(k)));
   if (other.length > 0) return no(`the entry differs from the Deco's read (${other.join(", ")})`);
+  if (shape === "isolation") {
+    // With the switch off the Deco acknowledges the flag and ignores it (job 104).
+    if ((reads.isolation as Obj | undefined)?.enable !== true) {
+      return no("Device Isolation is off");
+    }
+    if (sent.enable_isolation === true && now.online !== true) return no("it is not online");
+  }
   if (shape === "link") {
     const dropped = LINK_ENTRY_KEYS.filter((k) => now[k] !== undefined && sent[k] === undefined);
     if (dropped.length > 0) return no(`the entry leaves out ${dropped.join(", ")}`);
@@ -256,6 +269,15 @@ export function isolationProblem(params: unknown): string | null {
   return isObj(params) && keys(params) === "enable" && typeof params.enable === "boolean"
     ? null
     : "only {enable} is sent";
+}
+
+// Turning Device Isolation on has only been tried with an empty list (job 116): a device already on
+// it would be isolated at once. An entry without the flag counts as unknown.
+export function isolationListProblem(clients: unknown): string | null {
+  const list = (clients as { client_list?: Obj[] } | undefined)?.client_list;
+  return list?.every((c) => c.enable_isolation === false)
+    ? null
+    : "a device is on the isolation list, or the Deco does not say";
 }
 
 // CLIENT_LIST_REMOVE: {client_list:[{mac}]}, distinct MACs.

@@ -21,6 +21,7 @@ export function detailExtras(
   ctx: ClientsContext,
   client: ClientView,
   links: LinkChoices,
+  isolationOn: boolean | null,
 ): Omit<ClientDetailView, "client" | "readAt" | "stale"> {
   const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
   const blocked = findBlocked(ctx, client.mac) !== undefined;
@@ -54,7 +55,10 @@ export function detailExtras(
     canAddReservation:
       addReservationGuard({ mac: client.mac, ip: currentIp ?? "" }, currentIp, ctx.guard) === null,
     canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
-    settings: clientSettings(ctx, client.mac, links),
+    settings: clientSettings(ctx, client.mac, links, {
+      on: isolationOn,
+      protected: deviceMetaRepo.isProtected(db, client.mac),
+    }),
   };
 }
 

@@ -43,6 +43,7 @@ beforeEach(async () => {
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
     removeReadbackSettleMs: 20,
+    isolationReadbackSettleMs: 20,
   });
   fake = await startFakeDeco();
 });

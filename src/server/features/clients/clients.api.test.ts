@@ -14,6 +14,8 @@ import { getEntry } from "../../deco/registry.ts";
 import { createGate } from "../../gate/jobs.ts";
 import { policyRepo } from "../../gate/policy.ts";
 import { bulkViewSchema, type BulkBatch } from "../../../shared/schemas/bulk.ts";
+import { ISOLATION_OFF_REASON } from "../../../shared/schemas/clients.ts";
+import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import { settingsRepo } from "../../repos/settingsRepo.ts";
 import { BULK_SETTING, stopBatch } from "./bulk.ts";
 import { CLIENT_REMOVE_GRADES } from "../../gate/clientBody.ts";
@@ -122,6 +124,7 @@ beforeEach(() => {
     minRequestGapMs: 0,
     removeReadbackSettleMs: 5,
     missingKeyReadbackSettleMs: 5,
+    isolationReadbackSettleMs: 5,
   });
 });
 afterEach(() => {
@@ -1000,7 +1003,9 @@ const BLOCKED = "MAC-00000010";
 
 // The feature actions as the live script runs them: the inferred shapes allowed.
 async function actions(opts: Parameters<typeof mk>[0] = {}) {
-  const m = await mk(opts);
+  // The switch on unless a test says otherwise: a device's flag is refused while it is off.
+  const initial = { CLIENT_ISOLATION_GET: { enable: true }, ...opts.initial };
+  const m = await mk({ ...opts, initial });
   const deps: ActionDeps = {
     reads: createReads({ port: m.deco.port, session: stubSession() }),
     gate: m.gate,
@@ -1022,13 +1027,11 @@ const why = (started: Started) => (started.ok ? "started" : started.reason);
 
 describe("client settings from the panel", () => {
   it.each([
-    [`/api/clients/${WIFI}/isolation`, { enabled: true }],
     [`/api/clients/${WIFI}/link`, { node: NODE, band: null, confirm: "pin" }],
     [`/api/clients/${WIFI}/link`, { node: null, band: "band5", confirm: "pin" }],
     [`/api/clients/${WIFI}/link`, { node: OTHER_NODE, band: "band5", confirm: "pin" }],
     [`/api/clients/${OFFLINE}/remove`, undefined],
     ["/api/offline-clients/clear", { confirm: "clear" }],
-    ["/api/client-isolation", { enabled: true }],
   ])("%s is refused: the shape is inferred", async (path, body) => {
     const { api, deco } = await mk({ production: true });
     const res = await post(api, path, body);
@@ -1041,13 +1044,12 @@ describe("client settings from the panel", () => {
     const { api } = await mk();
     const detail = clientDetailViewSchema.parse(await (await api(`/api/clients/${WIFI}`)).json());
     const { type, mesh, isolation, link } = detail.settings;
-    for (const s of [type, isolation!]) {
-      expect(s.writable).toEqual({ ok: false, reason: expect.stringMatching(/verified/i) });
-    }
+    expect(type.writable).toEqual({ ok: false, reason: expect.stringMatching(/verified/i) });
+    expect(isolation!.writable).toEqual({ ok: false, reason: ISOLATION_OFF_REASON });
     expect([mesh!.writable.ok, link!.writable.ok]).toEqual([true, true]);
     expect(link!.current).toEqual({ node: NODE, band: "band5" });
     const view = await (await api("/api/client-isolation")).json();
-    expect(view).toMatchObject({ writable: { ok: false }, clearAll: { writable: { ok: false } } });
+    expect(view).toMatchObject({ writable: { ok: true }, clearAll: { writable: { ok: false } } });
   });
 
   it("the app's own gate refuses every body, whatever built it", async () => {
@@ -1055,10 +1057,7 @@ describe("client settings from the panel", () => {
     const e = entry(WIFI);
     const pin = { band_auto: true, device_auto: false, device_id: NODE };
     const specs = [
-      ["CLIENT_LIST_SET", buildIsolation(e, true)],
       ["CLIENT_LIST_SET", buildLink(e, pin)],
-
-      ["CLIENT_ISOLATION_SET", buildGlobalIsolation(true)],
       ["CLIENT_LIST_REMOVE", buildRemove([OFFLINE])],
     ] as const;
     for (const [write, body] of specs) {
@@ -1067,7 +1066,7 @@ describe("client settings from the panel", () => {
         job = await gate.submit({
           area: "clients",
           write,
-          read: write === "CLIENT_ISOLATION_SET" ? "CLIENT_ISOLATION_GET" : "CLIENT_LIST_GET",
+          read: "CLIENT_LIST_GET",
           body,
           paths: [],
           confirm: "pin",
@@ -1263,19 +1262,133 @@ describe("client settings from the panel", () => {
     expect(policyRepo.stopped(t.db)).toBeTruthy();
   });
 
-  it("global isolation refuses to turn on while the list holds a protected device", async () => {
+  const listWith = (mac: string, patch: Record<string, unknown>) => {
     const clients = structuredClone(fixtures.reads.get(0x4012)) as {
-      client_list: { mac: string; enable_isolation: boolean }[];
+      client_list: Record<string, unknown>[];
     };
-    clients.client_list.find((c) => c.mac === WIFI)!.enable_isolation = true;
-    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
-    const me = { requesterIp: "192.168.68.100" };
-    expect(why(await setGlobalIsolation(deps, me, { enabled: true }))).toBe("isolation_list");
-    expect(deco.sent).toEqual([]);
+    Object.assign(
+      clients.client_list.find((c) => c.mac === mac)!,
+      patch,
+    );
+    return { CLIENT_LIST_GET: clients };
+  };
+  const off = { CLIENT_ISOLATION_GET: { enable: false } };
+
+  it("turns Device Isolation on only with a list that reads empty", async () => {
+    for (const flag of [true, undefined]) {
+      const list = listWith(WIFI, { enable_isolation: flag });
+      const { deps, deco } = await actions({ initial: { ...list, ...off } });
+      expect(why(await setGlobalIsolation(deps, who, { enabled: true }))).toBe("isolation_list");
+      expect(deco.sent).toEqual([]);
+    }
+    const { deps, deco } = await actions({ initial: off });
     expect((await finish(await setGlobalIsolation(deps, who, { enabled: true }))).state).toBe(
       "done",
     );
     expect(deco.sent[0]!.body).toEqual({ operation: "set", params: { enable: true } });
+  });
+
+  it("the gate itself refuses to turn it on with a device on the list", async () => {
+    for (const flag of [true, undefined]) {
+      const list = listWith(WIFI, { enable_isolation: flag });
+      const { gate, deco } = await actions({ production: true, initial: { ...list, ...off } });
+      const job = await gate.submit({
+        area: "clients",
+        write: "CLIENT_ISOLATION_SET",
+        read: "CLIENT_ISOLATION_GET",
+        body: buildGlobalIsolation(true),
+        paths: ["enable"],
+        restore: () => buildGlobalIsolation(false),
+      }).finished;
+      expect(job.state).toBe("failed");
+      expect(job.error).toContain("isolation list");
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("the gate itself refuses a device's flag while the switch is off", async () => {
+    const { gate, deco, entry } = await actions({ production: true, initial: off });
+    const job = await gate.submit({
+      area: "clients",
+      write: "CLIENT_LIST_SET",
+      read: "CLIENT_LIST_GET",
+      body: buildIsolation(entry(WIFI), true),
+      paths: [`client_list.[mac=${WIFI}].enable_isolation`],
+      disruptive: true,
+    }).finished;
+    expect(job.state).toBe("failed");
+    expect(job.error).toContain("Device Isolation is off");
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("changes no device's flag while the switch is off", async () => {
+    for (const enabled of [true, false]) {
+      const list = listWith(WIFI, { enable_isolation: !enabled });
+      const { deps, deco } = await actions({ initial: { ...list, ...off } });
+      const got = await setClientIsolation(deps, who, { mac: WIFI, enabled });
+      expect(why(got)).toBe("isolation_off");
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("isolates no Protected or offline device, and takes any device off the list", async () => {
+    const offline = await actions();
+    const refused = await setClientIsolation(offline.deps, who, { mac: OFFLINE, enabled: true });
+    expect(why(refused)).toBe("offline");
+
+    deviceMetaRepo.set(t.db, WIFI, { alias: "", notes: "", tags: [], protected: true }, 1);
+    const on = await actions();
+    expect(why(await setClientIsolation(on.deps, who, { mac: WIFI, enabled: true }))).toBe(
+      "protected",
+    );
+    expect([...offline.deco.sent, ...on.deco.sent]).toEqual([]);
+
+    // Removal only gives access back: a Protected device and this very browser may be removed.
+    const listed = await actions({ initial: listWith(WIFI, { enable_isolation: true }) });
+    const me = { requesterIp: "192.168.68.100" };
+    const job = await finish(
+      await setClientIsolation(listed.deps, me, { mac: WIFI, enabled: false }),
+    );
+    expect(job.state).toBe("done");
+    expect(listed.entry(WIFI).enable_isolation).toBe(false);
+  });
+
+  it("never undoes a removal or a switch-off: that would isolate the device again", async () => {
+    const list = listWith(WIFI, { enable_isolation: true });
+    const removal = await actions({ initial: list });
+    let first = true;
+    removal.deco.flags.afterWrite = (e) => {
+      if (first) e.name = "eA==";
+      first = false;
+    };
+    const job = await finish(
+      await setClientIsolation(removal.deps, who, { mac: WIFI, enabled: false }),
+    );
+    expect(job.state).toBe("failed");
+    expect(job.restoreJson).toBeNull();
+    expect(removal.deco.sent).toHaveLength(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+
+    policyRepo.clear(t.db);
+    const global = await actions({ initial: list });
+    global.deco.flags.ignoreWrites = true;
+    const offJob = await finish(await setGlobalIsolation(global.deps, who, { enabled: false }));
+    expect(offJob.state).toBe("failed");
+    expect(offJob.restoreJson).toBeNull();
+    expect(global.deco.sent).toHaveLength(1);
+  });
+
+  it("reads once more when the change is slow to show", async () => {
+    const { deps, deco } = await actions({ initial: off });
+    const read = deco.port.read.bind(deco.port);
+    let stale = 1;
+    deco.port.read = async (name, opts) =>
+      name === "CLIENT_ISOLATION_GET" && deco.sent.length > 0 && stale-- > 0
+        ? { enable: false }
+        : read(name, opts);
+    const job = await finish(await setGlobalIsolation(deps, who, { enabled: true }));
+    expect(job.state).toBe("done");
+    expect(deco.sent).toHaveLength(1);
   });
 
   it("removes only offline clients that are neither blocked nor reserved", async () => {

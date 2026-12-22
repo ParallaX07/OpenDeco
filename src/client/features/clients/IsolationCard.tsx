@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
-import { Card, SwitchRow } from "@/features/ipv6/rows";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { Card, SectionLabel, SwitchRow } from "@/features/ipv6/rows";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "./dialogs";
-import { useClearOffline, useGlobalIsolation } from "./useClientActions";
+import { useClearOffline, useGlobalIsolation, useSetIsolation } from "./useClientActions";
 
 export function useClientIsolation() {
   return useQuery({
@@ -29,7 +30,7 @@ export function useClientIsolation() {
 
 export function affectedText(v: Pick<ClientIsolationView, "devices">): string {
   return v.devices.length
-    ? `Isolates: ${v.devices.map((d) => d.name).join(", ")}.`
+    ? `On the list: ${v.devices.map((d) => d.name).join(", ")}.`
     : "No device is on the isolation list.";
 }
 
@@ -38,31 +39,83 @@ export function IsolationView(p: {
   writesOn: boolean;
   pending: boolean;
   onSet: (enabled: boolean) => void;
+  onRemove: (mac: string) => void;
 }) {
   const { view } = p;
   const [next, setNext] = useState<boolean | null>(null);
   const state = view.enabled ? view.off : view.writable;
+  const listed = view.devices.length;
   return (
     <>
       <Card>
         <SwitchRow
           label="Device Isolation"
-          helper={[affectedText(view), state.reason].filter(Boolean).join(" ")}
+          helper={
+            state.reason ??
+            "Devices on the list keep internet access but can't reach other devices at home."
+          }
           checked={view.enabled}
           disabled={!p.writesOn || !state.ok || p.pending}
           onChange={setNext}
         />
       </Card>
+      <SectionLabel>Isolated devices</SectionLabel>
+      <Card>
+        {listed ? (
+          view.devices.map((d) => (
+            <Item key={d.mac} size="row" className="justify-between gap-4">
+              <ItemContent className="min-w-0 gap-0">
+                <ItemTitle className="text-base">{d.name}</ItemTitle>
+                <ItemDescription className="text-[13px] text-ink-muted">
+                  {d.online ? "Online" : "Offline"}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="pill"
+                  aria-label={`Remove ${d.name}`}
+                  disabled={!p.writesOn || !view.enabled || p.pending}
+                  onClick={() => p.onRemove(d.mac)}
+                >
+                  Remove
+                </Button>
+              </ItemActions>
+            </Item>
+          ))
+        ) : (
+          <Item size="row">
+            <ItemDescription className="text-sm text-ink-muted">
+              No device is on the list. Add one from its page under Clients.
+            </ItemDescription>
+          </Item>
+        )}
+      </Card>
+      <p className="min-h-10 px-1 text-[13px] text-ink-muted">
+        {listed && !view.enabled
+          ? "These do nothing while the switch is off. The panel can't remove them now: clear the list in the Deco app."
+          : null}
+      </p>
       <ConfirmDialog
         open={next !== null}
         onOpenChange={(open) => !open && setNext(null)}
         title={next ? "Turn on Device Isolation?" : "Turn off Device Isolation?"}
         description={
-          <p>
-            {next
-              ? `${affectedText(view)} Those devices keep internet access but can't reach the rest of your network.`
-              : "Every device can reach the others again. The isolation list is kept."}
-          </p>
+          next ? (
+            <p>
+              Devices you add to the list keep internet access but can't reach other devices at home
+              (NAS, printers, this panel), nor they it.
+            </p>
+          ) : listed ? (
+            <p>
+              Every device can reach the others again. {affectedText(view)} The panel can't remove
+              them while this is off, and can't turn it on again until the list is empty. To keep
+              control here, remove them first; otherwise clear the list in the Deco app.
+            </p>
+          ) : (
+            <p>Every device can reach the others again.</p>
+          )
         }
         confirmLabel={next ? "Turn on" : "Turn off"}
         pending={p.pending}
@@ -79,6 +132,7 @@ export function IsolationCard() {
   const writesOn = useWritesOn("clients");
   const { data, isPending } = useClientIsolation();
   const set = useGlobalIsolation();
+  const remove = useSetIsolation();
   return (
     <div className="flex flex-col gap-2">
       <WritesOffNote area="clients" show={!writesOn} />
@@ -88,8 +142,9 @@ export function IsolationCard() {
         <IsolationView
           view={data}
           writesOn={writesOn}
-          pending={set.isPending}
+          pending={set.isPending || remove.isPending}
           onSet={(enabled) => set.mutate({ enabled })}
+          onRemove={(mac) => remove.mutate({ mac, enabled: false })}
         />
       ) : null}
     </div>

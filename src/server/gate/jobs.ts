@@ -92,6 +92,7 @@ import {
   REMOVE_UNPROVEN,
   absentIsFine,
   checkClientState,
+  isolationListProblem,
   priorityLapsed,
   classifyClient,
   removeStateProblem,
@@ -1099,20 +1100,26 @@ export function createGate(deps: GateDeps): Gate {
     const secrets = wifiSecrets.get(job.id);
     if (!job.restoreAttempted) Object.assign(expected, secrets);
     let bad = mismatches(after, expected);
-    // A Wi-Fi write restarts the radios: a first read-back that still shows the
-    // old value gets one more look after a settle delay before it counts.
+    // A Wi-Fi write restarts the radios, and Device Isolation was slow to read back (7 s, job
+    // 117): a first read-back that still shows the old value gets one more look after a settle
+    // delay before it counts.
+    const isolation = job.name === "CLIENT_ISOLATION_SET" || clientShape(job) === "isolation";
     if (
       bad.length > 0 &&
       !verifyOnly &&
       !job.restoreAttempted &&
-      job.disruptive &&
-      (job.area === "wifi" || job.area === "wan" || job.area === "eco") &&
+      (isolation ||
+        (job.disruptive && (job.area === "wifi" || job.area === "wan" || job.area === "eco"))) &&
       paths.every((p) => sameAt(p, after[p], before[p]))
     ) {
       await new Promise((resolve) =>
         setTimeout(
           resolve,
-          job.area === "wan" ? limits.wanReadbackSettleMs : limits.wifiReadbackSettleMs,
+          isolation
+            ? limits.isolationReadbackSettleMs
+            : job.area === "wan"
+              ? limits.wanReadbackSettleMs
+              : limits.wifiReadbackSettleMs,
         ),
       );
       try {
@@ -1503,6 +1510,7 @@ export function createGate(deps: GateDeps): Gate {
         ...(spec.precondition ? [spec.precondition.read] : []),
         ...(clientPin(job) ? ["DEVICE_LIST_GET", "WIRELESS_GET"] : []),
         ...(clientShape(job) === "priority" ? ["BANDWIDTH_GET"] : []),
+        ...(clientShape(job) === "isolation" ? ["CLIENT_ISOLATION_GET"] : []),
         ...(turnsScheduleOn(job) ? ["CLIENT_LIST_GET", "DEVICE_LIST_GET"] : []),
         ...(job.name === "WPS_SET" ? ["WIRELESS_GET"] : []),
       ]),
@@ -1596,11 +1604,17 @@ export function createGate(deps: GateDeps): Gate {
         devices: values.get("DEVICE_LIST_GET"),
         wireless: values.get("WIRELESS_GET"),
         bandwidth: values.get("BANDWIDTH_GET"),
+        isolation: values.get("CLIENT_ISOLATION_GET"),
       });
       if (!state.ok) return fail(job, `CLIENT_LIST_SET refused: ${state.why}; nothing sent`);
       if (CLIENT_SHAPE_GRADES[state.shape] !== "m4-verified" && !deps.allowUnverified) {
         return fail(job, `CLIENT_LIST_SET shape ${state.shape} is below m4-verified`);
       }
+    }
+    if (job.name === "CLIENT_ISOLATION_SET" && !deps.allowUnverified) {
+      const on = (JSON.parse(job.requestJson) as WriteBody).params.enable === true;
+      const why = on && isolationListProblem(values.get("CLIENT_LIST_GET"));
+      if (why) return fail(job, `CLIENT_ISOLATION_SET refused: ${why}; nothing sent`);
     }
     if (entry.effect === "remove") {
       // Against the Deco's own fresh reads: there is no undo, so every entry is rechecked.
