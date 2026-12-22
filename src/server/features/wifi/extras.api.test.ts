@@ -409,6 +409,42 @@ describe("ECO Mode", () => {
   });
 });
 
+// The route builds its body from a read that may be cached (a post-write lockout): the next
+// read of `name` is made stale, so the gate's own fresh read differs.
+function staleOnce(ctx: Awaited<ReturnType<typeof mk>>, name: string, change: (v: any) => void) {
+  const read = ctx.deco.port.read.bind(ctx.deco.port);
+  let left = 1;
+  ctx.deco.port.read = async (n, opts) => {
+    const value = structuredClone((await read(n, opts)) as any);
+    if (n === name && left-- > 0) change(value);
+    return value;
+  };
+}
+
+describe("a body built from a stale read", () => {
+  it.each([
+    [
+      "/api/wifi/eco",
+      { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 },
+      "ECO_MODE_SETTINGS_GET",
+      (v: any): void => void (v.power_mode.type = "another"),
+    ],
+    [
+      "/api/wifi/schedule",
+      { enabled: false, timeBegin: 1, timeEnd: 2, keep24GhzOn: true, confirm: "wifi-schedule" },
+      "WIFI_SCHEDULE_SETTINGS_GET",
+      (v: any): void => void (v.time_begin += 7),
+    ],
+  ])("%s: nothing is sent when a copied setting moved", async (path, body, read, change) => {
+    const ctx = await mk({ clockMin: 600 });
+    staleOnce(ctx, read, change);
+    const job = await ctx.run(path, body);
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/no longer holds .*; nothing sent/);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+});
+
 describe("Wi-Fi Schedule guards", () => {
   const body = {
     enabled: true,

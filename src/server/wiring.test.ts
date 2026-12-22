@@ -42,7 +42,8 @@ function setup(buildGate: "gatePort" | "cachedPort") {
     },
   };
   const cached = withReadCache(raw, lockout);
-  const gatePort = createGatePort(raw, cached, lockout);
+  const held = { reads: false };
+  const gatePort = createGatePort(raw, cached, lockout, () => ({ holdsReads: () => held.reads }));
   const session = stubSession();
   const gate = createGate({
     db: t.db,
@@ -53,7 +54,7 @@ function setup(buildGate: "gatePort" | "cachedPort") {
     enabledAreas: ["led"],
     allowUnverified: true, // tests only
   });
-  return { gate, cached, gatePort, lockout, rawReads: () => rawReads };
+  return { gate, cached, gatePort, lockout, held, rawReads: () => rawReads };
 }
 
 const spec = () => ({
@@ -79,6 +80,17 @@ describe("gate port", () => {
   it("the check above fails if the gate is built on the cached port", async () => {
     const s = setup("cachedPort");
     expect((await s.gate.submit(spec()).finished).state).toBe("done");
+  });
+
+  it("a reboot or Optimize watch that outlasts the lockout still feeds the cache", async () => {
+    const s = setup("gatePort");
+    s.cached.remember("AUTO_LED_GET", "old");
+    s.held.reads = true;
+    await s.gatePort.write("AUTO_LED_SET", { operation: "set", params: {} }, {} as never);
+    s.cached.remember("AUTO_LED_GET", "old");
+    await s.gatePort.read("AUTO_LED_GET"); // a watch read, the lockout not running
+    s.lockout.start();
+    expect(await s.cached.read("AUTO_LED_GET")).toEqual(LED);
   });
 
   it("copies only post-write reads into the cache", async () => {

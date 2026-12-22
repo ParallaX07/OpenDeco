@@ -13,6 +13,7 @@ import { getEntry } from "../../deco/registry.ts";
 import { createGate, type GateDeps } from "../../gate/jobs.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { policyRepo } from "../../gate/policy.ts";
+import { limits } from "../../limits.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
 
@@ -813,6 +814,33 @@ describe("restores and credentials on the fake", () => {
     await gate.settled();
     expect(link.readsWhileShut).toBe(0);
     expect(link.shutPolls).toBe(0);
+  });
+
+  it("a port shut during the PPPoE check is waited out, not counted as tries", async () => {
+    // Shut after the first read-back, for more probes than the check has tries (3).
+    const { api, gate, link } = await mk();
+    const v = await view(api);
+    link.dropAfterReadBack = limits.wanPppoeCheckTries + 4;
+    await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: IPV4_CONFIRM });
+    await gate.settled();
+    expect(await (await api("/api/jobs/1")).json()).toMatchObject({ state: "done" });
+  });
+
+  it("the whole PPPoE check ends by wanPppoeCheckMaxMs, so the revert still goes out", async () => {
+    const restoreTries = overrideLimits({ wanPppoeCheckTries: 1_000, wanPppoeCheckMaxMs: 60 });
+    try {
+      const { api, deco, gate } = await mk({
+        deco: { afterSet: (get) => (get("INTERNET_GET").ipv4.dial_status = "disconnected") },
+      });
+      const v = await view(api);
+      const t0 = Date.now();
+      await save(api, { kind: "ping", ignorePing: false, version: v.version, confirm: "wan" });
+      await until(() => deco.sent.length === 2);
+      expect(Date.now() - t0).toBeLessThan(1_500);
+      await gate.settled();
+    } finally {
+      restoreTries();
+    }
   });
 
   it("an intact PPPoE account passes the check and the job is done", async () => {

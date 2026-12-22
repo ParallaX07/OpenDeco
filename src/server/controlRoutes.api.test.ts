@@ -256,6 +256,36 @@ describe("session controls", () => {
   });
 });
 
+describe("release while a revert is owed", () => {
+  const release = async (gate = stubGate(t.db)) => {
+    const calls: string[] = [];
+    const app = createApp(await panelEnv(), {
+      db: t.db,
+      session: stubSession({ releaseForApp: async () => void calls.push("release") }),
+      gate,
+    });
+    const res = await authed(app, await login(app))("/api/session/release", { method: "POST" });
+    return { status: res.status, body: (await res.json()) as { error?: string }, calls };
+  };
+
+  it("answers 409 while a change waits for Keep Changes or Revert", async () => {
+    const id = newJob("fake", "done");
+    writeJobsRepo.update(t.db, id, { rollbackState: "pending" }, 3);
+    const r = await release();
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/Keep or Revert it first/);
+    expect(r.calls).toEqual([]);
+    writeJobsRepo.update(t.db, id, { rollbackState: "kept" }, 4);
+    expect((await release()).status).toBe(200);
+  });
+
+  it("answers 409 while an undo is running or being checked", async () => {
+    const r = await release({ ...stubGate(t.db), undoing: () => true });
+    expect(r.status).toBe(409);
+    expect(r.calls).toEqual([]);
+  });
+});
+
 describe("POST /api/gate/clear-writes-stopped", () => {
   it("refuses a mismatched job id and clears a matching one with an audit row", async () => {
     const jobId = newJob("fake", "done");

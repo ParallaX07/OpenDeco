@@ -19,12 +19,20 @@ export class RouterBusyError extends Error {
 export type CachedPort = RouterPort & {
   // True when the last read of `name` was served from cache.
   isStale(name: string): boolean;
+  // When the cached value of `name` was read from the Deco (epoch ms).
+  cachedAt(name: string): number | undefined;
   // Stores a value read elsewhere (the gate's read-back) as the last read of `name`.
   remember(name: string, value: unknown): void;
 };
 
 export function withReadCache(port: RouterPort, lockout: { locked(): boolean }): CachedPort {
   const cache = new Map<string, unknown>();
+  const readAt = new Map<string, number>();
+  const keep = (name: string, value: unknown) => {
+    cache.set(name, value);
+    readAt.set(name, Date.now());
+    stale.delete(name);
+  };
   const stale = new Set<string>();
   return {
     async read(name, opts) {
@@ -39,15 +47,12 @@ export function withReadCache(port: RouterPort, lockout: { locked(): boolean }):
         return cache.get(name);
       }
       const value = await port.read(name, opts);
-      cache.set(name, value);
-      stale.delete(name);
+      keep(name, value);
       return value;
     },
     write: (name, body, opts) => port.write(name, body, opts),
     isStale: (name) => stale.has(name),
-    remember(name, value) {
-      cache.set(name, value);
-      stale.delete(name);
-    },
+    cachedAt: (name) => readAt.get(name),
+    remember: keep,
   };
 }

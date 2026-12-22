@@ -284,6 +284,9 @@ export async function saveSchedule(
   const current = (await deps.reads.get("WIFI_SCHEDULE_SETTINGS_GET")).value;
   const built = buildScheduleBody(req, current);
   if (!built.ok) return refusedBody(built);
+  // Turning it off copies the times and band from a possibly cached read: they must still hold.
+  const sent = built.body.params as Record<string, unknown>;
+  const copied = req.enabled ? [] : ["time_begin", "time_end", "enable_band2_4"];
   // The gate holds the guards for turning it on (gate/wifiScheduleBody.ts).
   return submit(
     deps,
@@ -297,6 +300,10 @@ export async function saveSchedule(
       paths: leafPaths(built.body.params).filter((p) => p !== "has_set_wifi_schedule"),
       disruptive: true,
       confirm: req.confirm,
+      expectedPaths: {
+        read: "WIFI_SCHEDULE_SETTINGS_GET",
+        values: Object.fromEntries(copied.map((k) => [k, sent[k]])),
+      },
     },
     ["WIFI_SCHEDULE_SETTINGS_GET", "ECO_MODE_SETTINGS_GET"],
   );

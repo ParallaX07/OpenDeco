@@ -23,6 +23,7 @@ import {
   type ScheduleSaveRequest,
 } from "../../../shared/schemas/nodes.ts";
 import type { WriteBody } from "../../deco/port.ts";
+import { getPath } from "../../gate/verify.ts";
 import { ledUnverifiedKeys, nicknameProblem } from "../../gate/nodeBody.ts";
 import { nodeName } from "../decode.ts";
 import { refuse, type Started } from "../ipv6/ipv6.ts";
@@ -290,6 +291,11 @@ export async function saveSchedule(
     return refuse("invalid", "The Reboot Schedule is already set to that.", "unchanged");
   }
   const body = scheduleBody(current, req.settings);
+  const shown = Object.fromEntries(
+    ["enable", "setting.mode", "setting.time", "setting.day"]
+      .map((p) => [p, getPath(current, p)] as const)
+      .filter(([, v]) => v !== undefined),
+  );
   const paths = [
     "enable",
     "setting.mode",
@@ -305,6 +311,9 @@ export async function saveSchedule(
       read: "REBOOT_SCHEDULE_GET",
       body,
       paths,
+      // The body copies `day` from a possibly cached read, and "unchanged" was judged on it:
+      // what that read showed must still hold.
+      expectedPaths: { read: "REBOOT_SCHEDULE_GET", values: shown },
       // Weekly from every_day adds `day` to the read.
       allowNewKeys: true,
       disruptive: true,

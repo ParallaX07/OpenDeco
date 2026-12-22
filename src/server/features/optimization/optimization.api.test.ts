@@ -18,6 +18,19 @@ import { limits } from "../../limits.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
 
+// Passthrough, unless a test makes the scan's bookkeeping throw.
+const scanFault = vi.hoisted(() => ({ throws: false }));
+vi.mock("../../gate/optimizationStore.ts", async (original) => {
+  const real = await original<typeof import("../../gate/optimizationStore.ts")>();
+  return {
+    ...real,
+    useScan: (...args: Parameters<typeof real.useScan>) => {
+      if (scanFault.throws) throw new Error("the database is busy");
+      return real.useScan(...args);
+    },
+  };
+});
+
 const SCAN = "NETWORK_OPTIMIZATION_SCAN";
 const OPTIMIZE = "NETWORK_OPTIMIZATION_OPTIMIZE";
 
@@ -200,6 +213,18 @@ describe("network optimization", () => {
     );
     const stale = await t.post("optimize", { confirm: "optimize" });
     expect(await stale.json()).toMatchObject({ reason: "no_scan" });
+    expect(t.writes).toEqual([]);
+  });
+
+  it("a submit that throws leaves no sole job behind", async () => {
+    setGrades("m4-read", "m4-verified");
+    const t = await setup({});
+    await t.post("scan");
+    scanFault.throws = true;
+    const res = await t.post("optimize", { confirm: "optimize" });
+    scanFault.throws = false;
+    expect(res.status).toBe(500);
+    expect(t.gate.holdsReads()).toBe(false);
     expect(t.writes).toEqual([]);
   });
 

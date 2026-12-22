@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { withReadCache } from "../deco/cachedPort.ts";
 import type { RouterPort } from "../deco/port.ts";
 import { createReads } from "./reads.ts";
 
@@ -37,6 +38,20 @@ describe("reads cache and invalidate", () => {
     expect((await reads.get("X")).value).toBe(2);
     expect((await reads.get("X")).value).toBe(2);
     expect(calls).toBe(2);
+  });
+
+  it("a dropped entry served from the port's cache keeps the time it was really read", async () => {
+    let locked = false;
+    const raw: RouterPort = { read: async () => "v", write: async () => undefined };
+    const port = withReadCache(raw, { locked: () => locked });
+    let at = Date.now();
+    const reads = createReads({ port, session, now: () => at });
+    await reads.get("X");
+    const readAt = port.cachedAt("X")!;
+    locked = true;
+    at += 60_000;
+    reads.invalidate("X");
+    expect(await reads.get("X")).toEqual({ value: "v", readAt, stale: true });
   });
 
   it("serves a cached value as stale, not fresh, while the session is unusable", async () => {

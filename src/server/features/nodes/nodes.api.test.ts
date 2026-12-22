@@ -117,6 +117,27 @@ const errorOf = async (res: Response) => ((await res.json()) as { error: string 
 const LED = { enable: true, enable_night_mode: false, time_end: 420, time_begin: 1320 };
 const weekly = { enabled: true, mode: "every_week", day: 6, time: 240 };
 
+describe("a Reboot Schedule built from a stale read", () => {
+  it("is not sent when what the read showed has moved", async () => {
+    const { api, deco } = await mk();
+    const read = deco.port.read.bind(deco.port);
+    let left = 1;
+    deco.port.read = async (name, opts) => {
+      const value = structuredClone((await read(name, opts)) as any);
+      // The route's read, as a cache would still have it.
+      if (name === "REBOOT_SCHEDULE_GET" && left-- > 0) value.setting.time += 7;
+      return value;
+    };
+    const res = await post(api, "/api/reboot-schedule/save", {
+      settings: weekly,
+      confirm: "reboot",
+    });
+    const job = await done(res);
+    expect(job).toMatchObject({ state: "failed", error: expect.stringContaining("nothing sent") });
+    expect(deco.sent).toEqual([]);
+  });
+});
+
 describe("what the panel may send", () => {
   it("shows Location, reboot and schedule as read-only, and refuses them", async () => {
     const { api, deco } = await mk({ gate: "prod" });

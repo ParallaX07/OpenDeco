@@ -38,7 +38,10 @@ const FAST_READS: ReadonlySet<string> = new Set([
 // "disconnected" is the idle-released session: the next read logs in again.
 const READABLE: ReadonlySet<SessionState> = new Set(["connected", "disconnected"]);
 
-export type ReadsPort = RouterPort & { isStale?(name: string): boolean };
+export type ReadsPort = RouterPort & {
+  isStale?(name: string): boolean;
+  cachedAt?(name: string): number | undefined;
+};
 
 export type Reads = {
   get(name: string): Promise<ReadResult>;
@@ -78,8 +81,8 @@ export function createReads(deps: {
       if (took >= limits.slowReadLogMs) log.info(`slow read ${name} ${took} ms`);
       // Served from the cached port's last read (write lockout): no router traffic.
       if (port.isStale?.(name)) {
-        const e = entries.get(name);
-        return { value, readAt: e?.readAt ?? now(), stale: true };
+        const readAt = port.cachedAt?.(name) ?? entries.get(name)?.readAt ?? now();
+        return { value, readAt, stale: true };
       }
       const readAt = now();
       // Invalidated while this read was out: it may predate a write. Hand it to

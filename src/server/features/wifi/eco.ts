@@ -70,8 +70,18 @@ export function buildEcoBody(
 
 export async function saveEco(deps: Deps, req: z.infer<typeof ecoRequestSchema>): Promise<Started> {
   deps.reads.invalidate("ECO_MODE_SETTINGS_GET");
-  const body = buildEcoBody(req, (await deps.reads.get("ECO_MODE_SETTINGS_GET")).value);
+  const current = (await deps.reads.get("ECO_MODE_SETTINGS_GET")).value;
+  const body = buildEcoBody(req, current);
   if (!body) return refuse("invalid", "The Deco did not report ECO Mode", "unsupported");
+  // The read may be cached (a post-write lockout): every setting the body copies from it must
+  // still hold. ceiling: not `duration`, the Deco's own counters, which move by themselves.
+  const sent = (body.params as { power_mode: Record<string, unknown> }).power_mode;
+  const copied = !req.enabled
+    ? ["type", "schedule_mode", "time_begin", "time_end"]
+    : req.scheduleMode === "custom"
+      ? []
+      : ["time_begin", "time_end"];
+  const values = Object.fromEntries(copied.map((k) => [`power_mode.${k}`, sent[k]]));
   return submit(
     deps,
     {
@@ -82,6 +92,7 @@ export async function saveEco(deps: Deps, req: z.infer<typeof ecoRequestSchema>)
       // has_set_eco_mode is sent but not verified (docs/protocol/eco.md).
       paths: ECO_PATHS,
       disruptive: true,
+      expectedPaths: { read: "ECO_MODE_SETTINGS_GET", values },
     },
     ["ECO_MODE_SETTINGS_GET", "COMP_NEGOTIATE", "CLIENT_LIST_GET"],
   );

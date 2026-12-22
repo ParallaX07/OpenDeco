@@ -265,6 +265,8 @@ export type GateDeps = {
   connectivityCheck?: (opts?: { freshLogin?: boolean }) => Promise<ConnectivityResult>;
   // Set while a speed test saturates the line: a watched write is not started then.
   lineLoad?: { active(): boolean };
+  // A job (undo jobs included) ended: the reads it affects may have changed.
+  onJobEnd?: (reads: string[]) => void;
 };
 
 export type Submitted = { jobId: number; finished: Promise<WriteJobRow> };
@@ -293,6 +295,8 @@ export type Gate = {
   // A reboot or Optimize is queued or watched: its watch outlasts the post-write lockout, and the
   // app's reads must not log in meanwhile.
   holdsReads(): boolean;
+  // An undo is queued or running, or its line check (and late-landing watch) is not over.
+  undoing(): boolean;
   // Why a speed test must not start now (a job in flight or a rollback window open), or null.
   busy(): string | null;
   // Ids of the jobs this gate created (undo jobs included); never another process's.
@@ -333,10 +337,16 @@ const rejectedByRouter = (err: unknown) =>
 const notSent = (err: unknown) => err instanceof PortRefusedError || failedBeforeSending(err);
 
 // Waiting for the port cannot help when the session will not log in again.
+// Session states waiting can never clear.
+const FATAL_STATES: readonly string[] = [
+  "login_locked",
+  "host_key_changed",
+  "not_configured",
+  "tls_only",
+];
 const fatalWait = (err: unknown) =>
   err instanceof SingleLoginEndedError ||
-  (err instanceof SessionUnavailableError &&
-    ["login_locked", "host_key_changed", "not_configured", "tls_only"].includes(err.state));
+  (err instanceof SessionUnavailableError && FATAL_STATES.includes(err.state));
 
 // The Deco's -3501 on a client write is "bandwidth unset": priority before QoS is set up.
 const jobErrorText = (job: Pick<WriteJobRow, "name">, err: unknown) =>
@@ -783,15 +793,21 @@ export function createGate(deps: GateDeps): Gate {
   ): Promise<{ kind: "lost" | "down"; why: string } | null> {
     await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeSettleMs));
     let last = "the PPPoE account could not be re-read";
-    for (let i = 0; i < limits.wanPppoeCheckTries; i++) {
+    // The job is not watched yet (its Keep countdown starts when it is done), so the whole
+    // check ends by this time however the port behaves, and a needed revert still goes out.
+    const until = now() + limits.wanPppoeCheckMaxMs;
+    for (let i = 0; i < limits.wanPppoeCheckTries && (i === 0 || now() < until); i++) {
       try {
-        const [ipv4, internet] = [await watchRead("IPV4_GET"), await watchRead("INTERNET_GET")];
+        const ipv4 = await readWhenOpen("IPV4_GET", until);
+        const internet = await readWhenOpen("INTERNET_GET", until);
         const problem = pppoeProblem(guard, ipv4 ?? readBack, internet);
         if (!problem) return null;
         last = problem.why;
         if (problem.kind === "lost") return { kind: "lost", why: `PPPoE check failed: ${last}.` };
       } catch (err) {
+        // Only an answer from the Deco uses up a try: readWhenOpen gave up for good.
         last = `the PPPoE account could not be re-read (${errorText(err)})`;
+        break;
       }
       if (i < limits.wanPppoeCheckTries - 1) {
         await new Promise((resolve) => setTimeout(resolve, limits.wanPppoeCheckGapMs));
@@ -1295,8 +1311,11 @@ export function createGate(deps: GateDeps): Gate {
     const ids: number[] = [];
     const values = new Map<string, unknown>();
     let snapshotId: number | null = null;
+    // An undo is never given up for a shut port or a dead link: it has one lockout window,
+    // for all its snapshot reads together, to reach the Deco.
+    const undoBy = job.rollbackOf === null ? null : now() + limits.postWriteLockoutMs;
     for (const name of reads) {
-      const value = await port.read(name);
+      const value = undoBy === null ? await port.read(name) : await readWhenOpen(name, undoBy);
       const status = session.status();
       const sid = snapshotsRepo.insert(db, {
         opcode: getEntry(name)!.opcode,
@@ -1309,6 +1328,8 @@ export function createGate(deps: GateDeps): Gate {
       values.set(name, value);
       if (name === job.readName) snapshotId = sid;
     }
+    // So send() starts its own lock, with a fresh never-closed cutoff.
+    if (undoBy !== null) lockout.clear();
     const status = session.status();
     job = update(id, {
       snapshotId,
@@ -1654,7 +1675,9 @@ export function createGate(deps: GateDeps): Gate {
     for (let i = 0; i < limits.removeReadbackTries; i++) {
       await new Promise((resolve) => setTimeout(resolve, limits.removeReadbackSettleMs));
       try {
-        const list = clientListResultSchema.parse(await removalRead("CLIENT_LIST_GET")).client_list;
+        const list = clientListResultSchema.parse(
+          await readWhenOpen("CLIENT_LIST_GET"),
+        ).client_list;
         const listed = list.filter((c) => macs.includes(c.mac));
         // One listed as online again has reconnected: not a failed removal, only noted.
         const left = listed.filter((c) => c.online !== true).length;
@@ -1666,7 +1689,7 @@ export function createGate(deps: GateDeps): Gate {
           "IP_RESERVATION_LIST_GET",
           "OWNER_LIST_GET",
         ] as const) {
-          if (!sameValue(await removalRead(name), before.get(name))) {
+          if (!sameValue(await readWhenOpen(name), before.get(name))) {
             problem = `${name} changed with the removal`;
             break;
           }
@@ -1713,15 +1736,19 @@ export function createGate(deps: GateDeps): Gate {
     return port.read(name);
   }
 
-  // The removal check's reads. The port can shut after any write (for 60-95 s): a failed read
-  // waits for it instead of using up the tries.
-  async function removalRead(name: string): Promise<unknown> {
+  // A watched read that waits out a shut port (after any write it can stay shut for 60-95 s),
+  // a dead link or reconnect_wait instead of failing: for the removal and PPPoE checks and an
+  // undo's snapshot. A live link costs no delay. Throws only when waiting cannot help (a
+  // rejected login, a changed host key) or `until` (default: one lockout window) has passed.
+  async function readWhenOpen(name: string, until?: number): Promise<unknown> {
+    // The failing read itself may have set the login lock or seen a new host key.
+    const fatal = (err: unknown) => fatalWait(err) || FATAL_STATES.includes(session.status().state);
     try {
       return await watchRead(name);
     } catch (err) {
-      if (fatalWait(err)) throw err;
-      lockout.start();
-      return lockout.waitReady(() => watchRead(name), { fatal: fatalWait });
+      if (fatal(err)) throw err;
+      lockout.start(until === undefined ? undefined : Math.max(0, until - now()));
+      return lockout.waitReady(() => watchRead(name), { fatal });
     }
   }
 
@@ -1894,6 +1921,7 @@ export function createGate(deps: GateDeps): Gate {
     }
     // Its countdown starts once the post-write lockout has cleared (enqueue).
     if (job.state === "done" && job.rollbackState === "pending") toBegin.add(job.id);
+    deps.onJobEnd?.([job.readName, ...(getEntry(job.name)?.snapshotReads ?? [])]);
     return job;
   };
 
@@ -2070,12 +2098,11 @@ export function createGate(deps: GateDeps): Gate {
     if (id === undefined) {
       throw new GateRefusedError("busy", "another write job is in flight (another process?)");
     }
+    // Before soleJob is set, so a throw here cannot leave it set.
+    if (optimize) optimizeSeconds.set(id, useScan(db, at));
     owned.add(id);
     if (reboot) soleJob = { id, doing: "rebooting a Deco" };
-    if (optimize) {
-      soleJob = { id, doing: "optimizing the Wi-Fi" };
-      optimizeSeconds.set(id, useScan(db, at));
-    }
+    if (optimize) soleJob = { id, doing: "optimizing the Wi-Fi" };
     created.add(id);
     const requests = [...(spec.leadRequests ?? []), spec.body];
     if (!sameValue(store(requests), requests)) sendBodies.set(id, requests);
@@ -2222,6 +2249,7 @@ export function createGate(deps: GateDeps): Gate {
       }
     },
     holdsReads: () => soleJob !== null,
+    undoing: () => undosOwed > 0 || tailWork > 0,
     busy: () =>
       writeJobsRepo.anyActive(db) || tailWork > 0
         ? "a change is being applied, checked or is waiting for Keep Changes or Revert"

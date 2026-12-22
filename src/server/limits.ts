@@ -85,6 +85,9 @@ const values = {
   wanPppoeSettleMs: 20 * SECOND,
   wanPppoeCheckGapMs: 10 * SECOND,
   wanPppoeCheckTries: 6,
+  // The whole check (after wanPppoeSettleMs) ends by this long, a shut port included, so a
+  // line that must be reverted always is. One post-write window.
+  wanPppoeCheckMaxMs: POST_WRITE_HOLD_MAX_MS,
 
   // One bare TCP connect to the control port (no SSH) while it may be shut.
   probeConnectTimeoutMs: 3 * SECOND,

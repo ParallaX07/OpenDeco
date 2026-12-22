@@ -36,6 +36,8 @@ export type SessionControl = {
 export type GateControl = {
   writesStopped(): WritesStopped | undefined;
   clearWritesStopped(): void;
+  // Absent (test gates): no undo is ever running.
+  undoing?(): boolean;
 };
 
 export type ControlDeps = {
@@ -79,7 +81,21 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
     );
   });
 
+  // A released session refuses every login: an automatic revert due then would be lost.
+  const revertOwed = () =>
+    gate.undoing?.() === true ||
+    writeJobsRepo.listRollbackPending(db).some((j) => j.mode === env.DECO_MODE);
+
   app.post("/api/session/release", async (c) => {
+    if (revertOwed()) {
+      return c.json(
+        {
+          error:
+            "A change is waiting for Keep Changes or Revert, or is being reverted. Keep or Revert it first, then release",
+        },
+        409,
+      );
+    }
     if (writeInFlight()) return c.json({ error: "a write is in flight; wait for it" }, 409);
     await session.releaseForApp();
     return c.json(ok());

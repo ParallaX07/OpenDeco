@@ -42,19 +42,20 @@ export type Wiring = {
 
 // The gate's port: the raw router port, never the cached one (a cached read
 // could satisfy a verify). It forwards reads and writes unchanged. Reads taken
-// while the post-write lockout runs, after the gate has sent a write (the
-// verify read-back), are also copied into the cached port, which only feeds the
+// while the post-write lockout or a reboot / Optimize watch runs, after the gate has sent a
+// write (the verify and watch reads), are also copied into the cached port, which only feeds the
 // app's own reads. Pre-write snapshot reads are never copied.
 export function createGatePort(
   raw: RouterPort,
   cached: { remember(name: string, value: unknown): void },
   lockout: { locked(): boolean },
+  gate: () => { holdsReads(): boolean },
 ): RouterPort {
   let written = false;
   return {
     async read(name, opts) {
       const value = await raw.read(name, opts);
-      if (!lockout.locked()) written = false;
+      if (!lockout.locked() && !gate().holdsReads()) written = false;
       else if (written) cached.remember(name, value);
       return value;
     },
@@ -90,7 +91,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const lockout = createLockout();
   // `gate` is made below; nothing reads this port before it exists.
   const port = createAppPort(router.port, lockout, () => gate);
-  const gatePort = createGatePort(router.port, port, lockout);
+  const gatePort = createGatePort(router.port, port, lockout, () => gate);
   // Fake mode: the check reads only the fake's INTERNET_GET (status, WAN address); no
   // ping or DNS from this host, which says nothing about the fake line.
   const probe: DiagnosticsProbe = env.DECO_MODE === "fake" ? fakeModeProbe : createSystemProbe();
@@ -98,6 +99,8 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   const gate = createGate({
     db,
     lineLoad,
+    // `reads` is made below; no job ends before it exists.
+    onJobEnd: (names) => reads.invalidate(...names),
     mode: env.DECO_MODE,
     port: gatePort,
     session: router.session,

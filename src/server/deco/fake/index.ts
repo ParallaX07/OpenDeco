@@ -489,6 +489,10 @@ export type FakeDeco = {
   openConnections(): number;
   // Ends every open SSH connection (the Deco rebooting, say).
   dropConnections(): void;
+  // Drops every connection and refuses new ones for `ms`.
+  shutPort(ms: number): void;
+  // Drops every connection and refuses new ones for `ms`.
+  shutPort(ms: number): void;
   stop(): Promise<void>;
 };
 
@@ -885,6 +889,10 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
       lockedUntil = 0;
     },
     openConnections: () => connections.size,
+    shutPort(ms) {
+      lockedUntil = Date.now() + ms;
+      for (const c of connections) c.end();
+    },
     dropConnections: () => {
       for (const client of connections) client.end();
     },
