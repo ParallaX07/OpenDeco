@@ -69,6 +69,10 @@ export const PPPOE_ERRORS: Readonly<Record<number, string>> = {
 export const PPPOE_OTHER_ERROR = "Something went wrong. Try again later.";
 export const pppoeErrorText = (code: number): string => PPPOE_ERRORS[code] ?? PPPOE_OTHER_ERROR;
 
+// The PPPoE server did not answer: the error code and the main Deco's `inet_error_msg`.
+export const PPPOE_NO_REPLY = -2103;
+export const PPPOE_NO_REPLY_MSG = "without_ip_pppoe_not_respond";
+
 // The PPPoE account is wrong: a retry cannot help.
 export const PPPOE_BAD_CREDENTIALS = -2101;
 

@@ -1,0 +1,42 @@
+{
+  "ipv6": {
+    "connect_type": "unknown",
+    "ip_info": {
+      "ip": ""
+    },
+    "auto_detect_type": "unknown",
+    "error_code": 1,
+    "inet_status": "offline",
+    "dial_status": "unknown"
+  },
+  "link_status": "plugged",
+  "ipv4": {
+    "connect_type": "pppoe",
+    "service_info": {
+      "enable": true,
+      "service_name": "RGV2aWNlLTE=",
+      "server_name": "RGV2aWNlLTE="
+    },
+    "ip_info": {
+      "mac": "MAC-00000001",
+      "dns2": "",
+      "dns1": "",
+      "mask": "",
+      "gateway": "",
+      "ip": ""
+    },
+    "dial_status": "connecting",
+    "user_info": {
+      "username": "user-1",
+      "password": "<masked>"
+    },
+    "auto_detect_type": "pppoe",
+    "error_code": -2103,
+    "inet_status": "offline",
+    "enable_auto_dns": true
+  },
+  "vlan": {
+    "support_tag_802_1q": false
+  },
+  "speed_diagnose": false
+}

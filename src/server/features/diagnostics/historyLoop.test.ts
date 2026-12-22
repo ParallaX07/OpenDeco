@@ -61,6 +61,18 @@ const internet = {
 const rows = () => diagSamplesRepo.range(t.db, 0, Number.MAX_SAFE_INTEGER);
 
 describe("history loop", () => {
+  // Cable pull, 22 Dec 2026: a status read 89 s before still said "online".
+  it("leaves out a Deco status older than one round", async () => {
+    const loop = createHistoryLoop({
+      db: t.db,
+      probe: fakeProbe().probe,
+      reads: cache({ INTERNET_GET: internet }, 89_000),
+      targets,
+    });
+    await loop.tick();
+    expect(rows().at(-1)!.inetStatus).toBeNull();
+  });
+
   it("stores one sample per round from the cached Deco status and the probes", async () => {
     const { probe, pings } = fakeProbe();
     const loop = createHistoryLoop({

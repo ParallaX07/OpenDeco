@@ -1,0 +1,79 @@
+{
+  "device_list": [
+    {
+      "nand_flash": false,
+      "topology": {
+        "auto": true,
+        "device_id": ""
+      },
+      "owner_transfer": true,
+      "speed_diagnose": false,
+      "hardware_ver": "2.0",
+      "oversized_firmware": false,
+      "group_status": "connected",
+      "ip": "192.168.68.1",
+      "software_ver": "1.8.2 Build 20251027 Rel. 36869",
+      "role": "master",
+      "bssid_sta_5g": "",
+      "support_plc": false,
+      "bssid_sta_2g": "",
+      "parent_device_id": "DEC0DE0000000000000000000000000000000001",
+      "inet_status": "offline",
+      "nickname": "living_room",
+      "bssid_5g": "MAC-00000003",
+      "bssid_2g": "MAC-00000004",
+      "set_gateway_support": true,
+      "inet_error_msg": "without_ip_pppoe_not_respond",
+      "connection_type": [],
+      "master_device_id": "DEC0DE0000000000000000000000000000000001",
+      "device_model": "M4R",
+      "mac": "MAC-00000002",
+      "oem_id": "DEC0DE00000000000000000000000002",
+      "signal_level": {
+        "band5": "0",
+        "band2_4": "0"
+      },
+      "product_level": 100,
+      "device_id": "DEC0DE0000000000000000000000000000000001",
+      "speed_get_support": true,
+      "hw_id": "DEC0DE00000000000000000000000003",
+      "device_type": "HOMEWIFISYSTEM"
+    },
+    {
+      "nand_flash": false,
+      "owner_transfer": true,
+      "hardware_ver": "2.0",
+      "previous": "MAC-00000002",
+      "mac": "MAC-00000005",
+      "bssid_2g": "MAC-00000006",
+      "parent_device_id": "DEC0DE0000000000000000000000000000000001",
+      "software_ver": "1.8.2 Build 20251027 Rel. 36869",
+      "role": "slave",
+      "bssid_sta_5g": "MAC-00000007",
+      "ip": "192.168.68.250",
+      "enable_gateway_feature": true,
+      "device_id": "DEC0DE0000000000000000000000000000000004",
+      "product_level": 100,
+      "inet_status": "offline",
+      "nickname": "office",
+      "bssid_5g": "MAC-00000008",
+      "connection_type": ["band2_4"],
+      "set_gateway_support": true,
+      "inet_error_msg": "without_ip_pppoe_not_respond",
+      "group_status": "connected",
+      "master_device_id": "DEC0DE0000000000000000000000000000000001",
+      "bssid_sta_2g": "MAC-00000009",
+      "support_plc": false,
+      "oem_id": "DEC0DE00000000000000000000000002",
+      "signal_level": {
+        "band5": "0",
+        "band2_4": "1"
+      },
+      "device_model": "M4R",
+      "oversized_firmware": false,
+      "speed_get_support": true,
+      "hw_id": "DEC0DE00000000000000000000000003",
+      "device_type": "HOMEWIFISYSTEM"
+    }
+  ]
+}

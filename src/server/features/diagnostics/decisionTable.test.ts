@@ -129,12 +129,16 @@ describe("decision table scenarios", () => {
     expect(verdictOf({ router: { devices } }).layer).toBe("wan_port");
   });
 
-  it("PPPoE down with an error code: ONU / fibre or ISP access, in the app's words", () => {
+  it("no reply from the PPPoE server: cable, ONU or ISP, the most checkable first", () => {
     const internet = internetResultSchema.parse(variant("0x400c_INTERNET_GET.pppoe_down.json"));
     const v = verdictOf({ router: { internet }, host: allDead });
-    expect(v).toMatchObject({ outcome: "problem", layer: "pppoe", title: "No internet session" });
-    expect(v.explanation).toMatch(/PPPoE connection timed out/);
-    expect(v.explanation).toMatch(/ONU \/ fibre/);
+    expect(v).toMatchObject({
+      outcome: "problem",
+      layer: "pppoe",
+      title: "The Deco gets no reply from your ISP",
+    });
+    expect(v.explanation).toMatch(/cable between the ONU.*ONU or its fibre.*ISP/);
+    expect(v.advice[0]).toMatch(/cable between the ONU/);
     expect(v.advice.join(" ")).toMatch(/LOS/);
   });
 

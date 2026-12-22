@@ -20,7 +20,13 @@ import type { HostNet } from "../../gate/lanBody.ts";
 import { PEER_TYPES } from "../connectivity/connectivity.ts";
 import type { DnsLookup, PingStats, TracepathResult } from "../connectivity/connectivity.ts";
 import type { OnuEvidence } from "./onu/service.ts";
-import { NODE_CAUSES, pppoeErrorText, PPPOE_BAD_CREDENTIALS } from "./appWording.ts";
+import {
+  NODE_CAUSES,
+  pppoeErrorText,
+  PPPOE_BAD_CREDENTIALS,
+  PPPOE_NO_REPLY,
+  PPPOE_NO_REPLY_MSG,
+} from "./appWording.ts";
 
 export type RouterFacts = {
   internet: z.infer<typeof internetResultSchema> | null;
@@ -29,8 +35,11 @@ export type RouterFacts = {
   devices: z.infer<typeof deviceListResultSchema> | null;
   signals: z.infer<typeof deviceSignalLevelListResultSchema> | null;
   wanPort: z.infer<typeof wanPortReadSchema> | null;
-  // At least one read was fresh (the TMP link works), none, or only stale ones.
+  // At least one read was made in this run (the TMP link works), only older ones, or none.
   link: "fresh" | "stale" | "down";
+  // Set when some reads are from before this run: the same facts with those filled in,
+  // shown as an older reading and never judged. The fields above hold this run's reads only.
+  older?: { facts: RouterFacts; ageMs: number };
 };
 
 // A ping that was not run (no address to ping) is null.
@@ -143,12 +152,43 @@ const ISP_MSGS = new Set([
   "with_ip_pptp",
 ]);
 
-export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
+// The checks that rest on the Deco's reads alone or with them.
+const ROUTER_CHECK = /^(node_\d+|wan_port|wan_session|wan_speed|ipv6)$/;
+
+const ageText = (ms: number) =>
+  ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+
+// Judged from this run's reads. Where those say nothing, the older reading is shown with its
+// age, as "could not tell", so it never decides the verdict.
+export function buildChecks(inputs: Inputs): DiagCheck[] {
+  const judged = judge(inputs);
+  const older = inputs.router.older;
+  if (!older) return judged;
+  const shown = judge({ ...inputs, router: { ...older.facts, older: undefined } });
+  const fromBefore = (c: DiagCheck): DiagCheck => ({
+    ...c,
+    status: "unknown",
+    evidence: `Older reading, ${ageText(older.ageMs)} before this run: ${c.evidence}`,
+    values: { ...c.values, reason: "older" },
+  });
+  const out = judged.map((c) => {
+    if (c.status !== "unknown" || !ROUTER_CHECK.test(c.id)) return c;
+    const was = shown.find((x) => x.id === c.id);
+    return was && was.evidence !== c.evidence ? fromBefore(was) : c;
+  });
+  const missing = shown.filter((c) => ROUTER_CHECK.test(c.id) && !out.some((x) => x.id === c.id));
+  return [...out, ...missing.map(fromBefore)];
+}
+
+function judge({ router, host, onu }: Inputs): DiagCheck[] {
   const out: DiagCheck[] = [];
   const devices = router.devices?.device_list ?? [];
   const master = devices.find((d) => d.role === "master");
   const masterMsg = master?.inet_error_msg ?? null;
   const v4 = router.internet?.ipv4;
+  // No answer from the PPPoE server and no address: the cable to the ONU, the ONU or the ISP.
+  const noReply =
+    !v4?.ip_info?.ip && (masterMsg === PPPOE_NO_REPLY_MSG || v4?.error_code === PPPOE_NO_REPLY);
 
   // --- 1 Panel host link ---
   {
@@ -312,9 +352,13 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
           : check(
               "wan_port",
               "wan_port",
-              "pass",
+              // Our M4 reads "plugged" with the ONU cable pulled out, so with no reply from the
+              // ISP the port's state says nothing about the cable.
+              noReply ? "unknown" : "pass",
               "Deco WAN port",
-              `Cable linked${speed ? ` at ${speed} Mb/s` : ""}`,
+              `The Deco reports its WAN port as connected${speed ? ` at ${speed} Mb/s` : ""}${
+                noReply ? ". It can say so with the cable pulled out" : ""
+              }`,
               { linkStatus: link, masterMsg, reason: "", speedMbps: speed },
             ),
     );
@@ -348,7 +392,13 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
         `No session with the ISP (${dial ?? "unknown"})${message ? `: ${message}` : ""}`,
         {
           ...base,
-          reason: reason ?? (code === PPPOE_BAD_CREDENTIALS ? "bad_credentials" : "no_session"),
+          reason:
+            reason ??
+            (code === PPPOE_BAD_CREDENTIALS
+              ? "bad_credentials"
+              : noReply
+                ? "no_reply"
+                : "no_session"),
           message,
         },
       );
@@ -367,7 +417,7 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
         "fail",
         "WAN session",
         `The main Deco reports ${masterMsg}`,
-        { ...base, reason: "no_session", message: null },
+        { ...base, reason: noReply ? "no_reply" : "no_session", message: null },
       );
     } else if (!router.internet) {
       c = check("wan_session", "pppoe", "unknown", "WAN session", "The WAN session was not read");
@@ -685,7 +735,7 @@ export function buildChecks({ router, host, onu }: Inputs): DiagCheck[] {
               "path",
               "pass",
               "WAN link speed",
-              `WAN port speed is fine${speed !== null ? ` (${speed} Mb/s)` : ""}`,
+              `The Deco reports no low WAN port speed${speed !== null ? ` (${speed} Mb/s)` : ""}`,
               {
                 speedMbps: speed,
                 speedDiagnose: false,

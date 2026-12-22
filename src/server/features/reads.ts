@@ -44,7 +44,9 @@ export type ReadsPort = RouterPort & {
 };
 
 export type Reads = {
-  get(name: string): Promise<ReadResult>;
+  // `since`: a cached answer read before this time is not enough, ask the Deco again (the
+  // session's request gap and the failure backoff still apply).
+  get(name: string, opts?: { since?: number }): Promise<ReadResult>;
   // The last cached answer and its age, with no router read at all (null: none yet).
   peek(name: string): ReadResult | null;
   // Drops cached answers (after a write), so the next get() reads the Deco.
@@ -122,14 +124,15 @@ export function createReads(deps: {
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       return { value: e.value, readAt: e.readAt, stale: now() - e.readAt >= ttl };
     },
-    async get(name) {
+    async get(name, { since = 0 } = {}) {
       const t = now();
       const e = entries.get(name);
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       // An unusable session serves the cache as stale, never as fresh.
       const st = session.status();
       if (!READABLE.has(st.state)) return fallback(name, st.state, st.retryAt);
-      if (e && t - e.readAt < ttl) return { value: e.value, readAt: e.readAt, stale: false };
+      if (e && t - e.readAt < ttl && e.readAt >= since)
+        return { value: e.value, readAt: e.readAt, stale: false };
       const pending = inflight.get(name);
       if (pending) return pending;
       const failed = failedAt.get(name);
@@ -164,9 +167,13 @@ export function readMeta(results: readonly (ReadResult | null)[]): {
 }
 
 // Optional reads: a failure becomes null instead of failing the view.
-export async function tryGet(reads: Reads, name: string): Promise<ReadResult | null> {
+export async function tryGet(
+  reads: Reads,
+  name: string,
+  opts?: { since?: number },
+): Promise<ReadResult | null> {
   try {
-    return await reads.get(name);
+    return await reads.get(name, opts);
   } catch (err) {
     if (err instanceof ReadsUnavailableError) return null;
     throw err;

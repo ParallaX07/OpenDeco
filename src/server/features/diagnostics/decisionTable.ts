@@ -53,8 +53,9 @@ function explain(c: DiagCheck, all: readonly DiagCheck[]): Text {
         ? {
             title: "The Deco can't be reached from this computer",
             explanation:
-              "The main Deco does not answer a ping and its control link is down, so nothing beyond it could be judged.",
+              "The main Deco does not answer a ping and could not be read during this run, so nothing beyond it could be judged.",
             advice: [
+              "After a cable is pulled or plugged in, the Deco may be busy working out its ports again. Wait a minute and run again.",
               "Check that the Deco is powered on and its light is not red.",
               "Check this computer's cable or Wi-Fi to the Deco network.",
               "Wait a few minutes after a restart or a change to the LAN settings, then run again.",
@@ -135,11 +136,23 @@ function explain(c: DiagCheck, all: readonly DiagCheck[]): Text {
               ],
             };
       }
+      if (reason === "no_reply") {
+        return {
+          title: "The Deco gets no reply from your ISP",
+          explanation:
+            "The Deco reports no reply from the PPPoE server and has no WAN IP address. The cause can be the cable between the ONU and the main Deco, the ONU or its fibre line, or the ISP. The Deco can show its WAN port as connected with the cable pulled out, so check the cable too.",
+          advice: [
+            "Check the cable between the ONU and the main Deco: the ONU's LAN light should be on and the Deco's light should not be red.",
+            "Check the ONU: a red or blinking LOS or PON light means no fibre signal. Restart it, wait two minutes, then run again.",
+            "If both look fine, contact your ISP.",
+          ],
+        };
+      }
       if (reason === "bad_credentials") {
         return {
           title: "Invalid Username or Password",
           explanation:
-            "The cable link is fine, but your ISP refused the PPPoE login. The account name or password in the Deco is wrong.",
+            "Your ISP answered and refused the PPPoE login. The account name or password in the Deco is wrong.",
           advice: [
             "Check the PPPoE username and password with your ISP.",
             "Do not retry in a loop: some ISPs lock the account after repeated failures.",
@@ -155,8 +168,9 @@ function explain(c: DiagCheck, all: readonly DiagCheck[]): Text {
       }
       return {
         title: "No internet session",
-        explanation: `The WAN cable is connected, but the Deco cannot start a session with your ISP${c.values.message ? ` (${str(c, "message")})` : ""}. That points to the ONU / fibre (look for a red LOS light) or to the ISP's access network.`,
+        explanation: `The Deco cannot start a session with your ISP${c.values.message ? ` (${str(c, "message")})` : ""}. Check the cable between the ONU and the main Deco, then the ONU / fibre, then the ISP.`,
         advice: [
+          "Check the cable between the ONU and the main Deco: the ONU's LAN light should be on.",
           "Look at the ONU's lights: a red or blinking LOS or PON light means no fibre signal.",
           "Restart the ONU, wait two minutes, then run again.",
           "Contact your ISP to make sure the internet service is working normally.",

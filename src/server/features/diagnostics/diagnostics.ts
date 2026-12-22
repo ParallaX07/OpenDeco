@@ -93,9 +93,11 @@ async function readParsed<S extends z.ZodType>(
   reads: Reads,
   name: string,
   schema: S,
+  // Read during this run (`since`), or `cached`: take what is there, ask the Deco nothing.
+  opts: { since?: number; cached?: boolean } = {},
 ): Promise<{ value: z.infer<S> | null; read: ReadResult | null }> {
   try {
-    const read = await tryGet(reads, name);
+    const read = opts.cached ? reads.peek(name) : await tryGet(reads, name, opts);
     if (!read) return { value: null, read: null };
     const parsed = schema.safeParse(read.value);
     return { value: parsed.success ? parsed.data : null, read };
@@ -105,28 +107,50 @@ async function readParsed<S extends z.ZodType>(
   }
 }
 
-async function gatherRouter(reads: Reads) {
-  const [internet, ipv4, ipv6, devices, signals, wanPort] = await Promise.all([
-    readParsed(reads, "INTERNET_GET", internetResultSchema),
-    readParsed(reads, "IPV4_GET", ipv4ResultSchema),
-    readParsed(reads, "IPV6_GET", ipv6ReadSchema),
-    readParsed(reads, "DEVICE_LIST_GET", deviceListResultSchema),
-    readParsed(reads, "DEVICE_SIGNAL_LEVEL_LIST_GET", deviceSignalLevelListResultSchema),
-    readParsed(reads, "FIXED_WAN_PORT_GET", wanPortReadSchema),
+// Read while this run was going: anything older is shown, never judged.
+const readInRun = (r: ReadResult | null, since: number) =>
+  r !== null && !r.stale && r.readAt >= since;
+
+// A run asks the Deco again. INTERNET_GET goes first: when that one gets no answer the
+// others are not tried (no queue of timeouts or new logins at a Deco that isn't there).
+async function gatherRouter(reads: Reads, since: number) {
+  const internet = await readParsed(reads, "INTERNET_GET", internetResultSchema, { since });
+  const rest = readInRun(internet.read, since) ? { since } : { cached: true };
+  const [ipv4, ipv6, devices, signals, wanPort] = await Promise.all([
+    readParsed(reads, "IPV4_GET", ipv4ResultSchema, rest),
+    readParsed(reads, "IPV6_GET", ipv6ReadSchema, rest),
+    readParsed(reads, "DEVICE_LIST_GET", deviceListResultSchema, rest),
+    readParsed(reads, "DEVICE_SIGNAL_LEVEL_LIST_GET", deviceSignalLevelListResultSchema, rest),
+    readParsed(reads, "FIXED_WAN_PORT_GET", wanPortReadSchema, rest),
   ]);
-  const got = [internet, ipv4, ipv6, devices, signals, wanPort].map((r) => r.read);
-  const present = got.filter((r): r is ReadResult => r !== null);
-  const meta = present.length > 0 ? readMeta(present) : null;
-  const facts: RouterFacts = {
-    internet: internet.value,
-    ipv4: ipv4.value,
-    ipv6: ipv6.value,
-    devices: devices.value,
-    signals: signals.value,
-    wanPort: wanPort.value,
-    link: present.some((r) => !r.stale) ? "fresh" : present.length > 0 ? "stale" : "down",
-  };
-  return { facts, meta };
+  const all = { internet, ipv4, ipv6, devices, signals, wanPort };
+  const present = Object.values(all).flatMap((r) => (r.read ? [r.read] : []));
+  const old = present.filter((r) => !readInRun(r, since));
+  const link: RouterFacts["link"] =
+    old.length < present.length ? "fresh" : present.length > 0 ? "stale" : "down";
+  // `current`: only what was read in this run. Otherwise everything, cached included.
+  const pick = <T>(r: { value: T; read: ReadResult | null }, current: boolean): T | null =>
+    !current || readInRun(r.read, since) ? r.value : null;
+  const factsOf = (current: boolean): RouterFacts => ({
+    internet: pick(internet, current),
+    ipv4: pick(ipv4, current),
+    ipv6: pick(ipv6, current),
+    devices: pick(devices, current),
+    signals: pick(signals, current),
+    wanPort: pick(wanPort, current),
+    link,
+  });
+  const facts = factsOf(true);
+  if (old.length > 0) {
+    facts.older = {
+      facts: factsOf(false),
+      ageMs: since - Math.min(...old.map((r) => r.readAt)),
+    };
+  }
+  const meta =
+    present.length > 0 ? { readAt: readMeta(present).readAt, stale: old.length > 0 } : null;
+  // Ping targets may come from an older read: the answer to the ping is current either way.
+  return { facts, addresses: factsOf(false), meta };
 }
 
 export function createDiagnostics(deps: DiagnosticsDeps): Diagnostics {
@@ -143,14 +167,14 @@ export function createDiagnostics(deps: DiagnosticsDeps): Diagnostics {
 
   async function doRun(): Promise<DiagnosticsResult> {
     const startedAt = now();
-    const { facts: router, meta } = await gatherRouter(reads);
+    const { facts: router, addresses, meta } = await gatherRouter(reads, startedAt);
 
-    const lan = router.ipv4?.lan?.ip_info?.ip;
+    const lan = addresses.ipv4?.lan?.ip_info?.ip;
     const decoIp =
       lan && isIpv4(lan) ? lan : deps.decoHost && isIpv4(deps.decoHost) ? deps.decoHost : null;
-    const gw = router.internet?.ipv4?.ip_info?.gateway || router.ipv4?.wan?.ip_info?.gateway;
+    const gw = addresses.internet?.ipv4?.ip_info?.gateway || addresses.ipv4?.wan?.ip_info?.gateway;
     const gatewayIp = gw && isIpv4(gw) ? gw : null;
-    const dns1 = router.internet?.ipv4?.ip_info?.dns1;
+    const dns1 = addresses.internet?.ipv4?.ip_info?.dns1;
     const ispDns = dns1 && isIpv4(dns1) ? dns1 : null;
     const directDns = targets.publicV4[0] ?? null;
     const traceTarget = targets.publicV4[0] ?? null;
@@ -187,7 +211,7 @@ export function createDiagnostics(deps: DiagnosticsDeps): Diagnostics {
 
     // Path MTU: a don't-fragment echo the size of the WAN MTU to a target that answered.
     const reachable = publicV4.find((p) => p.stats?.status === "ok" && p.stats.received > 0);
-    const wanMtu = router.ipv4?.wan?.mtu_size ?? limits.diagDefaultWanMtu;
+    const wanMtu = addresses.ipv4?.wan?.mtu_size ?? limits.diagDefaultWanMtu;
     const payload = wanMtu - limits.diagIpv4HeaderBytes;
     const pmtu = reachable
       ? {

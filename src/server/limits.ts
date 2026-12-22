@@ -189,8 +189,8 @@ const values = {
   diagHistoryIntervalMs: MINUTE,
   diagHistoryPingCount: 3,
   // A Deco internet status older than this (the cached INTERNET_GET, never a new read) is
-  // left out of the sample.
-  diagHistoryDecoMaxAgeMs: 2 * MINUTE,
+  // left out of the sample. One round: an older one was not read since the last sample.
+  diagHistoryDecoMaxAgeMs: MINUTE,
   // Samples further apart than this mean the panel was not running: shown as "no data",
   // never as an outage.
   diagHistoryGapMs: 3 * MINUTE,

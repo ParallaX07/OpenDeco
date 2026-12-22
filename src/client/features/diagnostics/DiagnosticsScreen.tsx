@@ -160,8 +160,9 @@ export function DiagnosticsScreen() {
                 <Info aria-hidden />
                 <AlertTitle>Deco data is out of date</AlertTitle>
                 <AlertDescription>
-                  The Deco could not be read just now, so its part of this verdict uses older data
-                  {result.routerReadAt ? ` from ${formatDateTime(result.routerReadAt)}` : ""}.
+                  The Deco could not be fully read during this run. Older readings
+                  {result.routerReadAt ? `, from ${formatDateTime(result.routerReadAt)},` : ""} are
+                  marked below and did not decide the verdict.
                 </AlertDescription>
               </Alert>
             ) : null}

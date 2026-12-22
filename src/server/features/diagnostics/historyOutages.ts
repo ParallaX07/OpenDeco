@@ -18,6 +18,18 @@ type Down = { layer: DiagLayer; cause: string; source: HistoryOutage["source"] }
 
 const PEER_DOWN = 100;
 
+// How much a sample says about the cause: the Deco's own word beats what this computer
+// could not reach, and that beats not reaching the Deco at all.
+const RANK: Record<HistoryOutage["source"], number> = {
+  deco_unreachable: 0,
+  internet_unreachable: 1,
+  deco_offline: 2,
+};
+// The outage takes its cause from the most telling of its samples.
+const sharpen = (o: HistoryOutage, { layer, cause, source }: Down) => {
+  if (RANK[source] > RANK[o.source]) Object.assign(o, { layer, cause, source });
+};
+
 // Why this sample is an outage, or null when it is fine or says too little to tell
 // (nothing measured, or only some packets lost: that is slow, not down).
 // gatewaySeen: the gateway answered in an earlier sample of the range. Without that, its silence
@@ -95,7 +107,8 @@ export function deriveOutages(
     const down = classifySample(s, gatewaySeen);
     if (s.gatewayLoss !== null && s.gatewayLoss < PEER_DOWN) gatewaySeen = true;
     if (down && !open) open = { start: s.ts, end: null, ...down };
-    else if (!down && open) close(s.ts);
+    else if (down && open) sharpen(open, down);
+    else if (open) close(s.ts);
     prev = s;
   }
   if (open && prev) close(now - prev.ts <= gapMs ? null : prev.ts + intervalMs);
@@ -104,8 +117,10 @@ export function deriveOutages(
   const outages: HistoryOutage[] = [];
   for (const o of raw) {
     const last = outages.at(-1);
-    if (last && last.end !== null && o.start - last.end <= intervalMs) last.end = o.end;
-    else outages.push({ ...o });
+    if (last && last.end !== null && o.start - last.end <= intervalMs) {
+      last.end = o.end;
+      sharpen(last, o);
+    } else outages.push({ ...o });
   }
   return { outages, gaps };
 }
