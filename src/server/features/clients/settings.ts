@@ -1,0 +1,461 @@
+// Client settings beyond the name: Device Isolation (per client and global), Mesh Technology,
+// Specified Connection and removing offline clients (docs/protocol/clients.md sections 9-13).
+// One gate job each. Every shape is inferred, so the panel shows them read-only until a live
+// run; the gate refuses them too.
+
+import { macKey } from "../../../shared/mac.ts";
+import {
+  LINK_BAND_LABELS,
+  REMOVE_ALL_CONFIRM,
+  type ClientIsolationView,
+  type ClientSettings,
+  type LinkBand,
+  type LinkPriorityRequest,
+} from "../../../shared/schemas/clients.ts";
+import { deviceListResultSchema } from "../../../shared/schemas/deviceList.ts";
+import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
+import {
+  clientIsolationResultSchema,
+  clientListResultSchema,
+} from "../../../shared/schemas/routerReads.ts";
+import {
+  CLIENT_REMOVE_GRADES,
+  CLIENT_SHAPE_GRADES,
+  isPin,
+  type ClientShape,
+  type LinkPriority,
+  type RemoveShape,
+} from "../../gate/clientBody.ts";
+import { sameValue } from "../../gate/verify.ts";
+import { decodeText, nodeName } from "../decode.ts";
+import type { Started } from "../ipv6/ipv6.ts";
+import { writeState } from "../lan/common.ts";
+import { tryGet, type Reads } from "../reads.ts";
+import {
+  entryAt,
+  freshContext,
+  notFound,
+  preflight,
+  refuse,
+  submit,
+  type ActionDeps,
+  type Who,
+} from "./actions.ts";
+import { buildGlobalIsolation, buildIsolation, buildLink, buildMesh, buildRemove } from "./body.ts";
+import {
+  findBlocked,
+  findClient,
+  findReservation,
+  type ClientEntry,
+  type ClientsContext,
+} from "./context.ts";
+import { changeGuard } from "./guard.ts";
+
+type Setting = { ok: boolean; reason: string | null };
+const OK: Setting = { ok: true, reason: null };
+const not = (reason: string): Setting => ({ ok: false, reason });
+
+const verified = (shape: ClientShape) => CLIENT_SHAPE_GRADES[shape] === "m4-verified";
+const shapeState = (shape: ClientShape): Setting => (verified(shape) ? OK : not(NOT_VERIFIED_HINT));
+const unverified = () =>
+  refuse(
+    "conflict",
+    "This change is not supported yet: the Deco's format for it is unconfirmed.",
+    "unverified_shape",
+  );
+const unsupported = (what: string) =>
+  refuse("conflict", `The Deco did not report this device's ${what}.`, "unsupported");
+
+// Both the opcode's grade and the grade of that many entries.
+const removeState = (shape: RemoveShape): Setting => {
+  const entry = writeState("CLIENT_LIST_REMOVE");
+  return entry.ok && CLIENT_REMOVE_GRADES[shape] !== "m4-verified" ? not(NOT_VERIFIED_HINT) : entry;
+};
+
+const ipOf = (e: ClientEntry) => (e.online && e.ip ? e.ip : null);
+const guardOf = (ctx: ClientsContext, e: ClientEntry) =>
+  changeGuard({ mac: e.mac, ip: ipOf(e) }, ctx.guard);
+const nameOf = (e: ClientEntry) => decodeText(e.name) || e.mac;
+
+// The entry's keys that must read back unchanged after a write with user_set_name_type false.
+function untouched(entry: ClientEntry, keys: readonly (keyof ClientEntry)[]) {
+  return Object.fromEntries(
+    keys.flatMap((k) =>
+      entry[k] === undefined ? [] : [[`client_list.[mac=${entry.mac}].${k}`, entry[k]]],
+    ),
+  );
+}
+
+// One per-client on/off setting: the shape's builder, its key and the keys the read must hold.
+async function setSwitch(
+  deps: ActionDeps,
+  who: Who,
+  req: { mac: string; enabled: boolean },
+  opts: { writeBack?: boolean },
+  s: {
+    shape: "mesh" | "isolation";
+    key: "client_mesh" | "enable_isolation";
+    needs: readonly (keyof ClientEntry)[];
+    build: typeof buildMesh;
+    failureNote: string;
+  },
+): Promise<Started> {
+  if (!deps.verifiedShapes && !verified(s.shape)) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  const ctx = await freshContext(deps, who);
+  const entry = findClient(ctx, req.mac);
+  if (!entry) return notFound();
+  const why = guardOf(ctx, entry);
+  if (why) return refuse("conflict", why.message, why.reason);
+  // The app offers neither for an offline client, and the read-back needs it online.
+  if (entry.online !== true) {
+    return refuse("conflict", "Only a connected device can be changed.", "offline");
+  }
+  const current = entry[s.key];
+  if (typeof current !== "boolean") return unsupported("setting");
+  // Sent exactly as read: no made-up priority values or space.
+  const missing = s.needs.find((k) => entry[k] === undefined);
+  if (missing) return unsupported(missing.replaceAll("_", " "));
+  if (current === req.enabled && !opts.writeBack) {
+    return refuse("invalid", "It is already set to that.", "unchanged");
+  }
+  const at = `client_list.[mac=${entry.mac}].${s.key}`;
+  // remain_time counts down while priority is on, so it is only held when priority is off.
+  const same = untouched(entry, [
+    "name",
+    "space_id",
+    "enable_priority",
+    ...(entry.enable_priority === true ? [] : (["remain_time"] as const)),
+  ]);
+  return submit(deps, {
+    area: "clients",
+    write: "CLIENT_LIST_SET",
+    read: "CLIENT_LIST_GET",
+    body: s.build(entry, req.enabled),
+    paths: [at, ...Object.keys(same)],
+    expected: { [at]: req.enabled, ...same },
+    expectedPaths: { read: "CLIENT_LIST_GET", values: { [at]: current } },
+    restore: (snap) => s.build(entryAt(entry.mac)(snap) as ClientEntry, current),
+    failureNote: s.failureNote,
+  });
+}
+
+const ISOLATION_KEYS = ["enable_priority", "remain_time", "space_id"] as const;
+
+export const setClientIsolation = (
+  deps: ActionDeps,
+  who: Who,
+  req: { mac: string; enabled: boolean },
+  opts: { writeBack?: boolean } = {},
+) =>
+  setSwitch(deps, who, req, opts, {
+    shape: "isolation",
+    key: "enable_isolation",
+    needs: ISOLATION_KEYS,
+    build: buildIsolation,
+    failureNote: "Check Device Isolation and the device's name in the Deco app",
+  });
+
+export const setClientMesh = (
+  deps: ActionDeps,
+  who: Who,
+  req: { mac: string; enabled: boolean },
+  opts: { writeBack?: boolean } = {},
+) =>
+  setSwitch(deps, who, req, opts, {
+    shape: "mesh",
+    key: "client_mesh",
+    needs: [...ISOLATION_KEYS, "name", "client_type", "owner_id"],
+    build: buildMesh,
+    failureNote: "Check Mesh Technology and the device's name in the Deco app",
+  });
+
+// --- Specified Connection ---
+
+const linkOf = (node: string | null, band: LinkBand | null): LinkPriority => ({
+  band_auto: band === null,
+  ...(band !== null && { band: [band] }),
+  device_auto: node === null,
+  ...(node !== null && { device_id: node }),
+});
+
+export async function setLinkPriority(
+  deps: ActionDeps,
+  who: Who,
+  req: LinkPriorityRequest & { mac: string },
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
+  if (!deps.verifiedShapes && !verified("link")) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  const ctx = await freshContext(deps, who);
+  const entry = findClient(ctx, req.mac);
+  if (!entry) return notFound();
+  const current = entry.link_priority as LinkPriority | undefined;
+  if (!current) return unsupported("Specified Connection");
+  if (entry.name === undefined) return unsupported("name");
+  const next = linkOf(req.node, req.band);
+  // Going back to Auto is always allowed: it can only free a device.
+  if (isPin(next)) {
+    const why = guardOf(ctx, entry);
+    if (why) return refuse("conflict", why.message, why.reason);
+    deps.reads.invalidate("DEVICE_LIST_GET", "WIRELESS_GET");
+    const links = await loadLinkChoices(deps.reads);
+    if (req.node !== null && !links.nodes.some((n) => n.id === req.node)) {
+      return refuse("conflict", "That Deco is not connected.", "offline");
+    }
+    if (req.band !== null && !links.bands.includes(req.band)) {
+      return refuse("conflict", `The ${LINK_BAND_LABELS[req.band]} band is off.`, "band_off");
+    }
+  }
+  if (sameValue(next, current) && !opts.writeBack) {
+    return refuse("invalid", "It is already set to that.", "unchanged");
+  }
+  const at = `client_list.[mac=${entry.mac}].link_priority`;
+  // The body is the whole entry: a change to any of these must not pass unseen.
+  const same = untouched(entry, [
+    "name",
+    "enable_isolation",
+    "client_mesh",
+    "enable_priority",
+    "space_id",
+    "owner_id",
+    "client_type",
+    "interface",
+    ...(entry.enable_priority === true ? [] : (["remain_time"] as const)),
+  ]);
+  return submit(deps, {
+    area: "clients",
+    write: "CLIENT_LIST_SET",
+    read: "CLIENT_LIST_GET",
+    body: buildLink(entry, next),
+    paths: [at, ...Object.keys(same)],
+    expected: { [at]: next, ...same },
+    expectedPaths: { read: "CLIENT_LIST_GET", values: { [at]: current } },
+    // A pin can keep the device off Wi-Fi: never undone or repeated on its own.
+    disruptive: true,
+    confirm: req.confirm,
+    failureNote:
+      "Check Specified Connection in the Deco app and set it to Auto if the device cannot join",
+  });
+}
+
+export async function loadLinkChoices(reads: Reads) {
+  const [devices, wireless] = await Promise.all([
+    tryGet(reads, "DEVICE_LIST_GET"),
+    tryGet(reads, "WIRELESS_GET"),
+  ]);
+  const list = devices ? deviceListResultSchema.safeParse(devices.value) : undefined;
+  const bands = wireless?.value as
+    | Record<string, { host?: { enable?: boolean } } | undefined>
+    | undefined;
+  return {
+    nodes: (list?.success ? list.data.device_list : [])
+      .filter((n) => n.group_status === "connected" && n.device_id)
+      .map((n) => ({
+        id: n.device_id!,
+        name: nodeName(n.nickname, n.custom_nickname) || n.device_id!,
+      })),
+    bands: (
+      [
+        ["band2_4", "band2_4"],
+        ["band5", "band5_1"],
+      ] as const
+    ).flatMap(([band, key]) => (bands?.[key]?.host?.enable === true ? [band] : [])),
+  };
+}
+export type LinkChoices = Awaited<ReturnType<typeof loadLinkChoices>>;
+
+// --- global Device Isolation ---
+
+const flagged = (list: readonly ClientEntry[]) => list.filter((c) => c.enable_isolation === true);
+const flaggedMacs = (list: readonly ClientEntry[]) =>
+  flagged(list)
+    .map((c) => c.mac)
+    .toSorted();
+
+// Why turning the switch on would isolate a device that must not be.
+function isolationBlocker(ctx: ClientsContext): string | null {
+  for (const c of flagged(ctx.clients)) {
+    const why = guardOf(ctx, c);
+    if (why) return `${nameOf(c)} is on the isolation list. ${why.message}`;
+  }
+  return null;
+}
+
+export async function setGlobalIsolation(
+  deps: ActionDeps,
+  who: Who,
+  req: { enabled: boolean },
+  opts: { writeBack?: boolean } = {},
+): Promise<Started> {
+  if (!deps.verifiedShapes && !writeState("CLIENT_ISOLATION_SET").ok) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  const ctx = await freshContext(deps, who);
+  const { enable } = clientIsolationResultSchema.parse(
+    (await deps.reads.get("CLIENT_ISOLATION_GET")).value,
+  );
+  if (enable === req.enabled && !opts.writeBack) {
+    return refuse("invalid", "It is already set to that.", "unchanged");
+  }
+  const why = req.enabled ? isolationBlocker(ctx) : null;
+  if (why) return refuse("conflict", why, "isolation_list");
+  const shown = flaggedMacs(ctx.clients);
+  return submit(deps, {
+    area: "clients",
+    write: "CLIENT_ISOLATION_SET",
+    read: "CLIENT_ISOLATION_GET",
+    body: buildGlobalIsolation(req.enabled),
+    paths: ["enable"],
+    expectedPaths: { read: "CLIENT_ISOLATION_GET", values: { enable } },
+    // Turning it on isolates the whole list: the list must still be the one that was checked.
+    ...(req.enabled && {
+      precondition: {
+        read: "CLIENT_LIST_GET",
+        check: (value: unknown) =>
+          sameValue(flaggedMacs(clientListResultSchema.parse(value).client_list), shown)
+            ? null
+            : "the isolation list changed",
+      },
+    }),
+    restore: () => buildGlobalIsolation(enable),
+  });
+}
+
+// --- remove offline clients ---
+
+// Why a listed client may not be removed; null when it may.
+function removeRefusal(ctx: ClientsContext, e: ClientEntry) {
+  if (e.online !== false) return { reason: "online", message: "Only an offline device." };
+  if (findBlocked(ctx, e.mac)) return { reason: "blocked", message: "It is in the block list." };
+  if (findReservation(ctx, e.mac)) {
+    return { reason: "reserved", message: "It has a reserved IP address." };
+  }
+  return guardOf(ctx, e);
+}
+const removable = (ctx: ClientsContext) => ctx.clients.filter((c) => !removeRefusal(ctx, c));
+
+const submitRemove = (deps: ActionDeps, macs: string[], confirm?: string) =>
+  submit(deps, {
+    area: "clients",
+    write: "CLIENT_LIST_REMOVE",
+    read: "CLIENT_LIST_GET",
+    body: buildRemove(macs),
+    // Nothing can put an entry back, so there is no path to compare and no restore: the gate
+    // checks that they are gone and that the other lists are unchanged.
+    paths: [],
+    confirm,
+  });
+
+export async function removeClient(
+  deps: ActionDeps,
+  who: Who,
+  req: { mac: string },
+): Promise<Started> {
+  if (!deps.verifiedShapes && !removeState("one").ok) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  const ctx = await freshContext(deps, who);
+  const entry = ctx.clients.find((c) => macKey(c.mac) === macKey(req.mac));
+  if (!entry) return notFound();
+  const why = removeRefusal(ctx, entry);
+  if (why) return refuse("conflict", why.message, why.reason);
+  return submitRemove(deps, [entry.mac]);
+}
+
+export async function clearOfflineClients(
+  deps: ActionDeps,
+  who: Who,
+  req: { confirm: string },
+): Promise<Started> {
+  if (!deps.verifiedShapes && !removeState("many").ok) return unverified();
+  const off = preflight(deps, "clients");
+  if (off) return off;
+  if (req.confirm !== REMOVE_ALL_CONFIRM) {
+    return refuse("invalid", `Type "${REMOVE_ALL_CONFIRM}" to confirm.`, "unconfirmed");
+  }
+  // Built here from a fresh read, never from the browser's list.
+  const macs = removable(await freshContext(deps, who)).map((c) => c.mac);
+  if (macs.length === 0) return refuse("conflict", "No offline device can be removed.", "empty");
+  return submitRemove(deps, macs, req.confirm);
+}
+
+// --- what the screens show ---
+
+export function clientSettings(
+  ctx: ClientsContext,
+  mac: string,
+  links: LinkChoices,
+): ClientSettings {
+  const e = findClient(ctx, mac);
+  if (!e) {
+    return {
+      type: { value: null, writable: not("The Deco did not report this device.") },
+      mesh: null,
+      isolation: null,
+      link: null,
+      remove: null,
+    };
+  }
+  const guard = guardOf(ctx, e);
+  const state = (shape: ClientShape, needsOnline: boolean): Setting => {
+    const graded = shapeState(shape);
+    if (!graded.ok) return graded;
+    if (guard) return not(guard.message);
+    return needsOnline && e.online !== true ? not("Only for a connected device.") : OK;
+  };
+  const pin = e.link_priority as LinkPriority | undefined;
+  const why = removeRefusal(ctx, e);
+  const removal = removeState("one");
+  return {
+    type: { value: e.client_type ?? null, writable: state("type", false) },
+    mesh:
+      typeof e.client_mesh === "boolean"
+        ? { enabled: e.client_mesh, writable: state("mesh", true) }
+        : null,
+    isolation:
+      typeof e.enable_isolation === "boolean"
+        ? { enabled: e.enable_isolation, writable: state("isolation", true) }
+        : null,
+    link: pin
+      ? {
+          node: pin.device_auto ? null : (pin.device_id ?? null),
+          band: pin.band_auto ? null : ((pin.band?.[0] as LinkBand | undefined) ?? null),
+          ...links,
+          writable: state("link", false),
+          auto: shapeState("link"),
+        }
+      : null,
+    remove: e.online === false ? (!removal.ok ? removal : why ? not(why.message) : OK) : null,
+  };
+}
+
+export async function loadIsolation(
+  reads: Reads,
+  ctx: ClientsContext,
+): Promise<ClientIsolationView> {
+  const r = await reads.get("CLIENT_ISOLATION_GET");
+  const { enable } = clientIsolationResultSchema.parse(r.value);
+  const global = writeState("CLIENT_ISOLATION_SET");
+  const blocker = isolationBlocker(ctx);
+  const removal = removeState("many");
+  const count = removable(ctx).length;
+  return {
+    readAt: Math.min(ctx.meta.readAt, r.readAt),
+    stale: ctx.meta.stale || r.stale,
+    enabled: enable,
+    devices: flagged(ctx.clients).map((c) => ({
+      mac: c.mac,
+      name: nameOf(c),
+      online: c.online === true,
+    })),
+    writable: !global.ok ? global : blocker ? not(blocker) : OK,
+    off: global,
+    clearAll: {
+      count,
+      writable: !removal.ok ? removal : count ? OK : not("No offline device can be removed."),
+    },
+  };
+}

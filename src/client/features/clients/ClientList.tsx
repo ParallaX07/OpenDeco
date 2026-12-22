@@ -37,9 +37,12 @@ export function sortClients(clients: readonly ClientView[], key: SortKey): Clien
 export function ClientList({
   clients,
   selectedMac,
+  offlineAction,
 }: {
   clients: readonly ClientView[];
   selectedMac?: string;
+  // Sits under the offline list (Clear All).
+  offlineAction?: React.ReactNode;
 }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
@@ -114,6 +117,7 @@ export function ClientList({
                 <ClientRow key={c.mac} client={c} selected={selected(c)} />
               ))}
             </ItemGroup>
+            {offlineAction}
           </CollapsibleContent>
         ) : null}
       </Collapsible>

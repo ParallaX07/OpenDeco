@@ -9,12 +9,7 @@ import { ClientDiagnosis } from "./ClientDiagnosis";
 import { bandLabel, MeTag, showMac, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
 // Later features, shown as read-only rows so the screen matches the app.
-const COMING = [
-  "Family Member",
-  "Device Isolation",
-  "Specified Connection",
-  "Mesh Technology",
-] as const;
+const COMING = ["Family Member"] as const;
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (

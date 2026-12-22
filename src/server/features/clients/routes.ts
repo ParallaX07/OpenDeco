@@ -7,7 +7,11 @@ import type { z } from "zod";
 import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
 import {
   blockedViewSchema,
+  clearAllRequestSchema,
+  clientIsolationViewSchema,
   clientRenameRequestSchema,
+  clientSwitchRequestSchema,
+  linkPriorityRequestSchema,
   clientTypeRequestSchema,
   deviceMetaSchema,
   reservationAddRequestSchema,
@@ -33,6 +37,15 @@ import {
   type Who,
 } from "./actions.ts";
 import { loadContext } from "./context.ts";
+import {
+  clearOfflineClients,
+  loadIsolation,
+  removeClient,
+  setClientIsolation,
+  setClientMesh,
+  setGlobalIsolation,
+  setLinkPriority,
+} from "./settings.ts";
 import { localHostIdentity, type HostSource } from "./guard.ts";
 import type { NeighbourMac } from "./neighbour.ts";
 import { blockedView, reservationView } from "./views.ts";
@@ -110,6 +123,13 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
     }),
   );
 
+  app.get("/api/client-isolation", (c) =>
+    respond(c, async () => {
+      const ctx = await loadContext(reads, { ...who(c), host: host() });
+      return c.json(clientIsolationViewSchema.parse(await loadIsolation(reads, ctx)));
+    }),
+  );
+
   // Local alias, notes and tags: SQLite only, no router read.
   const macOf = (c: Context) => {
     const mac = c.req.param("mac");
@@ -152,6 +172,31 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
     post(c, clientTypeRequestSchema, (req) =>
       setClientType(actions, who(c), { mac: c.req.param("mac"), type: req.type }),
     ),
+  );
+  const mac = (c: Context) => c.req.param("mac")!;
+  app.post("/api/clients/:mac/mesh", (c) =>
+    post(c, clientSwitchRequestSchema, (req) =>
+      setClientMesh(actions, who(c), { mac: mac(c), ...req }),
+    ),
+  );
+  app.post("/api/clients/:mac/isolation", (c) =>
+    post(c, clientSwitchRequestSchema, (req) =>
+      setClientIsolation(actions, who(c), { mac: mac(c), ...req }),
+    ),
+  );
+  app.post("/api/clients/:mac/link", (c) =>
+    post(c, linkPriorityRequestSchema, (req) =>
+      setLinkPriority(actions, who(c), { mac: mac(c), ...req }),
+    ),
+  );
+  app.post("/api/clients/:mac/remove", (c) =>
+    post(c, undefined, () => removeClient(actions, who(c), { mac: mac(c) })),
+  );
+  app.post("/api/offline-clients/clear", (c) =>
+    post(c, clearAllRequestSchema, (req) => clearOfflineClients(actions, who(c), req)),
+  );
+  app.post("/api/client-isolation", (c) =>
+    post(c, clientSwitchRequestSchema, (req) => setGlobalIsolation(actions, who(c), req)),
   );
   app.post("/api/clients/:mac/block", (c) =>
     post(c, undefined, () => blockClient(actions, who(c), { mac: c.req.param("mac") })),

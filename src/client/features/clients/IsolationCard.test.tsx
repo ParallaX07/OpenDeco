@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import type { ClientIsolationView } from "@shared/schemas/clients";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { ClearAllView, IsolationView } from "./IsolationCard";
+
+afterEach(cleanup);
+
+const OK = { ok: true, reason: null };
+const view: ClientIsolationView = {
+  readAt: 1,
+  stale: false,
+  enabled: false,
+  devices: [{ mac: "AA-BB-CC-00-00-10", name: "Printer", online: true }],
+  writable: OK,
+  off: OK,
+  clearAll: { count: 2, writable: OK },
+};
+
+describe("Device Isolation card", () => {
+  it("names the affected devices and asks before turning it on", async () => {
+    const onSet = vi.fn();
+    render(<IsolationView view={view} writesOn pending={false} onSet={onSet} />);
+    expect(screen.getByText(/Isolates: Printer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Device Isolation" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("Printer");
+    expect(onSet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(onSet).toHaveBeenCalledWith(true);
+  });
+
+  it("is disabled with the reason", () => {
+    const writable = { ok: false, reason: "Not verified on this Deco yet" };
+    render(<IsolationView view={{ ...view, writable }} writesOn pending={false} onSet={vi.fn()} />);
+    expect(screen.getByText(/Not verified on this Deco yet/)).toBeTruthy();
+    expect(screen.getByRole("switch").getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("Clear All", () => {
+  it("needs the typed word", async () => {
+    const onClear = vi.fn();
+    render(<ClearAllView clearAll={view.clearAll} writesOn pending={false} onClear={onClear} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
+    const word = await screen.findByLabelText(/to confirm/);
+    const confirm = () =>
+      screen.getAllByRole("button", { name: "Clear All", hidden: true }).at(-1)!;
+    expect((confirm() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(word, { target: { value: "clear" } });
+    fireEvent.click(confirm());
+    expect(onClear).toHaveBeenCalledWith("clear");
+  });
+});

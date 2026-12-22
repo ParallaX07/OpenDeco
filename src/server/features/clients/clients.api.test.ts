@@ -13,13 +13,24 @@ import type { RouterPort, WriteBody } from "../../deco/port.ts";
 import { getEntry } from "../../deco/registry.ts";
 import { createGate } from "../../gate/jobs.ts";
 import { policyRepo } from "../../gate/policy.ts";
+import { CLIENT_REMOVE_GRADES } from "../../gate/clientBody.ts";
 import { createLockout } from "../../gate/lockout.ts";
 import { auditRepo } from "../../repos/auditRepo.ts";
 import { writeJobsRepo } from "../../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
 import { createReads } from "../reads.ts";
-import { setClientType } from "./actions.ts";
+import { setClientType, type ActionDeps } from "./actions.ts";
+import {
+  clearOfflineClients,
+  removeClient,
+  setClientIsolation,
+  setClientMesh,
+  setGlobalIsolation,
+  setLinkPriority,
+} from "./settings.ts";
+import { buildGlobalIsolation, buildIsolation, buildLink, buildMesh, buildRemove } from "./body.ts";
+import type { Started } from "../ipv6/ipv6.ts";
 import type { Identity } from "./guard.ts";
 
 const fixtures = loadFixtures();
@@ -38,6 +49,8 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
     bracesWhenEmpty: false,
     // A CLIENT_LIST_SET also changes the client's name (a side effect).
     renameOnSet: false,
+    // What the device or the Deco does to an entry right after a client write.
+    afterWrite: undefined as ((entry: Record<string, unknown>) => void) | undefined,
   };
   const reads: string[] = [];
   const state = new Map<string, any>();
@@ -68,6 +81,7 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
         "CLIENT_LIST_GET",
         "BLOCKED_LIST_GET",
         "IP_RESERVATION_LIST_GET",
+        "CLIENT_ISOLATION_GET",
       ].find((n) => getEntry(n)?.opcode === applier.read)!;
       const next = applier.apply(
         structuredClone(get(readName)),
@@ -82,6 +96,10 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
         for (const item of body.params.client_list as { mac: string }[]) {
           next.client_list.find((c: { mac: string }) => c.mac === item.mac).name = "eA==";
         }
+      }
+      for (const item of (body.params as { client_list?: { mac: string }[] }).client_list ?? []) {
+        const entry = next.client_list?.find((c: { mac: string }) => c.mac === item.mac);
+        if (entry) flags.afterWrite?.(entry);
       }
       state.set(readName, next);
     },
@@ -98,6 +116,8 @@ beforeEach(() => {
     lockNeverClosedCutoffMs: 10,
     lockedPortProbeGapMs: 5,
     minRequestGapMs: 0,
+    removeReadbackSettleMs: 5,
+    missingKeyReadbackSettleMs: 5,
   });
 });
 afterEach(() => {
@@ -240,7 +260,7 @@ describe("rename", () => {
 describe("device type", () => {
   it("is refused in the normal path: the shape is inferred", async () => {
     const { api, deco } = await mk();
-    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "tv" });
+    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "pc" });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
     expect(deco.sent).toEqual([]);
@@ -942,9 +962,373 @@ describe("with the app's own gate (nothing below m4-verified)", () => {
     expect(deco.sent).toHaveLength(6);
 
     const sentBefore = deco.sent.length;
-    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "tv" });
+    const res = await post(api, `/api/clients/${OFFLINE}/type`, { type: "pc" });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "unverified_shape" });
     expect(deco.sent).toHaveLength(sentBefore);
+  });
+});
+
+// --- settings and removal (docs/protocol/clients.md sections 9-13) ---
+
+const WIFI = "MAC-00000012"; // online phone, 192.168.68.100, on node 4 over 5 GHz
+const NODE = "DEC0DE0000000000000000000000000000000004";
+const BLOCKED = "MAC-00000010";
+
+// The feature actions as the live script runs them: the inferred shapes allowed.
+async function actions(opts: Parameters<typeof mk>[0] = {}) {
+  const m = await mk(opts);
+  const deps: ActionDeps = {
+    reads: createReads({ port: m.deco.port, session: stubSession() }),
+    gate: m.gate,
+    db: t.db,
+    host: () => ({ macs: new Set(), ips: new Set([HOST_IP]) }),
+    verifiedShapes: true,
+  };
+  const entry = (mac: string) =>
+    m.deco.get("CLIENT_LIST_GET").client_list.find((c: { mac: string }) => c.mac === mac);
+  return { ...m, deps, entry };
+}
+const who = { requesterIp: "127.0.0.1" };
+const finish = async (started: Started) => {
+  if (!started.ok) throw new Error(`refused: ${started.reason} ${started.error}`);
+  const [job] = await started.finished;
+  return job!;
+};
+const why = (started: Started) => (started.ok ? "started" : started.reason);
+
+describe("client settings from the panel", () => {
+  it.each([
+    [`/api/clients/${WIFI}/mesh`, { enabled: false }],
+    [`/api/clients/${WIFI}/isolation`, { enabled: true }],
+    [`/api/clients/${WIFI}/link`, { node: NODE, band: null, confirm: "pin" }],
+    [`/api/clients/${OFFLINE}/remove`, undefined],
+    ["/api/offline-clients/clear", { confirm: "clear" }],
+    ["/api/client-isolation", { enabled: true }],
+  ])("%s is refused: the shape is inferred", async (path, body) => {
+    const { api, deco } = await mk({ production: true });
+    const res = await post(api, path, body);
+    expect(res.status).toBe(409);
+    expect((await refusal(res)).reason).toBe("unverified_shape");
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("shows each setting read-only with the reason", async () => {
+    const { api } = await mk();
+    const detail = clientDetailViewSchema.parse(await (await api(`/api/clients/${WIFI}`)).json());
+    const { type, mesh, isolation, link } = detail.settings;
+    for (const s of [type, mesh!, isolation!, link!]) {
+      expect(s.writable).toEqual({ ok: false, reason: expect.stringMatching(/verified/i) });
+    }
+    const view = await (await api("/api/client-isolation")).json();
+    expect(view).toMatchObject({ writable: { ok: false }, clearAll: { writable: { ok: false } } });
+  });
+
+  it("the app's own gate refuses every body, whatever built it", async () => {
+    const { gate, deco, entry } = await actions({ production: true });
+    const e = entry(WIFI);
+    const pin = { band_auto: true, device_auto: false, device_id: NODE };
+    const specs = [
+      ["CLIENT_LIST_SET", buildIsolation(e, true)],
+      ["CLIENT_LIST_SET", buildMesh(e, false)],
+      ["CLIENT_LIST_SET", buildLink(e, pin)],
+      ["CLIENT_ISOLATION_SET", buildGlobalIsolation(true)],
+      ["CLIENT_LIST_REMOVE", buildRemove([OFFLINE])],
+    ] as const;
+    for (const [write, body] of specs) {
+      let job;
+      try {
+        job = await gate.submit({
+          area: "clients",
+          write,
+          read: write === "CLIENT_ISOLATION_SET" ? "CLIENT_ISOLATION_GET" : "CLIENT_LIST_GET",
+          body,
+          paths: [],
+          confirm: "pin",
+        }).finished;
+      } catch (err) {
+        expect(err).toMatchObject({ reason: "unverified" });
+        continue;
+      }
+      expect(job.state).toBe("failed");
+    }
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses this device, the panel host, a Deco unit and the gateway", async () => {
+    for (const opts of [
+      { requesterIp: "192.168.68.100" },
+      { host: { macs: new Set(["mac00000012"]), ips: new Set<string>() } },
+    ]) {
+      const { deps, deco } = await actions();
+      const host = () => ({
+        macs: opts.host?.macs ?? new Set<string>(),
+        ips: new Set([HOST_IP]),
+      });
+      const me = { requesterIp: opts.requesterIp ?? "127.0.0.1" };
+      const d = { ...deps, host };
+      const refused = [
+        await setClientIsolation(d, me, { mac: WIFI, enabled: true }),
+        await setClientMesh(d, me, { mac: WIFI, enabled: false }),
+        await setLinkPriority(d, me, { mac: WIFI, node: NODE, band: null, confirm: "pin" }),
+      ].map(why);
+      expect(refused).toEqual(Array(3).fill(opts.host ? "panel_host" : "self"));
+      expect(deco.sent).toEqual([]);
+    }
+  });
+
+  it("refuses a setting for a Deco unit or the gateway", async () => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+      client_list: Record<string, unknown>[];
+    };
+    const devices = structuredClone(fixtures.reads.get(0x400f)) as {
+      device_list: { mac: string }[];
+    };
+    const wifi = clients.client_list.find((c) => c.mac === WIFI)!;
+    wifi.mac = devices.device_list[0]!.mac;
+    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+    const node = await setClientIsolation(deps, who, { mac: String(wifi.mac), enabled: true });
+    expect(why(node)).toBe("deco_node");
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("isolation and Mesh Technology send their own entry and keep the name", async () => {
+    const { deps, deco, entry } = await actions();
+    const name = entry(WIFI).name;
+    expect(
+      (await finish(await setClientIsolation(deps, who, { mac: WIFI, enabled: true }))).state,
+    ).toBe("done");
+    expect(
+      (await finish(await setClientMesh(deps, who, { mac: WIFI, enabled: false }))).state,
+    ).toBe("done");
+    expect(deco.sent.map((s) => Object.keys((s.body.params as any).client_list[0]).length)).toEqual(
+      [6, 9],
+    );
+    expect(entry(WIFI)).toMatchObject({ name, enable_isolation: true, client_mesh: false });
+  });
+
+  it("only the read-back counts: an ignored write fails and is not reported done", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.ignoreWrites = true;
+    const job = await finish(await setClientIsolation(deps, who, { mac: WIFI, enabled: true }));
+    expect(job.state).not.toBe("done");
+  });
+
+  it("a pin needs the word, a connected Deco and a band that is on; Auto needs neither", async () => {
+    const { deps, deco, entry } = await actions();
+    const pin = { mac: WIFI, node: NODE, band: "band5" as const };
+    expect(why(await setLinkPriority(deps, who, pin))).toBe("unconfirmed");
+    expect(why(await setLinkPriority(deps, who, { ...pin, node: "nope", confirm: "pin" }))).toBe(
+      "offline",
+    );
+    expect(deco.sent).toEqual([]);
+    expect((await finish(await setLinkPriority(deps, who, { ...pin, confirm: "pin" }))).state).toBe(
+      "done",
+    );
+    expect(entry(WIFI).link_priority).toEqual({
+      band_auto: false,
+      band: ["band5"],
+      device_auto: false,
+      device_id: NODE,
+    });
+    // back to Auto, even from the pinned device's own browser
+    const back = await setLinkPriority(
+      deps,
+      { requesterIp: "192.168.68.100" },
+      { mac: WIFI, node: null, band: null },
+    );
+    expect((await finish(back)).state).toBe("done");
+    expect(entry(WIFI).link_priority).toEqual({ band_auto: true, device_auto: true });
+  });
+
+  it("a pin that does not read back is never undone on its own: writes stop", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.ignoreWrites = true;
+    const job = await finish(
+      await setLinkPriority(deps, who, { mac: WIFI, node: NODE, band: null, confirm: "pin" }),
+    );
+    expect(job.state).toBe("failed");
+    expect(deco.sent).toHaveLength(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("global isolation refuses to turn on while the list holds a protected device", async () => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+      client_list: { mac: string; enable_isolation: boolean }[];
+    };
+    clients.client_list.find((c) => c.mac === WIFI)!.enable_isolation = true;
+    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+    const me = { requesterIp: "192.168.68.100" };
+    expect(why(await setGlobalIsolation(deps, me, { enabled: true }))).toBe("isolation_list");
+    expect(deco.sent).toEqual([]);
+    expect((await finish(await setGlobalIsolation(deps, who, { enabled: true }))).state).toBe(
+      "done",
+    );
+    expect(deco.sent[0]!.body).toEqual({ operation: "set", params: { enable: true } });
+  });
+
+  it("removes only offline clients that are neither blocked nor reserved", async () => {
+    const { deps, deco } = await actions();
+    expect(why(await removeClient(deps, who, { mac: WIFI }))).toBe("online");
+    expect(why(await removeClient(deps, who, { mac: BLOCKED }))).toBe("blocked");
+    expect(why(await clearOfflineClients(deps, who, { confirm: "yes" }))).toBe("unconfirmed");
+    expect(deco.sent).toEqual([]);
+    const job = await finish(await clearOfflineClients(deps, who, { confirm: "clear" }));
+    expect(job.state).toBe("done");
+    const list = (deco.sent[0]!.body.params as { client_list: { mac: string }[] }).client_list;
+    expect(list.length).toBeGreaterThan(1);
+    const macs = list.map((c) => c.mac);
+    expect(macs).toContain(OFFLINE);
+    expect(macs).not.toContain(BLOCKED);
+    expect(macs).not.toContain(WIFI);
+    for (const r of deco.get("IP_RESERVATION_LIST_GET").reservation_list) {
+      expect(macs).not.toContain(r.mac);
+    }
+  });
+
+  it("the gate itself refuses to remove an online or blocked client", async () => {
+    const { gate, deco } = await actions();
+    for (const mac of [WIFI, BLOCKED]) {
+      const job = await gate.submit({
+        area: "clients",
+        write: "CLIENT_LIST_REMOVE",
+        read: "CLIENT_LIST_GET",
+        body: buildRemove([mac]),
+        paths: [],
+      }).finished;
+      expect(job.state).toBe("failed");
+    }
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("a removal has no undo: one that does not take stops writes, with one send", async () => {
+    const { deps, gate, deco } = await actions();
+    expect(() =>
+      gate.submit({
+        area: "clients",
+        write: "CLIENT_LIST_REMOVE",
+        read: "CLIENT_LIST_GET",
+        body: buildRemove([OFFLINE]),
+        paths: [],
+        restore: () => buildRemove([OFFLINE]),
+      }),
+    ).toThrow(expect.objectContaining({ reason: "bad_spec" }));
+    deco.flags.ignoreWrites = true;
+    const job = await finish(await removeClient(deps, who, { mac: OFFLINE }));
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/still/i);
+    expect(deco.sent).toHaveLength(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+});
+
+describe("read-backs that lose or change other keys", () => {
+  it("Mesh Technology: a device that drops off is 'could not verify', with nothing sent back", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.afterWrite = (e) => {
+      delete e.client_mesh;
+      e.online = false;
+    };
+    const job = await finish(await setClientMesh(deps, who, { mac: WIFI, enabled: false }));
+    expect(job.state).toBe("failed");
+    expect(job.error).toContain("could not verify:");
+    expect(deco.sent).toHaveLength(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+    // re-read before giving up
+    expect(deco.reads.filter((r) => r === "CLIENT_LIST_GET").length).toBeGreaterThan(3);
+  });
+
+  it("Specified Connection: a missing link_priority counts as Auto only when Auto was sent", async () => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+      client_list: Record<string, unknown>[];
+    };
+    clients.client_list.find((c) => c.mac === WIFI)!.link_priority = {
+      band_auto: true,
+      device_auto: false,
+      device_id: NODE,
+    };
+    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+    deco.flags.afterWrite = (e) => {
+      delete e.link_priority;
+      delete e.client_mesh; // gone with the connection: not a change
+    };
+    const auto = await setLinkPriority(deps, who, { mac: WIFI, node: null, band: null });
+    expect((await finish(auto)).state).toBe("done");
+  });
+
+  it("Specified Connection: a pin that reads back without link_priority fails", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.afterWrite = (e) => {
+      delete e.link_priority;
+    };
+    const req = { mac: WIFI, node: NODE, band: null, confirm: "pin" };
+    const job = await finish(await setLinkPriority(deps, who, req));
+    expect(job.error).toContain("could not verify:");
+    expect(deco.sent).toHaveLength(1);
+  });
+
+  it("Specified Connection: another setting changing with it fails the job", async () => {
+    const { deps, deco } = await actions();
+    deco.flags.afterWrite = (e) => void (e.enable_isolation = true);
+    const req = { mac: WIFI, node: NODE, band: null, confirm: "pin" };
+    expect((await finish(await setLinkPriority(deps, who, req))).state).toBe("failed");
+  });
+
+  it.each([
+    [false, "failed"],
+    [true, "done"],
+  ])("remain_time is held only with priority off (priority %s)", async (priority, state) => {
+    const clients = structuredClone(fixtures.reads.get(0x4012)) as {
+      client_list: Record<string, unknown>[];
+    };
+    clients.client_list.find((c) => c.mac === WIFI)!.enable_priority = priority;
+    const { deps, deco } = await actions({ initial: { CLIENT_LIST_GET: clients } });
+    deco.flags.afterWrite = (e) => void (e.remain_time = 77);
+    const job = await finish(await setClientIsolation(deps, who, { mac: WIFI, enabled: true }));
+    expect(job.state === "done" ? "done" : "failed").toBe(state);
+  });
+
+  it("a removed device that reconnected does not fail the job, and the audit says so", async () => {
+    const { deps, deco } = await actions();
+    const entry = structuredClone(
+      deco.get("CLIENT_LIST_GET").client_list.find((c: { mac: string }) => c.mac === OFFLINE),
+    );
+    const write = deco.port.write.bind(deco.port);
+    deco.port.write = async (name, body, opts) => {
+      await write(name, body, opts);
+      deco.get("CLIENT_LIST_GET").client_list.push({ ...entry, online: true });
+    };
+    const job = await finish(await removeClient(deps, who, { mac: OFFLINE }));
+    expect(job.state).toBe("done");
+    // ... but it is no evidence that the removal works
+    expect(job.error).toMatch(/^unproven: /);
+    expect(JSON.stringify(auditRepo.list(t.db, { limit: 5 }))).toContain("reconnected");
+  });
+
+  it("promoting a single removal never enables Clear All", async () => {
+    const entry = getEntry("CLIENT_LIST_REMOVE") as { grade: string };
+    const grades = CLIENT_REMOVE_GRADES as { one: string };
+    entry.grade = grades.one = "m4-verified";
+    try {
+      const { api, gate } = await mk({ production: true });
+      const view = await (await api("/api/client-isolation")).json();
+      expect(view).toMatchObject({ clearAll: { writable: { ok: false } } });
+      const res = await post(api, "/api/offline-clients/clear", { confirm: "clear" });
+      expect((await refusal(res)).reason).toBe("unverified_shape");
+      const spec = (macs: string[]) => ({
+        area: "clients",
+        write: "CLIENT_LIST_REMOVE",
+        read: "CLIENT_LIST_GET",
+        body: buildRemove(macs),
+        paths: [],
+        confirm: "clear",
+      });
+      expect(() => gate.check(spec([OFFLINE]))).not.toThrow();
+      expect(() => gate.check(spec([OFFLINE, "MAC-00000011"]))).toThrow(
+        expect.objectContaining({ reason: "unverified" }),
+      );
+    } finally {
+      entry.grade = grades.one = "inferred";
+    }
   });
 });

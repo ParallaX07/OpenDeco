@@ -1,4 +1,5 @@
-// Client writes: rename, device type, block, unblock and address reservations.
+// Client writes: rename, device type, block, unblock and address reservations
+// (isolation, Mesh Technology, Specified Connection and remove: settings.ts).
 // Every one is a single gate job with a read-back (the entry selected by MAC,
 // so a reordered list cannot fail it) and a restore body. Bodies:
 // docs/protocol/clients.md. The block guard and reservation checks run first.
@@ -12,7 +13,6 @@ import {
   blockedListResultSchema,
   reservationListResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
-import { CLIENT_TYPE_WIRE } from "../../../shared/schemas/clients.ts";
 import type { Db } from "../../db/client.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
@@ -38,6 +38,7 @@ import {
 import {
   addReservationGuard,
   blockGuard,
+  changeGuard,
   checkReservationIp,
   localHostIdentity,
   reservationGuard,
@@ -52,14 +53,15 @@ export type ActionDeps = {
   gate: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
   // The panel host's own MACs and IPs, read per request; the OS's by default.
   host?: HostSource;
-  // The device-type shape is inferred (no upstream has sent it). Only the live
-  // script, with explicit approval, sets this; no route does.
+  // The device-type, isolation, Mesh Technology, Specified Connection and remove
+  // shapes are inferred (none has run on our M4). Only the live script, with the
+  // user's go-ahead, sets this; no route does.
   verifiedShapes?: boolean;
 };
 // requesterMac: from the panel host's ARP table, when the socket address is there.
 export type Who = { requesterIp: string | undefined; requesterMac?: string };
 
-const refuse = (kind: "invalid" | "conflict", error: string, reason: string): Started => ({
+export const refuse = (kind: "invalid" | "conflict", error: string, reason: string): Started => ({
   ok: false,
   kind,
   error,
@@ -72,7 +74,7 @@ function fromGate(err: unknown): Started {
 }
 
 // Refuses before any router read when the area is off or writes are stopped.
-function preflight(deps: ActionDeps, area: string): Started | undefined {
+export function preflight(deps: ActionDeps, area: string): Started | undefined {
   try {
     deps.gate.preflight?.(area);
   } catch (err) {
@@ -85,9 +87,10 @@ const WATCHED = [
   "BLOCKED_LIST_GET",
   "IP_RESERVATION_LIST_GET",
   "CLIENT_LEASE_GET",
+  "CLIENT_ISOLATION_GET",
 ];
 
-function submit(deps: ActionDeps, spec: WriteSpec): Started {
+export function submit(deps: ActionDeps, spec: WriteSpec): Started {
   try {
     const s = deps.gate.submit(spec);
     const finished = s.finished
@@ -100,7 +103,7 @@ function submit(deps: ActionDeps, spec: WriteSpec): Started {
 }
 
 // The lists are read fresh before a write is built (the gate snapshots again).
-async function freshContext(deps: ActionDeps, who: Who) {
+export async function freshContext(deps: ActionDeps, who: Who) {
   deps.reads.invalidate(...WATCHED);
   return loadContext(deps.reads, {
     requesterIp: who.requesterIp,
@@ -109,12 +112,13 @@ async function freshContext(deps: ActionDeps, who: Who) {
   });
 }
 
-const notFound = () => refuse("conflict", "That device is not in the Deco's list.", "not_found");
+export const notFound = () =>
+  refuse("conflict", "That device is not in the Deco's list.", "not_found");
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
 // --- rename and device type (CLIENT_LIST_SET) ---
 
-const entryAt = (mac: string) => (snapshot: unknown) => {
+export const entryAt = (mac: string) => (snapshot: unknown) => {
   const list = (snapshot as { client_list?: { mac?: string }[] }).client_list ?? [];
   const entry = list.find((c) => c.mac === mac);
   if (!entry) throw new GateRefusedError("bad_spec", "the client is not in the snapshot");
@@ -170,7 +174,9 @@ export async function renameClient(
 export async function setClientType(
   deps: ActionDeps,
   who: Who,
-  req: { mac: string; type: (typeof CLIENT_TYPE_WIRE)[number] },
+  req: { mac: string; type: string },
+  // `writeBack` is for the live script: it sends the current type again.
+  opts: { writeBack?: boolean } = {},
 ): Promise<Started> {
   // ceiling: inferred shape (docs/protocol/clients.md section 2): refused until
   // the live script has run it on the M4 and the grade is promoted.
@@ -189,7 +195,12 @@ export async function setClientType(
   if (entry.client_type === undefined) {
     return refuse("conflict", "The Deco did not report this device's type.", "unsupported");
   }
-  if (entry.client_type === req.type)
+  const why = changeGuard(
+    { mac: entry.mac, ip: entry.online && entry.ip ? entry.ip : null },
+    ctx.guard,
+  );
+  if (why) return refuse("conflict", why.message, why.reason);
+  if (entry.client_type === req.type && !opts.writeBack)
     return refuse("invalid", "That is already its type.", "unchanged");
   const at = `client_list.[mac=${entry.mac}].client_type`;
   // The body echoes name, space_id and enable_priority: a side effect on any of

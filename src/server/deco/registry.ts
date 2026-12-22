@@ -48,7 +48,9 @@ export type RegistryEntry = {
   rollback?: boolean;
   // Writes only. "reboot": the write changes no setting, so there is nothing to read back or
   // restore. The gate sends it once, never resends, and judges it by the node list (jobs.ts).
-  effect?: "reboot";
+  // "remove": entries are deleted for good, so there is no undo. The gate sends it once and
+  // judges it by its own reads: the entries are gone and the other lists did not change.
+  effect?: "reboot" | "remove";
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -97,6 +99,7 @@ const write = (
     reads: readonly string[];
     confirm?: string;
     rollback?: boolean;
+    effect?: "reboot" | "remove";
   },
   grade: Grade = "upstream-verified",
 ): RegistryEntry => ({
@@ -110,6 +113,7 @@ const write = (
   snapshotReads: meta.reads,
   ...(meta.confirm && { confirmWord: meta.confirm }),
   ...(meta.rollback && { rollback: true }),
+  ...(meta.effect && { effect: meta.effect }),
 });
 
 // Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
@@ -482,7 +486,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     confirm: "wifi",
   }),
   // m4-verified 2026-12-09 (jobs 17-20, docs/capabilities.md). CLIENT_LIST_SET's
-  // grade covers the rename shape only; the feature refuses the device-type shape.
+  // grade covers the rename shape only: every other shape is graded in gate/clientBody.ts.
   write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }, "m4-verified"),
   write(
     "CLIENT_LIST_BLOCK",
@@ -495,6 +499,25 @@ export const REGISTRY: readonly RegistryEntry[] = [
     0x4019,
     { area: "clients", reads: ["BLOCKED_LIST_GET"] },
     "m4-verified",
+  ),
+  // Global device isolation, the master switch of the per-client flags (clients.md section 12).
+  write(
+    "CLIENT_ISOLATION_SET",
+    0x4303,
+    { area: "clients", reads: ["CLIENT_ISOLATION_GET", "CLIENT_LIST_GET"] },
+    "inferred",
+  ),
+  // Removes offline clients for good (clients.md section 13): no undo exists.
+  write(
+    "CLIENT_LIST_REMOVE",
+    0x4090,
+    {
+      area: "clients",
+      disruptive: true,
+      effect: "remove",
+      reads: ["CLIENT_LIST_GET", "BLOCKED_LIST_GET", "IP_RESERVATION_LIST_GET", "OWNER_LIST_GET"],
+    },
+    "inferred",
   ),
   write("AUTO_LED_SET", 0x401b, { area: "led", reads: ["AUTO_LED_GET"] }, "m4-verified"),
   write(

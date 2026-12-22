@@ -248,6 +248,18 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
       }),
     }),
   },
+  // CLIENT_ISOLATION_SET: the master switch.
+  0x4303: { read: 0x4302, apply: (cur, p) => ({ ...cur, enable: p.enable }) },
+  // CLIENT_LIST_REMOVE: the named entries are gone.
+  0x4090: {
+    read: 0x4012,
+    apply: (cur, p) => ({
+      ...cur,
+      client_list: listOf(cur, "client_list").filter(
+        (c) => !(p.client_list as Rows).some((e) => e.mac === c.mac),
+      ),
+    }),
+  },
   // CLIENT_LIST_BLOCK / BLOCKED_LIST_UNBLOCK
   0x4017: {
     read: 0x4018,

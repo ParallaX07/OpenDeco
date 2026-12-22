@@ -174,8 +174,8 @@ describe("read coalescing", () => {
     await api("/api/overview");
     await api("/api/clients/MAC-00000012");
     expect([...counts.values()].every((n) => n === 1)).toBe(true);
-    // overview and client reads, plus the detail's blocked, reservation, LAN, DHCP, lease and QoS reads.
-    expect(total()).toBe(12);
+    // overview and client reads, plus the detail's blocked, reservation, LAN, DHCP, lease, QoS and Wi-Fi reads.
+    expect(total()).toBe(13);
 
     // Past the fast window the fast reads refresh once; the slow IPV4_GET does not.
     advance(limits.fastPollMs + 1);

@@ -25,23 +25,23 @@ import { useWritesOn } from "@/hooks/useWritesOn";
 import { Card, ChoiceRow, SectionLabel } from "@/features/ipv6/rows";
 import { toastFirstFieldError } from "@/lib/forms";
 import { ConfirmDialog, FormDialog } from "./dialogs";
-import { TYPE_LABEL } from "./clientUi";
+import { ClientSettingsRows, RemoveClientCard, type SettingsHandlers } from "./ClientSettingsRows";
 import { ReservationDialog, type ReservationTarget } from "./ReservationDialog";
 import {
   useAddReservation,
   useBlock,
   useClientDetail,
   useEditReservation,
+  useRemoveClient,
   useRemoveReservation,
   useRename,
   useSaveMeta,
+  useSetIsolation,
+  useSetLink,
+  useSetMesh,
+  useSetType,
   useUnblock,
 } from "./useClientActions";
-
-// The device-type write has no verified body shape yet (the server refuses it),
-// so the row shows the current type and says why it cannot change.
-export const TYPE_UNAVAILABLE =
-  "Changing the device type is not available yet: it is not verified.";
 
 export function priorityNote(p: ClientDetailView["priority"]): string {
   return p.qosReady === false
@@ -151,7 +151,7 @@ function MetaForm(p: {
   );
 }
 
-export type ClientActionHandlers = {
+export type ClientActionHandlers = SettingsHandlers & {
   rename: (name: string) => void;
   block: () => void;
   unblock: () => void;
@@ -192,15 +192,13 @@ export function ClientActionsView(p: {
           disabled={off}
           onClick={() => setRenaming(true)}
         />
-        <Item size="row" className="justify-between gap-4 text-ink-muted">
-          <ItemContent className="min-w-0 gap-0">
-            <ItemTitle className="line-clamp-none text-base">Device type</ItemTitle>
-            <ItemDescription className="line-clamp-none text-[13px]">
-              {TYPE_UNAVAILABLE}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions className="text-sm">{TYPE_LABEL[client.type]}</ItemActions>
-        </Item>
+        <ClientSettingsRows
+          name={client.name}
+          settings={detail.settings}
+          writesOn={writesOn}
+          pending={pending}
+          on={on}
+        />
         <Item size="row" className="justify-between gap-4 text-ink-muted">
           <ItemContent className="min-w-0 gap-0">
             <ItemTitle className="line-clamp-none text-base">High Priority</ItemTitle>
@@ -301,6 +299,16 @@ export function ClientActionsView(p: {
         </Item>
       </Card>
 
+      {detail.settings.remove ? (
+        <RemoveClientCard
+          name={client.name}
+          remove={detail.settings.remove}
+          writesOn={writesOn}
+          pending={pending}
+          onRemove={on.remove}
+        />
+      ) : null}
+
       <SectionLabel>Only in this panel</SectionLabel>
       <p className="px-1 text-[13px] text-ink-muted">
         An alias, notes and tags are kept in this panel only. They are never sent to the Deco.
@@ -380,7 +388,25 @@ export function ClientActions({ client }: { client: ClientView }) {
   const edit = useEditReservation();
   const remove = useRemoveReservation();
   const meta = useSaveMeta(client.mac);
-  const pending = [rename, block, unblock, add, edit, remove, meta].some((m) => m.isPending);
+  const type = useSetType();
+  const mesh = useSetMesh();
+  const isolation = useSetIsolation();
+  const link = useSetLink();
+  const drop = useRemoveClient();
+  const pending = [
+    rename,
+    block,
+    unblock,
+    add,
+    edit,
+    remove,
+    meta,
+    type,
+    mesh,
+    isolation,
+    link,
+    drop,
+  ].some((m) => m.isPending);
   if (isPending) return <ActionsSkeleton />;
   if (!detail) return null;
   const { mac } = client;
@@ -398,6 +424,11 @@ export function ClientActions({ client }: { client: ClientView }) {
         reserve: (t, ip) => (t.kind === "edit" ? edit : add).mutate({ mac, ip }),
         removeReservation: () => remove.mutate({ mac }),
         saveMeta: (m) => meta.mutate(m),
+        setType: (v) => type.mutate({ mac, type: v }),
+        setMesh: (enabled) => mesh.mutate({ mac, enabled }),
+        setIsolation: (enabled) => isolation.mutate({ mac, enabled }),
+        setLink: (v) => link.mutate({ mac, ...v }),
+        remove: () => drop.mutate({ mac }),
       }}
     />
   );

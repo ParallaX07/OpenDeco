@@ -14,11 +14,13 @@ import { decodeText } from "../decode.ts";
 import { findBlocked, findReservation, type ClientsContext } from "./context.ts";
 import { mapClientType } from "./clients.ts";
 import { addReservationGuard, blockGuard, reservationGuard } from "./guard.ts";
+import { clientSettings, type LinkChoices } from "./settings.ts";
 
 export function detailExtras(
   db: Db,
   ctx: ClientsContext,
   client: ClientView,
+  links: LinkChoices,
 ): Omit<ClientDetailView, "client" | "readAt" | "stale"> {
   const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
   const blocked = findBlocked(ctx, client.mac) !== undefined;
@@ -51,6 +53,7 @@ export function detailExtras(
     canAddReservation:
       addReservationGuard({ mac: client.mac, ip: currentIp ?? "" }, currentIp, ctx.guard) === null,
     canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
+    settings: clientSettings(ctx, client.mac, links),
   };
 }
 

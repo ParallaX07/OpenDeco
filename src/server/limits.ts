@@ -269,6 +269,15 @@ const values = {
   // "Release for the app" pauses the panel's polling and logins for this long.
   releaseForAppPauseMs: 10 * MINUTE,
 
+  // A client write whose key or entry is missing from the read-back (the device dropped off)
+  // is read again this often before the job ends "could not verify".
+  missingKeyReadbackTries: 3,
+  missingKeyReadbackSettleMs: 5 * SECOND,
+  // CLIENT_LIST_REMOVE has no restore, only a check: how often the client list is re-read
+  // before the removal is called failed (writes then stop), and the wait between reads.
+  removeReadbackTries: 4,
+  removeReadbackSettleMs: 5 * SECOND,
+
   // --- Watching a satellite reboot (docs/protocol/nodes.md) ---
   // The node list is read at the fast loop's floor, never faster.
   rebootWatchPollMs: 30 * SECOND,

@@ -23,6 +23,15 @@ import {
 } from "./nodeBody.ts";
 import { LAN_SHAPE_GRADES, classifyDhcpParams, classifyLanIpParams } from "./lanBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
+import {
+  CLIENT_REMOVE_GRADES,
+  CLIENT_SHAPE_GRADES,
+  removeShape,
+  classifyClient,
+  clientWord,
+  isolationProblem,
+  removeProblem,
+} from "./clientBody.ts";
 
 export type GateRefusal =
   | "area_off"
@@ -143,6 +152,19 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
   // Node writes: each body is one whole template (gate/nodeBody.ts), whatever the caller allows.
   const schedule =
     entry.name === "REBOOT_SCHEDULE_SET" ? classifySchedule(input.params) : undefined;
+  // Client writes: each body is one whole template (gate/clientBody.ts).
+  const client = entry.name === "CLIENT_LIST_SET" ? classifyClient(input.params) : undefined;
+  const clientProblem =
+    client?.kind === "refused"
+      ? client.why
+      : entry.name === "CLIENT_ISOLATION_SET"
+        ? isolationProblem(input.params)
+        : entry.name === "CLIENT_LIST_REMOVE"
+          ? removeProblem(input.params)
+          : null;
+  if (clientProblem) {
+    throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${clientProblem}`);
+  }
   const nodeProblem =
     entry.name === "NICKNAME_SET"
       ? nicknameProblem(input.params)
@@ -160,6 +182,26 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       "unverified",
       `"${entry.name}" is ${entry.grade}, below m4-verified`,
     );
+  }
+  if (
+    client?.kind === "ok" &&
+    !client.shapes.some((s) => CLIENT_SHAPE_GRADES[s] === "m4-verified") &&
+    !input.allowUnverified
+  ) {
+    throw new GateRefusedError(
+      "unverified",
+      `${entry.name} shape ${client.shapes.join(", ")} is below m4-verified`,
+    );
+  }
+  if (entry.name === "CLIENT_LIST_REMOVE" && !input.allowUnverified) {
+    const shape = removeShape(input.params);
+    if (CLIENT_REMOVE_GRADES[shape] !== "m4-verified") {
+      throw new GateRefusedError("unverified", `${entry.name} shape ${shape} is below m4-verified`);
+    }
+  }
+  const word = clientWord(entry.name, input.params);
+  if (word && input.confirm !== word) {
+    throw new GateRefusedError("unconfirmed", `type the confirmation word "${word}"`);
   }
   if (
     schedule?.kind === "ok" &&

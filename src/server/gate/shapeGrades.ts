@@ -3,6 +3,13 @@
 // again, so promoting an entry grade alone can never let an unverified shape
 // through. Pure; it reads the body only.
 
+import {
+  CLIENT_REMOVE_GRADES,
+  CLIENT_SHAPE_GRADES,
+  classifyClient,
+  removeProblem,
+  removeShape,
+} from "./clientBody.ts";
 import { classifyIpv4Params, weakIpv4Shapes } from "./ipv4Body.ts";
 import { weakIpv6Shapes } from "./ipv6Body.ts";
 import { SCHEDULE_SHAPE_GRADES, classifySchedule, possibleScheduleShapes } from "./nodeBody.ts";
@@ -30,6 +37,19 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
   if (advanced) {
     if (advanced.kind === "refused") return `${name} body refused: ${advanced.why}`;
     return weak(advanced.shapes.filter((x) => ADVANCED_SHAPE_GRADES[x] !== "m4-verified"));
+  }
+  if (name === "CLIENT_LIST_SET") {
+    const cls = classifyClient(params);
+    if (cls.kind === "refused") return `${name} body refused: ${cls.why}`;
+    // A rename and a type change share their keys, so the body alone passes while either is
+    // verified. The gate's fresh-read check (checkClientState, jobs.ts) is what separates them.
+    return weak(cls.shapes.some((x) => CLIENT_SHAPE_GRADES[x] === "m4-verified") ? [] : cls.shapes);
+  }
+  if (name === "CLIENT_LIST_REMOVE") {
+    const why = removeProblem(params);
+    if (why) return `${name} body refused: ${why}`;
+    const shape = removeShape(params);
+    return weak(CLIENT_REMOVE_GRADES[shape] === "m4-verified" ? [] : [shape]);
   }
   if (name === "IPV4_SET") {
     const cls = classifyIpv4Params(params);

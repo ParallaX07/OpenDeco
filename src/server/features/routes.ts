@@ -14,6 +14,7 @@ import { loadContext } from "./clients/context.ts";
 import { localHostIdentity, type HostSource } from "./clients/guard.ts";
 import type { NeighbourMac } from "./clients/neighbour.ts";
 import { macKey } from "../../shared/mac.ts";
+import { loadLinkChoices } from "./clients/settings.ts";
 import { detailExtras } from "./clients/views.ts";
 import { loadClients } from "./clients/clients.ts";
 import { loadOverview } from "./overview/overview.ts";
@@ -83,7 +84,7 @@ export function mountReadRoutes(
           readAt: Math.min(readAt, ctx.meta.readAt),
           stale: stale || ctx.meta.stale,
           client,
-          ...detailExtras(db, ctx, client),
+          ...detailExtras(db, ctx, client, await loadLinkChoices(reads)),
         }),
       );
     } catch (err) {

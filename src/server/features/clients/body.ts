@@ -1,10 +1,12 @@
 // Write bodies for the client, block and reservation writes, exactly as
 // docs/protocol/clients.md gives them: the {"operation","params"} envelope, no
 // config_version, the MAC and base64 name echoed as the Deco read them.
-// Evidence: rename Atlantis (M5), block/unblock/reservations deco-local (X60),
-// device type is an inferred shape (no upstream has changed client_type).
+// Evidence: rename Atlantis (M5), block/unblock/reservations deco-local (X60);
+// device type, isolation, Mesh Technology, Specified Connection and remove are
+// inferred shapes from the app (docs/protocol/clients.md sections 2 and 9-13).
 
 import type { WriteBody } from "../../deco/port.ts";
+import { LINK_ENTRY_KEYS, type LinkPriority } from "../../gate/clientBody.ts";
 
 // The keys of a 0x4012 entry the rename echoes, each only if the read has it.
 const ECHOED = ["client_type", "enable_priority", "remain_time", "space_id"] as const;
@@ -63,4 +65,45 @@ export const buildReservationEdit = (
 export const buildReservationRemove = (mac: string): WriteBody => ({
   operation: "remove",
   params: { reservation_list: [mac] },
+});
+
+// --- settings the app sends with user_set_name_type false ---
+
+const settingBody = (
+  entry: ClientEntry,
+  keys: readonly string[],
+  over: Record<string, unknown>,
+): WriteBody => {
+  const item: Record<string, unknown> = { mac: entry.mac };
+  for (const key of keys) if (entry[key] !== undefined) item[key] = entry[key];
+  return {
+    operation: "set",
+    params: { client_list: [{ ...item, ...over, user_set_name_type: false }] },
+  };
+};
+
+// The app's list form (section 9): no name, the current priority values echoed.
+export const buildIsolation = (entry: ClientEntry, enabled: boolean): WriteBody =>
+  settingBody(entry, ["enable_priority", "remain_time", "space_id"], { enable_isolation: enabled });
+
+// Nine keys (section 11): the only one that adds owner_id.
+export const buildMesh = (entry: ClientEntry, enabled: boolean): WriteBody =>
+  settingBody(
+    entry,
+    ["name", "client_type", "owner_id", "space_id", "enable_priority", "remain_time"],
+    { client_mesh: enabled },
+  );
+
+// The whole entry the app holds, with link_priority replaced (section 10).
+export const buildLink = (entry: ClientEntry, link: LinkPriority): WriteBody =>
+  settingBody(entry, LINK_ENTRY_KEYS, { link_priority: link });
+
+export const buildGlobalIsolation = (enable: boolean): WriteBody => ({
+  operation: "set",
+  params: { enable },
+});
+
+export const buildRemove = (macs: readonly string[]): WriteBody => ({
+  operation: "remove",
+  params: { client_list: macs.map((mac) => ({ mac })) },
 });

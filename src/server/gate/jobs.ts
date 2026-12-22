@@ -65,7 +65,7 @@ import { stripSnapshotSecrets } from "./snapshotSecrets.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
-import { lanIpResultSchema } from "../../shared/schemas/routerReads.ts";
+import { clientListResultSchema, lanIpResultSchema } from "../../shared/schemas/routerReads.ts";
 import {
   DHCP_POOL_REFUSAL,
   LAN_SHAPE_GRADES,
@@ -82,6 +82,16 @@ import {
   scheduleShape,
   nicknameProblem,
 } from "./nodeBody.ts";
+import {
+  CLIENT_SHAPE_GRADES,
+  COULD_NOT_VERIFY,
+  REMOVE_UNPROVEN,
+  absentIsFine,
+  checkClientState,
+  classifyClient,
+  removeStateProblem,
+  removeTargets,
+} from "./clientBody.ts";
 import { MAIN_REBOOT_REASON, REBOOT_UNPROVEN } from "../../shared/schemas/nodes.ts";
 import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
 import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
@@ -172,6 +182,9 @@ export type WriteSpec = {
   verify?: (current: unknown) => string | null;
   // Appended to the error when this job ends failed (what state the Deco is in).
   failureNote?: string;
+  // A further check on one fresh read, after the snapshots and before anything is sent: why
+  // nothing may be sent, or null. It can only refuse. `read` is snapshotted like the others.
+  precondition?: { read: string; check: (value: unknown) => string | null };
   // The job that sends a rollback restore: names the job it undoes. Set by the
   // gate only; a restore is never watched itself.
   rollbackOf?: number;
@@ -822,6 +835,34 @@ export function createGate(deps: GateDeps): Gate {
         }
       }
     }
+    // A client that drops off stops reporting keys. Missing is not a wrong value: read again,
+    // then give up without sending anything back.
+    if (job.name === "CLIENT_LIST_SET" && !job.restoreAttempted) {
+      const params = (JSON.parse(job.requestJson) as WriteBody).params;
+      const judge = () => {
+        bad = mismatches(after, expected).filter((p) => !absentIsFine(params, current, p));
+      };
+      const missing = () => bad.length > 0 && bad.every((p) => after[p] === undefined);
+      judge();
+      for (let i = 0; i < limits.missingKeyReadbackTries && missing(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, limits.missingKeyReadbackSettleMs));
+        try {
+          current = await port.read(job.readName, { existingLinkOnly: true });
+          after = pickPaths(current, paths);
+          judge();
+        } catch {
+          break; // the last read-back decides
+        }
+      }
+      if (missing()) {
+        audit(job, "mismatch", before, after);
+        return fail(
+          job,
+          `${COULD_NOT_VERIFY}: the Deco no longer reports the setting (the device may have disconnected); nothing was restored`,
+          { stop: true, current: after },
+        );
+      }
+    }
     let customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     // A new LAN network must come with its DHCP pool and gateway: read them back too, else every
@@ -1042,10 +1083,13 @@ export function createGate(deps: GateDeps): Gate {
     let job = writeJobsRepo.get(db, id)!;
     if (!NEVER_SENT.includes(job.state)) {
       // A reboot has nothing to read back: a restart in between leaves its outcome unknown.
-      if (getEntry(job.name)?.effect === "reboot") {
-        return fail(job, "a restart interrupted the reboot job; nothing was re-sent", {
-          stop: true,
-        });
+      const effect = getEntry(job.name)?.effect;
+      if (effect) {
+        return fail(
+          job,
+          `a restart interrupted the ${effect === "reboot" ? "reboot" : "removal"} job; nothing was re-sent`,
+          { stop: true },
+        );
       }
       // A restart between the requests of one job: never assume nothing was sent.
       if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
@@ -1078,6 +1122,8 @@ export function createGate(deps: GateDeps): Gate {
         ...(entry.snapshotReads ?? []),
         ...(spec.expectedBefore ? [spec.expectedBefore.read] : []),
         ...(spec.expectedPaths ? [spec.expectedPaths.read] : []),
+        ...(spec.precondition ? [spec.precondition.read] : []),
+        ...(clientPin(job) ? ["DEVICE_LIST_GET", "WIRELESS_GET"] : []),
       ]),
     ];
     const ids: number[] = [];
@@ -1148,8 +1194,36 @@ export function createGate(deps: GateDeps): Gate {
         );
       }
     }
+    if (spec.precondition) {
+      const why = spec.precondition.check(values.get(spec.precondition.read));
+      if (why) return fail(job, `${why}; nothing sent`);
+    }
     const snapshot = values.get(job.readName);
     const paths = JSON.parse(job.pathsJson) as string[];
+    if (job.name === "CLIENT_LIST_SET") {
+      // Against the Deco's own fresh reads: only the one setting differs, and its shape's grade.
+      const state = checkClientState((JSON.parse(job.requestJson) as WriteBody).params, {
+        clients: snapshot,
+        devices: values.get("DEVICE_LIST_GET"),
+        wireless: values.get("WIRELESS_GET"),
+      });
+      if (!state.ok) return fail(job, `CLIENT_LIST_SET refused: ${state.why}; nothing sent`);
+      if (CLIENT_SHAPE_GRADES[state.shape] !== "m4-verified" && !deps.allowUnverified) {
+        return fail(job, `CLIENT_LIST_SET shape ${state.shape} is below m4-verified`);
+      }
+    }
+    if (entry.effect === "remove") {
+      // Against the Deco's own fresh reads: there is no undo, so every entry is rechecked.
+      const why = removeStateProblem(
+        removeTargets((JSON.parse(job.requestJson) as WriteBody).params),
+        {
+          clients: values.get("CLIENT_LIST_GET"),
+          blocked: values.get("BLOCKED_LIST_GET"),
+          reserved: values.get("IP_RESERVATION_LIST_GET"),
+        },
+      );
+      if (why) return fail(job, `CLIENT_LIST_REMOVE refused: ${why}; nothing sent`);
+    }
     if (job.name === "WIRELESS_SET") {
       // Against the Deco's own fresh read: both bands off, bands that differ, a
       // password on an open network, a text change while a band is off, and
@@ -1334,7 +1408,67 @@ export function createGate(deps: GateDeps): Gate {
       }
     }
     if (entry.effect === "reboot") return awaitReboot(job);
+    if (entry.effect === "remove") return confirmRemoval(job, values);
     return confirm(job, false, spec);
+  }
+
+  const clientPin = (job: WriteJobRow): boolean => {
+    if (job.name !== "CLIENT_LIST_SET") return false;
+    const cls = classifyClient((JSON.parse(job.requestJson) as WriteBody).params);
+    return cls.kind === "ok" && cls.shapes[0] === "link";
+  };
+
+  // A removal cannot be put back, so there is no restore: the job is done only when the Deco's
+  // list no longer holds any removed entry and the block, reservation and owner lists still read
+  // as they did. Anything else (no answer included) fails it and stops writes. Never resent.
+  async function confirmRemoval(
+    start: WriteJobRow,
+    before: ReadonlyMap<string, unknown>,
+  ): Promise<WriteJobRow> {
+    let job = update(start.id, { state: "verifying" });
+    const macs = removeTargets((JSON.parse(job.requestJson) as WriteBody).params);
+    let problem = "the client list could not be read back";
+    for (let i = 0; i < limits.removeReadbackTries; i++) {
+      await new Promise((resolve) => setTimeout(resolve, limits.removeReadbackSettleMs));
+      try {
+        const list = clientListResultSchema.parse(await port.read("CLIENT_LIST_GET")).client_list;
+        const listed = list.filter((c) => macs.includes(c.mac));
+        // One listed as online again has reconnected: not a failed removal, only noted.
+        const left = listed.filter((c) => c.online !== true).length;
+        const back = listed.length - left;
+        problem = left > 0 ? `${left} of ${macs.length} entries are still listed` : "";
+        if (problem) continue;
+        for (const name of [
+          "BLOCKED_LIST_GET",
+          "IP_RESERVATION_LIST_GET",
+          "OWNER_LIST_GET",
+        ] as const) {
+          if (!sameValue(await port.read(name), before.get(name))) {
+            problem = `${name} changed with the removal`;
+            break;
+          }
+        }
+        if (problem) break;
+        // Every one back in the list looks the same as a removal the Deco ignored.
+        const unproven = back === macs.length;
+        job = update(job.id, {
+          state: "done",
+          busyUntil: null,
+          ...(unproven && { error: `${REMOVE_UNPROVEN}every removed device is listed again` }),
+        });
+        const note = back > 0 ? `done: ${back} reconnected and listed again` : "done";
+        audit(job, note, { entries: macs.length }, { entries: back });
+        return job;
+      } catch (err) {
+        if (fatalWait(err)) return fail(job, err, { stop: true });
+        problem = `the client list could not be read back (${errorText(err)})`;
+      }
+    }
+    return fail(
+      job,
+      `${problem}. A removal cannot be undone: check the client list in the Deco app`,
+      { stop: true },
+    );
   }
 
   const rebootTargets = (job: WriteJobRow): string[] =>
@@ -1483,6 +1617,11 @@ export function createGate(deps: GateDeps): Gate {
   function submitNow(spec: WriteSpec): Submitted {
     const entry = policyFor(spec);
     const reboot = entry.effect === "reboot";
+    // A removal has its own check after the send, and nothing that could put it back.
+    const removal = entry.effect === "remove";
+    if (removal && (spec.restore || spec.restoreWrite || spec.leadRequests || spec.paths.length)) {
+      throw new GateRefusedError("bad_spec", "a removal takes no paths, restore or lead requests");
+    }
     // A reboot is one request with nothing to verify or restore, and never queues behind
     // another change.
     if (reboot && (spec.restore || spec.leadRequests || spec.paths.length > 0)) {
@@ -1501,7 +1640,7 @@ export function createGate(deps: GateDeps): Gate {
       typeof spec.body?.operation !== "string" ||
       typeof params !== "object" ||
       params === null ||
-      (spec.paths.length === 0 && !reboot)
+      (spec.paths.length === 0 && !reboot && !removal)
     ) {
       throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
     }

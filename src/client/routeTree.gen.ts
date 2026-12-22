@@ -21,6 +21,7 @@ import { Route as AppMoreBeamformingRouteImport } from './routes/_app.more.beamf
 import { Route as AppMoreBlockListRouteImport } from './routes/_app.more.block-list'
 import { Route as AppMoreConnectionHistoryRouteImport } from './routes/_app.more.connection-history'
 import { Route as AppMoreDdnsRouteImport } from './routes/_app.more.ddns'
+import { Route as AppMoreDeviceIsolationRouteImport } from './routes/_app.more.device-isolation'
 import { Route as AppMoreDhcpServerRouteImport } from './routes/_app.more.dhcp-server'
 import { Route as AppMoreFastRoamingRouteImport } from './routes/_app.more.fast-roaming'
 import { Route as AppMoreGuestNetworkRouteImport } from './routes/_app.more.guest-network'
@@ -101,6 +102,11 @@ const AppMoreConnectionHistoryRoute =
 const AppMoreDdnsRoute = AppMoreDdnsRouteImport.update({
   id: '/more/ddns',
   path: '/more/ddns',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreDeviceIsolationRoute = AppMoreDeviceIsolationRouteImport.update({
+  id: '/more/device-isolation',
+  path: '/more/device-isolation',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreDhcpServerRoute = AppMoreDhcpServerRouteImport.update({
@@ -217,6 +223,7 @@ export interface FileRoutesByFullPath {
   '/more/block-list': typeof AppMoreBlockListRoute
   '/more/connection-history': typeof AppMoreConnectionHistoryRoute
   '/more/ddns': typeof AppMoreDdnsRoute
+  '/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/more/dhcp-server': typeof AppMoreDhcpServerRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
@@ -250,6 +257,7 @@ export interface FileRoutesByTo {
   '/more/block-list': typeof AppMoreBlockListRoute
   '/more/connection-history': typeof AppMoreConnectionHistoryRoute
   '/more/ddns': typeof AppMoreDdnsRoute
+  '/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/more/dhcp-server': typeof AppMoreDhcpServerRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
@@ -285,6 +293,7 @@ export interface FileRoutesById {
   '/_app/more/block-list': typeof AppMoreBlockListRoute
   '/_app/more/connection-history': typeof AppMoreConnectionHistoryRoute
   '/_app/more/ddns': typeof AppMoreDdnsRoute
+  '/_app/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/_app/more/dhcp-server': typeof AppMoreDhcpServerRoute
   '/_app/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/_app/more/guest-network': typeof AppMoreGuestNetworkRoute
@@ -320,6 +329,7 @@ export interface FileRouteTypes {
     | '/more/block-list'
     | '/more/connection-history'
     | '/more/ddns'
+    | '/more/device-isolation'
     | '/more/dhcp-server'
     | '/more/fast-roaming'
     | '/more/guest-network'
@@ -353,6 +363,7 @@ export interface FileRouteTypes {
     | '/more/block-list'
     | '/more/connection-history'
     | '/more/ddns'
+    | '/more/device-isolation'
     | '/more/dhcp-server'
     | '/more/fast-roaming'
     | '/more/guest-network'
@@ -387,6 +398,7 @@ export interface FileRouteTypes {
     | '/_app/more/block-list'
     | '/_app/more/connection-history'
     | '/_app/more/ddns'
+    | '/_app/more/device-isolation'
     | '/_app/more/dhcp-server'
     | '/_app/more/fast-roaming'
     | '/_app/more/guest-network'
@@ -499,6 +511,13 @@ declare module '@tanstack/react-router' {
       path: '/more/ddns'
       fullPath: '/more/ddns'
       preLoaderRoute: typeof AppMoreDdnsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/device-isolation': {
+      id: '/_app/more/device-isolation'
+      path: '/more/device-isolation'
+      fullPath: '/more/device-isolation'
+      preLoaderRoute: typeof AppMoreDeviceIsolationRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/dhcp-server': {
@@ -654,6 +673,7 @@ interface AppRouteChildren {
   AppMoreBlockListRoute: typeof AppMoreBlockListRoute
   AppMoreConnectionHistoryRoute: typeof AppMoreConnectionHistoryRoute
   AppMoreDdnsRoute: typeof AppMoreDdnsRoute
+  AppMoreDeviceIsolationRoute: typeof AppMoreDeviceIsolationRoute
   AppMoreDhcpServerRoute: typeof AppMoreDhcpServerRoute
   AppMoreFastRoamingRoute: typeof AppMoreFastRoamingRoute
   AppMoreGuestNetworkRoute: typeof AppMoreGuestNetworkRoute
@@ -687,6 +707,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreBlockListRoute: AppMoreBlockListRoute,
   AppMoreConnectionHistoryRoute: AppMoreConnectionHistoryRoute,
   AppMoreDdnsRoute: AppMoreDdnsRoute,
+  AppMoreDeviceIsolationRoute: AppMoreDeviceIsolationRoute,
   AppMoreDhcpServerRoute: AppMoreDhcpServerRoute,
   AppMoreFastRoamingRoute: AppMoreFastRoamingRoute,
   AppMoreGuestNetworkRoute: AppMoreGuestNetworkRoute,

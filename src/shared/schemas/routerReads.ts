@@ -156,3 +156,6 @@ export const bandwidthResultSchema = z.looseObject({
 export const clientLeaseResultSchema = z.looseObject({
   client_lease: z.array(z.looseObject({ mac: z.string(), ip: z.string() })).default([]),
 });
+
+// CLIENT_ISOLATION_GET (0x4302).
+export const clientIsolationResultSchema = z.looseObject({ enable: z.boolean() });

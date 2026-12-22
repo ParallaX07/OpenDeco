@@ -5,6 +5,7 @@ import {
   blockedViewSchema,
   clientDetailViewSchema,
   deviceMetaSchema,
+  type LinkPriorityRequest,
   reservationViewSchema,
   type DeviceMeta,
 } from "@shared/schemas/clients";
@@ -87,6 +88,38 @@ export const useEditReservation = () =>
 export const useRemoveReservation = () =>
   usePost<Mac>(
     () => "/api/reservations/remove",
+    (v) => v,
+  );
+
+export const useSetType = () =>
+  usePost<Mac & { type: string }>(
+    (v) => `/api/clients/${enc(v.mac)}/type`,
+    (v) => ({ type: v.type }),
+  );
+export const useSetMesh = () =>
+  usePost<Mac & { enabled: boolean }>(
+    (v) => `/api/clients/${enc(v.mac)}/mesh`,
+    (v) => ({ enabled: v.enabled }),
+  );
+export const useSetIsolation = () =>
+  usePost<Mac & { enabled: boolean }>(
+    (v) => `/api/clients/${enc(v.mac)}/isolation`,
+    (v) => ({ enabled: v.enabled }),
+  );
+export const useSetLink = () =>
+  usePost<Mac & LinkPriorityRequest>(
+    (v) => `/api/clients/${enc(v.mac)}/link`,
+    ({ node, band, confirm }) => ({ node, band, confirm }),
+  );
+export const useRemoveClient = () => usePost<Mac>((v) => `/api/clients/${enc(v.mac)}/remove`);
+export const useGlobalIsolation = () =>
+  usePost<{ enabled: boolean }>(
+    () => "/api/client-isolation",
+    (v) => v,
+  );
+export const useClearOffline = () =>
+  usePost<{ confirm: string }>(
+    () => "/api/offline-clients/clear",
     (v) => v,
   );
 

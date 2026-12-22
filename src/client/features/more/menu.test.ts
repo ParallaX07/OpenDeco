@@ -58,6 +58,7 @@ describe("more menu", () => {
       "internet-ipv4",
       "internet-ipv6",
       "block-list",
+      "device-isolation",
       "network-diagnostics",
       "connection-history",
       "advanced",

@@ -60,15 +60,16 @@ export const clientNameSchema = z
   .refine((v) => new TextEncoder().encode(v).length <= CLIENT_NAME_MAX_BYTES, "Name is too long")
   .refine((v) => !CONTROL_CHARS.test(v), "Name has control characters");
 
-// Wire `client_type` values seen in reads (docs/protocol/clients.md). The
-// device-type write is an inferred shape: only these are ever offered.
+// The `client_type` values of the app's own picker (docs/protocol/clients.md
+// section 2; never `tv`). The device-type write is an inferred shape.
 export const CLIENT_TYPE_WIRE = [
   "phone",
   "pc",
-  "iot_device",
-  "entertainment",
+  "laptop",
   "tablet",
-  "tv",
+  "entertainment",
+  "printer",
+  "iot_device",
   "other",
 ] as const;
 export const clientRenameRequestSchema = z.object({ name: clientNameSchema });
@@ -118,6 +119,67 @@ export const guardReasonSchema = z.enum([
 export type GuardReason = z.infer<typeof guardReasonSchema>;
 export const guardSchema = z.object({ reason: guardReasonSchema, message: z.string() });
 
+// --- Client settings: isolation, Mesh Technology, Specified Connection, remove ---
+
+// Typed words for a Specified Connection pin and for removing several clients.
+export const PIN_CONFIRM = "pin";
+export const REMOVE_ALL_CONFIRM = "clear";
+export const linkBandSchema = z.enum(["band2_4", "band5"]);
+export type LinkBand = z.infer<typeof linkBandSchema>;
+export const LINK_BAND_LABELS: Record<LinkBand, string> = { band2_4: "2.4 GHz", band5: "5 GHz" };
+
+export const clientSwitchRequestSchema = z.object({ enabled: z.boolean() });
+// null = Auto. `confirm` is the typed word, needed for anything but Auto and Auto.
+export const linkPriorityRequestSchema = z.object({
+  node: z.string().min(1).nullable(),
+  band: linkBandSchema.nullable(),
+  confirm: z.string().optional(),
+});
+export type LinkPriorityRequest = z.infer<typeof linkPriorityRequestSchema>;
+export const clearAllRequestSchema = z.object({ confirm: z.string() });
+
+const settingSchema = z.object({ ok: z.boolean(), reason: z.string().nullable() });
+
+// What each setting is now and whether the panel may change it (and why not).
+export const clientSettingsSchema = z.object({
+  type: z.object({ value: z.string().nullable(), writable: settingSchema }),
+  // null: the Deco reports no such setting for this client.
+  mesh: z.object({ enabled: z.boolean(), writable: settingSchema }).nullable(),
+  isolation: z.object({ enabled: z.boolean(), writable: settingSchema }).nullable(),
+  link: z
+    .object({
+      node: z.string().nullable(),
+      band: linkBandSchema.nullable(),
+      // Connected Decos and bands that are on: the only ones offered.
+      nodes: z.array(z.object({ id: z.string(), name: z.string() })),
+      bands: z.array(linkBandSchema),
+      // Pinning, and going back to Auto.
+      writable: settingSchema,
+      auto: settingSchema,
+    })
+    .nullable(),
+  // Offline clients only.
+  remove: settingSchema.nullable(),
+});
+export type ClientSettings = z.infer<typeof clientSettingsSchema>;
+
+// The global switch, the clients on its list, and Clear All.
+export const clientIsolationViewSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  enabled: z.boolean(),
+  devices: z.array(z.object({ mac: z.string(), name: z.string(), online: z.boolean() })),
+  // Turning it on, and off.
+  writable: settingSchema,
+  off: settingSchema,
+  clearAll: z.object({
+    // Offline clients that would be removed.
+    count: z.number().int(),
+    writable: settingSchema,
+  }),
+});
+export type ClientIsolationView = z.infer<typeof clientIsolationViewSchema>;
+
 export const clientDetailViewSchema = readMetaSchema.extend({
   client: clientViewSchema,
   blocked: z.boolean(),
@@ -140,6 +202,7 @@ export const clientDetailViewSchema = readMetaSchema.extend({
   canAddReservation: z.boolean(),
   // A reservation can be edited/removed (not the panel host or this device).
   canEditReservation: z.boolean(),
+  settings: clientSettingsSchema,
 });
 export type ClientDetailView = z.infer<typeof clientDetailViewSchema>;
 

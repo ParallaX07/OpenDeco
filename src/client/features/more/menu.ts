@@ -68,7 +68,7 @@ export const moreMenu = {
       sub("internet-ipv6", "IPv6", "built"),
     ]),
     item("block-list", "Block List", Ban, "built"),
-    item("device-isolation", "Device Isolation", ShieldOff, "coming"),
+    item("device-isolation", "Device Isolation", ShieldOff, "built"),
     item("network-optimization", "Network Optimization", Radar, "coming"),
     item("network-diagnostics", "Network Diagnostics", Stethoscope, "built"),
     item("connection-history", "Connection History", History, "built"),

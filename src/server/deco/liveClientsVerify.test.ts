@@ -1,7 +1,7 @@
 // scripts/live/clients-verify.ts against the fake Deco: a live-only script, so
 // it gets an injected env, a temp "live" DB and a session pointed at the fake.
 
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -37,6 +37,7 @@ beforeEach(async () => {
     lockNeverClosedCutoffMs: 80,
     probeConnectTimeoutMs: 500,
     requestTimeoutMs: 2_000,
+    removeReadbackSettleMs: 20,
   });
   fake = await startFakeDeco();
 });
@@ -99,10 +100,17 @@ describe("live:clients-verify (against the fake Deco)", () => {
     expect(fake!.stats.logins).toBe(1);
   });
 
-  it("refuses without --confirm, without --link ethernet, and when writes are stopped", async () => {
+  it("is a dry run without --confirm", async () => {
+    await shape();
+    const r = await run({ step: "reservation-add", ip: "192.168.68.240" });
+    expect(r.exitCode).toBe(0);
+    expect(lines.join("\n")).toMatch(/dry run: nothing was written/);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("refuses a wrong --confirm, without --link ethernet, and when writes are stopped", async () => {
     await shape();
     const sent = fake!.stats.connections;
-    expect((await run({ step: "reservation-add", ip: "192.168.68.240" })).exitCode).toBe(2);
     expect((await step("reservation-add", { ip: "192.168.68.240", confirm: "yes" })).exitCode).toBe(
       2,
     );
@@ -318,5 +326,166 @@ describe("live:clients-verify (against the fake Deco)", () => {
     expect(rec).toHaveLength(1);
     expect(rec[0].kind).toBe("rename");
     expect((await run({ step: "shape" })).exitCode).toBe(2);
+  });
+
+  it("type write-back sends the current type", async () => {
+    const i = await indexOf("0014");
+    const r = await step("type-writeback", { target: String(i) });
+    expect(r.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(1);
+    expect(readdirSync(out)).not.toContain("pending.local.json");
+  });
+
+  const onlineIndex = async (tail: string) => {
+    await shape();
+    const map = JSON.parse(readFileSync(join(out, "targets.local.json"), "utf8"));
+    return String(map.find((m: { mac: string }) => m.mac.endsWith(tail)).index);
+  };
+
+  it.each([
+    ["isolation", "enable_isolation", "isolation"],
+    ["mesh", "client_mesh", "mesh"],
+  ])("%s: write-back, change, restore", async (name, key, field) => {
+    const target = await onlineIndex("0012");
+    expect((await step(`${name}-writeback`, { target })).exitCode).toBe(0);
+    const change = await step(name, { target });
+    expect(change.exitCode).toBe(0);
+    const sent = change.bodies[0]!.params as { client_list: Record<string, unknown>[] };
+    expect(sent.client_list[0]!.user_set_name_type).toBe(false);
+    const changed = saved(change).postRead.target;
+    expect(changed[field]).toBe(sent.client_list[0]![key]);
+    // the name is untouched by a user_set_name_type false write
+    expect(changed.name).toBe("Device-4");
+    const back = await step(`${name}-restore`, { target });
+    expect(back.exitCode).toBe(0);
+    expect(saved(back).postRead.target[field]).toBe(!changed[field]);
+    expect(fake!.stats.writes).toBe(3);
+  });
+
+  const globalOn = async () => {
+    await fake!.stop();
+    const base = loadFixtures();
+    const reads = new Map(base.reads);
+    reads.set(0x4302, { enable: true });
+    fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp } });
+  };
+
+  it("global isolation: only for the one device the isolation step listed", async () => {
+    expect((await step("global-off")).exitCode).toBe(2);
+    expect((await step("global-writeback")).exitCode).toBe(0);
+    const none = await step("global-on");
+    expect(none.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/exactly the one device/);
+    const target = await onlineIndex("0012");
+    expect((await step("isolation", { target })).exitCode).toBe(0);
+    const on = await step("global-on");
+    expect(on.exitCode).toBe(0);
+    expect(on.bodies[0]).toEqual({ operation: "set", params: { enable: true } });
+    expect(lines.join("\n")).toMatch(/on the isolation list: Device-4/);
+    expect(lines.join("\n")).not.toContain("MAC-00000012");
+    expect((await step("global-off")).exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(4);
+  });
+
+  it("while the switch is on, neither isolation nor global-writeback sends", async () => {
+    await globalOn();
+    const target = await onlineIndex("0012");
+    expect((await step("isolation", { target })).exitCode).toBe(1);
+    expect((await step("global-writeback")).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/ask the user/);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("a restore of something already back clears the record and sends nothing", async () => {
+    const target = await onlineIndex("0012");
+    const file = join(out, "pending.local.json");
+    const record = {
+      kind: "mesh",
+      mac: "MAC-00000012",
+      masked: maskMac("MAC-00000012"),
+      original: "true",
+      set: "false",
+      at: 1,
+      unverified: true,
+    };
+    writeFileSync(file, JSON.stringify([record]));
+    // an unverified record does not block shape
+    expect((await run({ step: "shape" })).exitCode).toBe(0);
+    expect((await step("mesh-restore", { target })).exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([]);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("global-off with the switch already off clears its record, but not in a dry run", async () => {
+    const file = join(out, "pending.local.json");
+    const record = { kind: "global", mac: "", masked: "", original: "false", set: "true", at: 1 };
+    writeFileSync(file, JSON.stringify([record]));
+    expect((await run({ step: "global-off" })).exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toHaveLength(1);
+    expect((await step("global-off")).exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([]);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("a failure after the send stops writes, and is thrown", async () => {
+    const i = await indexOf("0014");
+    // the pending file cannot be written
+    mkdirSync(join(out, "pending.local.json"));
+    await expect(step("rename", { target: String(i), name: "Verify test" })).rejects.toThrow();
+    expect(lines.join("\n")).toMatch(/STOPPED: the run failed after sending/);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+  });
+
+  it("Specified Connection: pins where the device is, then back to Auto", async () => {
+    const target = await onlineIndex("0012");
+    expect((await step("link-auto", { target })).exitCode).toBe(2);
+    expect((await step("link-writeback", { target })).exitCode).toBe(0);
+    const pin = await step("link-pin", { target });
+    expect(pin.exitCode).toBe(0);
+    expect(saved(pin).postRead.target.link).toEqual({
+      band_auto: false,
+      band: ["band5"],
+      device_auto: false,
+      device_id: "DEC0DE0000000000000000000000000000000004",
+    });
+    const auto = await step("link-auto", { target });
+    expect(auto.exitCode).toBe(0);
+    expect(saved(auto).postRead.target.link).toEqual({ band_auto: true, device_auto: true });
+  });
+
+  it("remove takes one offline client; clear-all only the offline ones shape listed", async () => {
+    const i = await indexOf("0014");
+    const dry = await run({ step: "clear-all" });
+    expect(dry.exitCode).toBe(0);
+    expect(fake!.stats.writes).toBe(0);
+    const one = await step("remove", { target: String(i) });
+    expect(one.exitCode).toBe(0);
+    expect(one.bodies[0]!.params).toEqual({ client_list: [{ mac: "MAC-00000014" }] });
+    expect(saved(one).postRead.removed).toBe(1);
+    await shape();
+    const all = await step("clear-all");
+    expect(all.exitCode).toBe(0);
+    const gone = (all.bodies[0]!.params as { client_list: { mac: string }[] }).client_list;
+    // neither the blocked MAC-00000010 nor an online one
+    expect(gone.map((c) => c.mac)).not.toContain("MAC-00000010");
+    expect(gone.map((c) => c.mac)).not.toContain("MAC-00000012");
+  });
+
+  it("the panel host and this device are refused", async () => {
+    const target = await onlineIndex("0012");
+    const r = await step("isolation", {
+      target,
+      host: () => ({ macs: new Set<string>(), ips: new Set(["192.168.68.2", "192.168.68.100"]) }),
+    });
+    expect(r.exitCode).toBe(1);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("an acknowledged write that does not stick stops writes", async () => {
+    await fake!.stop();
+    fake = await startFakeDeco({ behavior: { writesStick: false } });
+    const target = await onlineIndex("0012");
+    expect((await step("isolation", { target })).exitCode).toBe(1);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
   });
 });

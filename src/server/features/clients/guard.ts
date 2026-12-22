@@ -112,6 +112,24 @@ export function blockGuard(t: Target, ctx: GuardContext): Refusal | null {
   return null;
 }
 
+// The same devices are refused for every other client setting and for removal: the panel host,
+// this device, Deco units and the gateway (and everything while they cannot be told apart).
+const CHANGE_WORDS: Partial<Record<GuardReason, string>> = {
+  self: "This is the device you are using: its settings are not changed from here.",
+  panel_host: "This is the device running Deco Panel.",
+  deco_node: "This is a Deco unit.",
+  gateway: "This is, or cannot be ruled out as, the main Deco's own or upstream address.",
+};
+export function changeGuard(
+  t: { mac: string; ip: string | null },
+  ctx: GuardContext,
+): Refusal | null {
+  const problem = requesterProblem(ctx, "nothing is changed");
+  if (problem) return problem;
+  const why = blockGuard({ ...t, protected: false }, ctx);
+  return why && no(why.reason, CHANGE_WORDS[why.reason] ?? why.message);
+}
+
 // A reservation whose loss could drop the panel, this device or a Deco off
 // the LAN at the next lease renewal: not editable or removable here.
 export function reservationGuard(

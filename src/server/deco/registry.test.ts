@@ -133,6 +133,9 @@ describe("registry", () => {
                 "NICKNAME_SET",
                 "DEVICE_LIST_REBOOT",
                 "REBOOT_SCHEDULE_SET",
+                // held at inferred until a live run here (0x4303's X60 evidence is write-back only)
+                "CLIENT_ISOLATION_SET",
+                "CLIENT_LIST_REMOVE",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",
@@ -176,6 +179,8 @@ describe("write metadata", () => {
   });
 });
 
-it("only the reboot opcode has the reboot effect (no read-back, no restore)", () => {
-  expect(REGISTRY.filter((e) => e.effect === "reboot").map((e) => e.opcode)).toEqual([0x4016]);
+it("only reboot and remove have an effect with no restore", () => {
+  const effect = (name: string) => REGISTRY.filter((e) => e.effect === name).map((e) => e.opcode);
+  expect(effect("reboot")).toEqual([0x4016]);
+  expect(effect("remove")).toEqual([0x4090]);
 });

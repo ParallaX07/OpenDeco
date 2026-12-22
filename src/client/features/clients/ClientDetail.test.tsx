@@ -23,14 +23,7 @@ describe("ClientDetail", () => {
     expect(text()).toContain("10 KB/s");
     expect(text()).toContain("Strong");
     expect(screen.getByText("Me")).toBeTruthy();
-    for (const l of [
-      "Family Member",
-      "Device Isolation",
-      "Specified Connection",
-      "Mesh Technology",
-    ]) {
-      expect(screen.getByText(l)).toBeTruthy();
-    }
-    expect(screen.getAllByText("Coming")).toHaveLength(4);
+    expect(screen.getByText("Family Member")).toBeTruthy();
+    expect(screen.getAllByText("Coming")).toHaveLength(1);
   });
 });

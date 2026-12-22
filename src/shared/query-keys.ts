@@ -12,6 +12,7 @@ export const queryKeys = {
   diagnosticsHistory: (range: string) => ["diagnostics", "history", range] as const,
   clientDiagnosis: (mac: string) => ["clients", "diagnosis", mac.toLowerCase()] as const,
   blocked: ["clients", "blocked"] as const,
+  clientIsolation: ["clients", "isolation"] as const,
   reservations: ["clients", "reservations"] as const,
   ipv6: ["ipv6"] as const,
   ipv6Firewall: ["ipv6", "firewall"] as const,

@@ -11,22 +11,34 @@
 //   vp run live:clients-verify -- --step rename-restore --target <i> ...
 //   vp run live:clients-verify -- --step block|unblock --target <i> ...
 //   vp run live:clients-verify -- --step type --target <i> --type <wire value> ...   (inferred shape)
-//   vp run live:clients-verify -- --step type-restore --target <i> ...
+//   vp run live:clients-verify -- --step type-writeback|type-restore --target <i> ...
+//   vp run live:clients-verify -- --step global-writeback|global-on|global-off ...
+//   vp run live:clients-verify -- --step isolation-writeback|isolation|isolation-restore --target <i> ...
+//   vp run live:clients-verify -- --step mesh-writeback|mesh|mesh-restore --target <i> ...
+//   vp run live:clients-verify -- --step link-writeback|link-pin|link-auto --target <i> ...
+//   vp run live:clients-verify -- --step remove --target <offline index> ...   (no undo)
+//   vp run live:clients-verify -- --step clear-all ...                         (no undo)
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
-//   app first; the panel host on Ethernet; no panel server running. Add
-//   --dry-run to print the body and send nothing.
+//   app first; the panel host on Ethernet; no panel server running.
+//
+// Every step is a DRY RUN (the body is printed, nothing is sent) unless
+// `--confirm <step>` is given.
 //
 // Order (docs/protocol/clients.md, safe test plan): shape (read only), the three
 // reservation steps on the throwaway MAC 02-00-00-00-00-01, rename and restore
 // on an OFFLINE client, block and unblock of an OFFLINE client, then (only
-// with a separate go-ahead) type. Each write step needs `--confirm <step>`.
+// with a separate go-ahead) type. Then each client setting, each with its own
+// go-ahead: write-back, change, restore. remove and clear-all come last: they
+// cannot be undone.
 //
 // Safety: every write goes through the write gate (snapshot, send, lockout,
 // read-back verify, audit). The block guard and reservation checks of the
-// feature still apply. A backstop on the gate refuses any body that names a
-// MAC other than the step's one target (the throwaway for reservations). Targets
-// are offline clients only, chosen by the index `shape` printed; the full MACs
+// feature still apply (the panel host, this device, Deco units and the gateway
+// are refused). A backstop on the gate refuses any body that names a MAC other
+// than the step's one target (the throwaway for reservations; for clear-all the
+// offline clients `shape` listed). Targets are chosen by the index `shape`
+// printed (offline clients first, then online ones); the full MACs
 // live in a git-ignored local file under data/ and are never printed. One
 // login, never retried (a rejection sets the persisted login lock). Run by the
 // orchestrating session only, with the user present.
@@ -36,7 +48,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { macKey, parseMac } from "../../src/shared/mac.ts";
 import { ipv4ToInt, intToIpv4 } from "../../src/shared/ipv4.ts";
-import { CLIENT_TYPE_WIRE, clientNameSchema } from "../../src/shared/schemas/clients.ts";
+import {
+  CLIENT_TYPE_WIRE,
+  PIN_CONFIRM,
+  REMOVE_ALL_CONFIRM,
+  clientNameSchema,
+} from "../../src/shared/schemas/clients.ts";
+import { clientIsolationResultSchema } from "../../src/shared/schemas/routerReads.ts";
 import { closeDb, dbFileFor, openDb, type Db } from "../../src/server/db/client.ts";
 import { createLivePort, type RouterPort, type WriteBody } from "../../src/server/deco/port.ts";
 import {
@@ -55,6 +73,20 @@ import {
   unblockClient,
   type ActionDeps,
 } from "../../src/server/features/clients/actions.ts";
+import {
+  clearOfflineClients,
+  removeClient,
+  setClientIsolation,
+  setClientMesh,
+  setGlobalIsolation,
+  setLinkPriority,
+} from "../../src/server/features/clients/settings.ts";
+import {
+  COULD_NOT_VERIFY,
+  REMOVE_UNPROVEN,
+  isPin,
+  type LinkPriority,
+} from "../../src/server/gate/clientBody.ts";
 import {
   findBlocked,
   findClient,
@@ -89,8 +121,23 @@ export const STEPS = [
   "rename-restore",
   "block",
   "unblock",
+  "type-writeback",
   "type",
   "type-restore",
+  "global-writeback",
+  "global-on",
+  "global-off",
+  "isolation-writeback",
+  "isolation",
+  "isolation-restore",
+  "mesh-writeback",
+  "mesh",
+  "mesh-restore",
+  "link-writeback",
+  "link-pin",
+  "link-auto",
+  "remove",
+  "clear-all",
 ] as const;
 export type Step = (typeof STEPS)[number];
 const RESERVATION_STEPS: readonly Step[] = [
@@ -98,20 +145,38 @@ const RESERVATION_STEPS: readonly Step[] = [
   "reservation-edit",
   "reservation-remove",
 ];
-const TARGET_STEPS: readonly Step[] = [
+const OFFLINE_STEPS: readonly Step[] = [
   "rename",
   "rename-restore",
   "block",
   "unblock",
+  "type-writeback",
   "type",
   "type-restore",
+  "remove",
 ];
+const ONLINE_STEPS: readonly Step[] = [
+  "isolation-writeback",
+  "isolation",
+  "isolation-restore",
+  "mesh-writeback",
+  "mesh",
+  "mesh-restore",
+  "link-writeback",
+  "link-pin",
+];
+// link-auto takes either: going back to Auto must work for a device that dropped off.
+const TARGET_STEPS: readonly Step[] = [...OFFLINE_STEPS, ...ONLINE_STEPS, "link-auto"];
+const WRITE_BACKS: readonly Step[] = STEPS.filter((s) => s.endsWith("-writeback"));
+// The inferred shapes: the feature actions send them for these steps only.
+const INFERRED = /^(type|global|isolation|mesh|link)|^(remove|clear-all)$/;
 
 // docs/safety.md, Recovery runbook, plus the app screens that undo each write.
 export const RUNBOOK =
   "A write did not verify: open the audit log in the panel (before/after values), then undo it in " +
   "the Deco app: Advanced -> Address Reservation (remove 02-00-00-00-00-01), Clients -> the device " +
-  "-> name or type, or More -> Block List. Don't retry the step.";
+  "-> name, type, Device Isolation, Mesh Technology or Specified Connection (set Auto), or More -> " +
+  "Block List / Device Isolation. A removed device cannot be put back. Don't retry the step.";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -177,20 +242,41 @@ type Target = {
   clientType: string | null;
   // Already on the block list (such a client is never renamed or blocked here).
   blocked: boolean;
+  online: boolean;
 };
 
-// A finished rename, type or block that is not yet put back. Kept (full MAC,
-// git-ignored) so a restore step acts on this exact MAC and only while the
-// device still holds the value the write set.
+// A finished change that is not yet put back. Kept (full MAC, git-ignored) so a
+// restore step acts on this exact MAC and only while the device still holds the
+// value the write set. "global" (the Device Isolation switch) names no device.
+// `unverified`: the job could not tell whether it applied (the device dropped off).
 type Pending = {
-  kind: "rename" | "type" | "block";
+  kind: "rename" | "type" | "block" | "isolation" | "mesh" | "link" | "global";
   mac: string;
   masked: string;
   original: string | null;
   set: string;
   at: number;
+  unverified?: boolean;
 };
-const RESTORES = { "rename-restore": "rename", "type-restore": "type", unblock: "block" } as const;
+const RESTORES = {
+  "rename-restore": "rename",
+  "type-restore": "type",
+  unblock: "block",
+  "global-off": "global",
+  "isolation-restore": "isolation",
+  "mesh-restore": "mesh",
+  "link-auto": "link",
+} as const;
+const CHANGES = {
+  rename: "rename",
+  type: "type",
+  block: "block",
+  "global-on": "global",
+  isolation: "isolation",
+  mesh: "mesh",
+  "link-pin": "link",
+} as const;
+const SWITCH_KEY = { isolation: "enable_isolation", mesh: "client_mesh" } as const;
 
 export type VerifyDeps = {
   env: Env;
@@ -232,10 +318,11 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   if (!step || !STEPS.includes(step)) return refuse(`pass --step ${STEPS.join("|")}.`);
   const isWrite = step !== "shape";
   if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
-  if (isWrite && !deps.dryRun && deps.confirm !== step) {
-    return refuse(`pass --confirm ${step} (the step's own name; there is no default).`);
+  if (isWrite && deps.confirm !== undefined && deps.confirm !== step) {
+    return refuse(`pass --confirm ${step} (the step's own name).`);
   }
-  if (isWrite && !deps.dryRun && deps.link !== "ethernet") {
+  const dryRun = isWrite && (deps.dryRun === true || deps.confirm === undefined);
+  if (isWrite && !dryRun && deps.link !== "ethernet") {
     return refuse("pass --link ethernet: these writes are never run over Wi-Fi.");
   }
   if (
@@ -249,7 +336,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     if (ipv4ToInt(deps.ip ?? "") === null) return refuse(`--step ${step} needs --ip <ipv4>.`);
   }
   if (TARGET_STEPS.includes(step) && !/^\d+$/.test(deps.target ?? "")) {
-    return refuse(`--step ${step} needs --target <offline index from shape>.`);
+    return refuse(`--step ${step} needs --target <index from shape>.`);
   }
   if (step === "rename" && !clientNameSchema.safeParse(deps.name).success) {
     return refuse("--step rename needs a valid --name <new> (not blank, no control characters).");
@@ -278,7 +365,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   };
   const pending = readPending();
   // A new `shape` rewrites the target indexes: not while something is unrestored.
-  if (step === "shape" && pending.length > 0) {
+  // An unverified one does not block: its restore is found by MAC, whatever the index.
+  if (step === "shape" && pending.some((p) => !p.unverified)) {
     return refuse(
       `unrestored writes (${pending.map((p) => `${p.kind} ${p.masked}`).join(", ")}): restore them before running shape again.`,
     );
@@ -287,31 +375,35 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   // Resolve the target before logging in (a stale or missing map sends nothing).
   let target: Target | null = null;
   let record: Pending | null = null;
-  if (TARGET_STEPS.includes(step)) {
+  // The offline clients `shape` listed: all clear-all may name.
+  let listed: Target[] = [];
+  if (TARGET_STEPS.includes(step) || step === "clear-all") {
     let map: Target[];
     try {
       map = JSON.parse(readFileSync(targetsFile, "utf8")) as Target[];
     } catch {
       return refuse("no targets file: run --step shape first.");
     }
-    target = map.find((t) => t.index === Number(deps.target)) ?? null;
-    if (!target) return refuse(`no offline target ${deps.target} in the targets file.`);
-    if (step === "rename" && target.nameB64 === "") {
-      return refuse("that client has no name; not usable for the rename check.");
+    if (step === "clear-all") listed = map.filter((t) => !t.online && !t.blocked);
+    else {
+      target = map.find((t) => t.index === Number(deps.target)) ?? null;
+      if (!target) return refuse(`no target ${deps.target} in the targets file.`);
+      if (step === "rename" && target.nameB64 === "") {
+        return refuse("that client has no name; not usable for the rename check.");
+      }
     }
-    if (
-      (step === "rename" || step === "type" || step === "block") &&
-      pending.some((p) => p.kind === step && macKey(p.mac) === macKey(target!.mac))
-    ) {
-      return refuse(`target ${target.index} already has an unrestored ${step}; restore it first.`);
-    }
-    if (step in RESTORES) {
-      // The newest unrestored record for this MAC, of the matching write.
-      const kind = RESTORES[step as keyof typeof RESTORES];
-      record =
-        pending.findLast((p) => p.kind === kind && macKey(p.mac) === macKey(target!.mac)) ?? null;
-      if (!record) return refuse(`no finished ${kind} for target ${target.index} to undo.`);
-    }
+  }
+  const kindOfChange = CHANGES[step as keyof typeof CHANGES];
+  const kindOfRestore = RESTORES[step as keyof typeof RESTORES];
+  const sameTarget = (p: Pending) => macKey(p.mac) === macKey(target?.mac ?? "");
+  if (kindOfChange && pending.some((p) => p.kind === kindOfChange && sameTarget(p))) {
+    return refuse(`there is already an unrestored ${kindOfChange}; restore it first.`);
+  }
+  if (kindOfRestore) {
+    // The newest unrestored record for this MAC, of the matching write. Nothing else is
+    // ever "restored": a state this script did not set is the user's.
+    record = pending.findLast((p) => p.kind === kindOfRestore && sameTarget(p)) ?? null;
+    if (!record) return refuse(`no finished ${kindOfRestore} to undo.`);
   }
 
   const session =
@@ -374,7 +466,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   });
 
   // The only MACs a body may name this run.
-  const allowed = new Set<string>();
+  const allowed = new Set<string>(listed.map((t) => macKey(t.mac)));
   if (RESERVATION_STEPS.includes(step)) allowed.add(macKey(THROWAWAY_MAC));
   if (target) allowed.add(macKey(target.mac));
   const sentBodies: WriteBody[] = [];
@@ -392,7 +484,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       }
       print(`will send ${spec.write}:`);
       print(JSON.stringify(maskDeep(spec.body, allowed)));
-      if (deps.dryRun) throw DRY_RUN;
+      if (dryRun) throw DRY_RUN;
       sentBodies.push(spec.body);
       sentWrite = spec.write;
       return realGate.submit(spec);
@@ -406,8 +498,8 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     gate,
     db: deps.db,
     host,
-    // The device-type shape is inferred: only this script, for the type steps.
-    verifiedShapes: step === "type" || step === "type-restore",
+    // Inferred shapes: only this script, for their own steps.
+    verifiedShapes: INFERRED.test(step),
   };
   // Loopback: the panel host's own request, as the panel's browser would be.
   const who = { requesterIp: "127.0.0.1" };
@@ -462,24 +554,49 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         // An unblock may find the device only on the block list.
         const current = entry ?? (step === "unblock" ? blockedEntry : undefined);
         const names = new Set([step === "rename-restore" ? record!.set : target.nameB64]);
+        const held =
+          step === "type-restore"
+            ? entry?.client_type
+            : step === "isolation-restore" || step === "mesh-restore"
+              ? String(entry?.[SWITCH_KEY[record!.kind as "isolation" | "mesh"]])
+              : record?.set;
+        if (ONLINE_STEPS.includes(step) && entry?.online !== true) {
+          stop(`target ${target.index} (${target.masked}) is offline; nothing sent`);
+          return { exitCode, file: null, bodies: [] };
+        }
+        // Already back (the change never took, or someone undid it): nothing to send.
+        const original = record?.original;
+        const link0 = entry?.link_priority as LinkPriority | undefined;
+        if (
+          (step === "type-restore" && entry?.client_type === original) ||
+          ((step === "isolation-restore" || step === "mesh-restore") && held === original) ||
+          (step === "link-auto" && link0 !== undefined && !isPin(link0))
+        ) {
+          return alreadyBack(`target ${target.index}`);
+        }
         const mismatch =
           !current ||
           maskMac(current.mac) !== target.masked ||
           (entry && !names.has(entry.name ?? "")) ||
-          (step === "type-restore" && entry?.client_type !== record!.set);
+          (record !== null && held !== record.set);
         if (mismatch) {
           stop(
             `target ${target.index} no longer matches (${target.masked}) or no longer holds the value the write set; nothing sent`,
           );
           return { exitCode, file: null, bodies: [] };
         }
-        if (entry && entry.online !== false) {
+        if (OFFLINE_STEPS.includes(step) && entry && entry.online !== false) {
           stop(
             `target ${target.index} (${target.masked}) is online; only offline clients; nothing sent`,
           );
           return { exitCode, file: null, bodies: [] };
         }
-        if (!(step in RESTORES) && blockedEntry) {
+        const link = entry?.link_priority as LinkPriority | undefined;
+        if (step === "link-pin" && (!link || isPin(link))) {
+          stop(`target ${target.index} is not on Auto (the user's own choice); nothing sent`);
+          return { exitCode, file: null, bodies: [] };
+        }
+        if (step !== "unblock" && blockedEntry) {
           stop(`target ${target.index} (${target.masked}) is on the block list; nothing sent`);
           return { exitCode, file: null, bodies: [] };
         }
@@ -491,9 +608,16 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         };
         summary.originalNameB64 = entry?.name ?? null;
         summary.originalType = entry?.client_type ?? null;
+        summary.originalSettings = settingsOf(entry);
       }
       if (step === "reservation-add") {
         summary.ip = deps.ip;
+      }
+      if (step === "global-off" && !(await globalEnabled())) return alreadyBack("the switch");
+      const blocker = await switchBlocker(ctx);
+      if (blocker) {
+        stop(`${blocker}; nothing sent`);
+        return { exitCode, file: null, bodies: [] };
       }
 
       let started: Started;
@@ -515,14 +639,15 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
       print(`job ${job?.id}: ${job?.state}${job?.error ? ` - ${job.error}` : ""}`);
       // Record before anything else can fail: a write that was sent and did not end
       // restored may be on the Deco, so the restore and shape guards must know.
-      if (target) {
-        const isRestore = step in RESTORES;
-        if (isRestore ? job?.state === "done" : job?.state !== "restored") {
+      if (kindOfChange || kindOfRestore) {
+        if (kindOfRestore ? job?.state === "done" : job?.state !== "restored") {
           updatePending(target, step);
         }
       }
       if (job?.state !== "done") stop("the job did not finish as done");
-      else {
+      else if (job.error?.startsWith(REMOVE_UNPROVEN)) {
+        stop(`the removal is ${job.error}; do not promote it on this run`);
+      } else {
         // The lock hold: connect-only probes, never faster than the gap.
         await realGate.settled();
         timing.heldMs = ackAt === null ? null : rel();
@@ -534,6 +659,10 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         }
       }
     }
+  } catch (err) {
+    // Anything thrown after a write was sent (the pending file, a read) leaves it unrecorded.
+    if (sentWrite !== null) stop(`the run failed after sending (${redact(err)})`);
+    throw err;
   } finally {
     // Every job this run queued (an undo included) finishes while the session and
     // the database are still open; a change still waiting for Keep or Revert is
@@ -563,7 +692,12 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     known,
   );
   const file = join(dir, `${new Date(startedAt).toISOString().replace(/[:.]/g, "-")}-${step}.json`);
-  writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
+  try {
+    writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
+  } catch (err) {
+    if (sentWrite !== null) stop(`the results could not be saved (${redact(err)})`);
+    throw err;
+  }
   if (isWrite && job) {
     const secs = (ms: number | null) => (ms === null ? "n/a" : `${(ms / 1000).toFixed(1)} s`);
     print(
@@ -579,29 +713,68 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   print("session released");
   return { exitCode, file, bodies: sentBodies };
 
-  // A finished rename/type/block is kept until its restore finishes.
-  function updatePending(t: Target, which: Step) {
-    const rest = readPending().filter(
-      (p) => !(macKey(p.mac) === macKey(t.mac) && p.kind === (record?.kind ?? which)),
-    );
-    if (which === "rename" || which === "type" || which === "block") {
+  // Nothing to restore: the change never took, or someone undid it.
+  function alreadyBack(what: string): VerifyResult {
+    if (!dryRun) {
+      writePending(readPending().filter((p) => !(p.kind === record!.kind && sameTarget(p))));
+    }
+    print(`${what} already holds its value from before; ${dryRun ? "dry run" : "record cleared"}`);
+    return { exitCode: 0, file: null, bodies: [] };
+  }
+
+  // A finished change is kept until its restore finishes.
+  function updatePending(t: Target | null, which: Step) {
+    const mac = t?.mac ?? "";
+    const kind = (CHANGES[which as keyof typeof CHANGES] ??
+      RESTORES[which as keyof typeof RESTORES])!;
+    const rest = readPending().filter((p) => !(macKey(p.mac) === macKey(mac) && p.kind === kind));
+    if (which in CHANGES) {
       const params = sentBodies[0]?.params as { client_list?: { name?: string }[] } | undefined;
       const item = params?.client_list?.[0];
-      rest.push({
-        kind: which,
-        mac: t.mac,
-        masked: t.masked,
-        original:
-          which === "rename"
-            ? ((summary.originalNameB64 as string | null) ?? null)
-            : which === "type"
-              ? ((summary.originalType as string | null) ?? null)
-              : null,
-        set: which === "rename" ? (item?.name ?? "") : which === "type" ? deps.type! : "blocked",
-        at: now(),
-      });
+      const switches = summary.originalSettings as ReturnType<typeof settingsOf> | undefined;
+      const was = switches?.[kind === "mesh" ? "mesh" : "isolation"] === true ? "true" : "false";
+      const values: Partial<Record<Pending["kind"], [string | null, string]>> = {
+        rename: [(summary.originalNameB64 as string | null) ?? null, item?.name ?? ""],
+        type: [(summary.originalType as string | null) ?? null, deps.type ?? ""],
+        block: [null, "blocked"],
+        global: ["false", "true"],
+        link: ["auto", "pin"],
+        isolation: [was, String(was !== "true")],
+        mesh: [was, String(was !== "true")],
+      };
+      const [original, set] = values[kind]!;
+      const unverified = job?.error?.includes(`${COULD_NOT_VERIFY}:`) === true;
+      rest.push({ kind, mac, masked: t?.masked ?? "", original, set, at: now(), unverified });
     }
-    writeFileSync(pendingFile, `${JSON.stringify(rest, null, 2)}\n`);
+    writePending(rest);
+  }
+
+  function writePending(records: Pending[]) {
+    writeFileSync(pendingFile, `${JSON.stringify(records, null, 2)}\n`);
+  }
+
+  // The Device Isolation switch isolates the whole list, so it is only turned on for the one
+  // device this script put there, and nothing is added to the list while it is on.
+  async function switchBlocker(ctx: ClientsContext): Promise<string | null> {
+    if (step === "isolation") {
+      return (await globalEnabled()) ? "Device Isolation is on: turn it off first" : null;
+    }
+    if (step === "global-writeback") {
+      return (await globalEnabled())
+        ? "Device Isolation is on and this script did not check who it isolates: ask the user"
+        : null;
+    }
+    if (step !== "global-on") return null;
+    const flagged = ctx.clients.filter((c) => c.enable_isolation === true);
+    print(
+      `on the isolation list: ${flagged.map((c) => `${unb64(c.name)} ${maskMac(c.mac)}`).join(", ") || "none"}`,
+    );
+    const mine = pending.filter((p) => p.kind === "isolation" && p.set === "true");
+    return mine.length === 1 &&
+      flagged.length === 1 &&
+      macKey(flagged[0]!.mac) === macKey(mine[0]!.mac)
+      ? null
+      : "the isolation list must hold exactly the one device --step isolation put there";
   }
 
   function runAction(): Promise<Started> {
@@ -622,17 +795,82 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         return blockClient(actionDeps, who, { mac });
       case "unblock":
         return unblockClient(actionDeps, who, { mac });
+      case "type-writeback": {
+        const type = String(summary.originalType);
+        return setClientType(actionDeps, who, { mac, type }, { writeBack: true });
+      }
       case "type":
-        return setClientType(actionDeps, who, {
-          mac,
-          type: deps.type as (typeof CLIENT_TYPE_WIRE)[number],
-        });
+        return setClientType(actionDeps, who, { mac, type: deps.type! });
+      case "type-restore":
+        return setClientType(actionDeps, who, { mac, type: record!.original! });
+      case "global-writeback":
+        return globalEnabled().then((enabled) =>
+          setGlobalIsolation(actionDeps, who, { enabled }, { writeBack: true }),
+        );
+      case "global-on":
+      case "global-off":
+        return setGlobalIsolation(actionDeps, who, { enabled: step === "global-on" });
+      case "isolation-writeback":
+      case "isolation":
+      case "isolation-restore":
+      case "mesh-writeback":
+      case "mesh":
+      case "mesh-restore": {
+        const kind = step.startsWith("mesh") ? "mesh" : "isolation";
+        const was = (summary.originalSettings as Obj)[kind] === true;
+        const writeBack = WRITE_BACKS.includes(step);
+        const enabled = writeBack ? was : record ? record.original === "true" : !was;
+        const set = kind === "mesh" ? setClientMesh : setClientIsolation;
+        return set(actionDeps, who, { mac, enabled }, { writeBack });
+      }
+      case "link-writeback": {
+        const p = (summary.originalSettings as { link: LinkPriority }).link;
+        return setLinkPriority(
+          actionDeps,
+          who,
+          {
+            mac,
+            node: p.device_auto ? null : p.device_id!,
+            band: p.band_auto ? null : (p.band![0] as "band2_4" | "band5"),
+            confirm: PIN_CONFIRM,
+          },
+          { writeBack: true },
+        );
+      }
+      case "link-pin": {
+        // Where the device is connected right now, so the pin does not move it.
+        const at = (summary.originalSettings as { connected: Obj | null }).connected;
+        const band = (at?.connection_type as string[] | undefined)?.[0];
+        return Promise.resolve(
+          typeof at?.device_id === "string" && (band === "band2_4" || band === "band5")
+            ? setLinkPriority(actionDeps, who, {
+                mac,
+                node: at.device_id,
+                band,
+                confirm: PIN_CONFIRM,
+              })
+            : {
+                ok: false as const,
+                kind: "conflict" as const,
+                reason: "unsupported",
+                error: "The Deco did not report which Deco and band the device is on.",
+              },
+        );
+      }
+      case "link-auto":
+        return setLinkPriority(actionDeps, who, { mac, node: null, band: null });
+      case "remove":
+        return removeClient(actionDeps, who, { mac });
+      case "clear-all":
+        return clearOfflineClients(actionDeps, who, { confirm: REMOVE_ALL_CONFIRM });
       default:
-        return setClientType(actionDeps, who, {
-          mac,
-          type: record!.original as (typeof CLIENT_TYPE_WIRE)[number],
-        });
+        throw new Error(`no action for ${step}`);
     }
+  }
+
+  async function globalEnabled(): Promise<boolean> {
+    const r = await reads.get("CLIENT_ISOLATION_GET");
+    return clientIsolationResultSchema.parse(r.value).enable;
   }
 
   // The list the step changed, MACs masked: the target's entry, or the whole
@@ -653,24 +891,55 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
     if (RESERVATION_STEPS.includes(step!)) {
       return { reservations: fresh.reservations };
     }
+    if (step!.startsWith("global")) {
+      return {
+        enabled: await globalEnabled(),
+        isolated: fresh.clients.filter((c) => c.enable_isolation === true).length,
+      };
+    }
+    if (step === "remove" || step === "clear-all") {
+      const gone = sentBodies.flatMap(macsOf).filter((m) => !findClient(fresh, m));
+      return { removed: gone.length, clients: fresh.clients.length };
+    }
     const entry = target ? findClient(fresh, target.mac) : undefined;
-    return { target: entry ? { name: unb64(entry.name), client_type: entry.client_type } : null };
+    return {
+      target: entry
+        ? { name: unb64(entry.name), client_type: entry.client_type, ...settingsOf(entry) }
+        : null,
+    };
   }
 }
 
-// The read-only step: counts, MAC format, the offline clients, a free IP.
+// What the client settings read as, under the script's own names.
+function settingsOf(e: ReturnType<typeof findClient>) {
+  const connected = e?.linked_device_info as Obj | undefined;
+  return {
+    isolation: e?.enable_isolation,
+    mesh: e?.client_mesh,
+    link: e?.link_priority,
+    connected: connected
+      ? { device_id: connected.device_id, connection_type: connected.connection_type }
+      : null,
+  };
+}
+
+// The read-only step: counts, MAC format, the clients, a free IP.
 function shapeOf(ctx: ClientsContext, targetsFile: string, print: (l: string) => void): Obj {
   const patterns = [...new Set(ctx.clients.map((c) => macPattern(c.mac)))];
   const offline = ctx.clients.filter((c) => c.online === false);
-  const targets: Target[] = offline.map((c, i) => ({
-    index: i,
-    mac: c.mac,
-    masked: maskMac(c.mac),
-    nameB64: c.name ?? "",
-    name: unb64(c.name),
-    clientType: c.client_type ?? null,
-    blocked: ctx.blocked.some((b) => macKey(b.mac) === macKey(c.mac)),
-  }));
+  // Offline first, so their indexes do not move when a device comes or goes online.
+  const targets: Target[] = [...offline, ...ctx.clients.filter((c) => c.online === true)].map(
+    (c, i) => ({
+      index: i,
+      mac: c.mac,
+      masked: maskMac(c.mac),
+      nameB64: c.name ?? "",
+      name: unb64(c.name),
+      clientType: c.client_type ?? null,
+      blocked: ctx.blocked.some((b) => macKey(b.mac) === macKey(c.mac)),
+      online: c.online === true,
+    }),
+  );
   // Full MACs, git-ignored (data/), never printed.
   writeFileSync(targetsFile, `${JSON.stringify(targets, null, 2)}\n`);
 
@@ -694,27 +963,33 @@ function shapeOf(ctx: ClientsContext, targetsFile: string, print: (l: string) =>
   print(`${THROWAWAY_MAC} already present: ${present ? "YES (do not add it again)" : "no"}`);
   print(`suggested free IP for the reservation steps: ${free ?? "none found"}`);
   print("offline clients (use the index as --target):");
-  for (const t of targets) {
+  const line = (t: Target) => {
     const note = t.blocked
       ? "  [already blocked: not usable]"
       : t.nameB64 === ""
         ? "  [no name: not usable]"
         : "";
     print(`  ${t.index}: ${t.name || "(no name)"}  ${t.masked}  ${t.clientType ?? "-"}${note}`);
-  }
+  };
+  targets.filter((t) => !t.online).forEach(line);
+  print("online clients (for the Device Isolation, Mesh Technology and connection steps):");
+  targets.filter((t) => t.online).forEach(line);
   return {
     macPatterns: patterns,
     counts,
     throwawayPresent: present,
     suggestedIp: free,
-    offline: targets.map((t) => ({
-      index: t.index,
-      masked: t.masked,
-      name: t.name,
-      clientType: t.clientType,
-    })),
+    offline: targets.filter((t) => !t.online).map(summaryOf),
+    online: targets.filter((t) => t.online).map(summaryOf),
   };
 }
+
+const summaryOf = (t: Target) => ({
+  index: t.index,
+  masked: t.masked,
+  name: t.name,
+  clientType: t.clientType,
+});
 
 // An in-pool address that is not the Deco's, reserved, leased or online.
 function suggestFreeIp(ctx: ClientsContext): string | null {

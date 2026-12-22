@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClientDetail } from "@/features/clients/ClientDetail";
 import { ClientList } from "@/features/clients/ClientList";
+import { ClearAll, IsolationCard } from "@/features/clients/IsolationCard";
 import { useClients } from "@/hooks/useNetwork";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 
@@ -67,7 +68,10 @@ function Clients() {
           {isPending ? (
             <ListSkeleton />
           ) : data ? (
-            <ClientList clients={data.clients} selectedMac={mac} />
+            <div className="flex flex-col gap-3">
+              <ClientList clients={data.clients} selectedMac={mac} offlineAction={<ClearAll />} />
+              <IsolationCard />
+            </div>
           ) : (
             <Unavailable error={error} />
           )}

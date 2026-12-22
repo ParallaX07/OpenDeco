@@ -7,6 +7,22 @@ import { ClientActionsView, type ClientActionHandlers } from "./ClientActions";
 
 afterEach(cleanup);
 
+const OK = { ok: true, reason: null };
+const settings = (): ClientDetailView["settings"] => ({
+  type: { value: "phone", writable: OK },
+  mesh: { enabled: true, writable: OK },
+  isolation: { enabled: false, writable: OK },
+  link: {
+    node: null,
+    band: null,
+    nodes: [{ id: "n1", name: "Bedroom" }],
+    bands: ["band5"],
+    writable: OK,
+    auto: OK,
+  },
+  remove: null,
+});
+
 const detail = (over: Partial<ClientDetailView> = {}): ClientDetailView => ({
   readAt: 1,
   stale: false,
@@ -19,6 +35,7 @@ const detail = (over: Partial<ClientDetailView> = {}): ClientDetailView => ({
   blockRefusal: null,
   canAddReservation: true,
   canEditReservation: true,
+  settings: settings(),
   ...over,
 });
 
@@ -29,6 +46,11 @@ const handlers = (): ClientActionHandlers => ({
   reserve: vi.fn(),
   removeReservation: vi.fn(),
   saveMeta: vi.fn(),
+  setType: vi.fn(),
+  setMesh: vi.fn(),
+  setIsolation: vi.fn(),
+  setLink: vi.fn(),
+  remove: vi.fn(),
 });
 
 const view = (
@@ -151,5 +173,60 @@ describe("reservation controls", () => {
     view(detail(), handlers(), true, false);
     expect(btn(/Reserve/).disabled).toBe(true);
     expect(btn(/^Block$/).disabled).toBe(false);
+  });
+});
+
+describe("client settings", () => {
+  const readOnly = { ok: false, reason: "Not verified on this Deco yet" };
+  it("shows an unverified setting read-only with the server's reason", () => {
+    view(
+      detail({
+        settings: {
+          ...settings(),
+          type: { value: "phone", writable: readOnly },
+          mesh: { enabled: true, writable: readOnly },
+          isolation: { enabled: false, writable: readOnly },
+          link: { ...settings().link!, writable: readOnly, auto: readOnly },
+        },
+      }),
+      handlers(),
+    );
+    expect(screen.getAllByText("Not verified on this Deco yet")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /Device type|Specified Connection/ })).toBeNull();
+    for (const name of ["Mesh Technology", "Device Isolation"]) {
+      expect(screen.getByRole("switch", { name }).getAttribute("aria-disabled")).toBe("true");
+    }
+  });
+
+  it("asks before isolating", async () => {
+    const on = handlers();
+    view(detail(), on);
+    fireEvent.click(screen.getByRole("switch", { name: "Device Isolation" }));
+    expect(on.setIsolation).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Isolate" }));
+    expect(on.setIsolation).toHaveBeenCalledWith(true);
+  });
+
+  it("pins only after the typed word", async () => {
+    const on = handlers();
+    view(detail(), on);
+    fireEvent.click(btn(/Specified Connection/));
+    fireEvent.click(await screen.findByRole("radio", { name: /Bedroom/ }));
+    fireEvent.click(btn("Save"));
+    const word = await screen.findByLabelText(/to confirm/);
+    expect(on.setLink).not.toHaveBeenCalled();
+    fireEvent.change(word, { target: { value: "pin" } });
+    fireEvent.click(btn("Pin"));
+    expect(on.setLink).toHaveBeenCalledWith({ node: "n1", band: null, confirm: "pin" });
+  });
+
+  it("says a removal can't be undone and asks first", async () => {
+    const on = handlers();
+    view(detail({ settings: { ...settings(), remove: OK } }), on);
+    fireEvent.click(btn("Remove"));
+    expect((await screen.findByRole("dialog")).textContent).toContain("can't be undone");
+    expect(on.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" }).at(-1)!);
+    expect(on.remove).toHaveBeenCalledOnce();
   });
 });
