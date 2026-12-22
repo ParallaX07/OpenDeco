@@ -9,25 +9,59 @@ import {
   scheduleReadSchema,
   wirelessReadSchema,
   type WifiView,
+  type WirelessRead,
   type enabledRequestSchema,
+  type guestLimitRequestSchema,
   type guestRequestSchema,
+  type iotRequestSchema,
+  type localAccessRequestSchema,
   type mainRequestSchema,
   type scheduleRequestSchema,
 } from "../../../shared/schemas/wifi.ts";
 import type { WriteBody } from "../../deco/port.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import { leafPaths, pickPaths, getPath } from "../../gate/verify.ts";
-import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "../../gate/wirelessBody.ts";
+import {
+  WIRELESS_SHAPE_GRADES,
+  checkWirelessState,
+  type WirelessShape,
+} from "../../gate/wirelessBody.ts";
+import { WIFI_SCHEDULE_SHAPE_GRADES } from "../../gate/wifiScheduleBody.ts";
 import { decodeText } from "../decode.ts";
 import { fromGate, refuse, type Started } from "../ipv6/ipv6.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
-import { buildGuestBody, buildMainBody, buildScheduleBody, type Built } from "./body.ts";
+import {
+  buildGuestBody,
+  buildGuestLimitBody,
+  buildIotBody,
+  buildLocalAccessBody,
+  buildMainBody,
+  buildScheduleBody,
+  type Built,
+} from "./body.ts";
 
-type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
+export type Deps = { reads: Reads; gate: Pick<Gate, "submit"> };
 
 const nonEmpty = (v: string) => (v === "" ? null : v);
 const num = (v: unknown) =>
   v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+
+const verified = (s: WirelessShape) => WIRELESS_SHAPE_GRADES[s] === "m4-verified";
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+function iotView(read: WirelessRead): WifiView["iot"] {
+  const bands = WIFI_BANDS.map((b) => read[b]?.iot as Record<string, unknown> | undefined);
+  if (bands.some((i) => typeof i?.enable !== "boolean")) return null;
+  const [low, high] = bands as Record<string, unknown>[];
+  return {
+    enabled: low!.enable === true || high!.enable === true,
+    bands: { band2_4: low!.enable === true, band5_1: high!.enable === true },
+    ssid: decodeText(text(low!.ssid)),
+    security: text(low!.encryption_mode),
+    hasPassword: typeof low!.password === "string" && low!.password !== "",
+  };
+}
 
 export async function loadWifi(reads: Reads): Promise<WifiView> {
   const [w, roam, beam, sched] = await Promise.all([
@@ -66,6 +100,16 @@ export async function loadWifi(reads: Reads): Promise<WifiView> {
       hasPassword: typeof guest?.password === "string" && guest.password !== "",
       durationSeconds: num(guest?.access_duration),
       remainingSeconds: num(guest?.remain_time),
+      localAccess: typeof guest?.host_isolation === "boolean" ? !guest.host_isolation : null,
+      limit: limitView(guest?.bandwidth_limit),
+    },
+    iot: iotView(read),
+    verified: {
+      guestAccess: verified("guest-access"),
+      guestLimit: verified("guest-limit"),
+      iot: verified("iot"),
+      scheduleOff: WIFI_SCHEDULE_SHAPE_GRADES["turn-off"] === "m4-verified",
+      scheduleOn: WIFI_SCHEDULE_SHAPE_GRADES.on === "m4-verified",
     },
     fastRoaming: enable(roam),
     beamforming: enable(beam),
@@ -80,6 +124,15 @@ export async function loadWifi(reads: Reads): Promise<WifiView> {
   };
 }
 
+function limitView(v: unknown): WifiView["guest"]["limit"] {
+  const l = v as Record<string, unknown> | undefined;
+  const down = num(l?.downstream_bandwidth);
+  const up = num(l?.upstream_bandwidth);
+  return typeof l?.enable === "boolean" && down !== null && up !== null
+    ? { enabled: l.enable, downstreamKbps: down, upstreamKbps: up }
+    : null;
+}
+
 // The one place a password leaves the server (the route is behind the panel login).
 export async function loadPasswords(reads: Reads) {
   reads.invalidate("WIRELESS_GET");
@@ -88,6 +141,10 @@ export async function loadPasswords(reads: Reads) {
   return {
     main: pick(read.band5_1?.host?.password ?? read.band2_4?.host?.password),
     guest: pick(read.band5_1?.guest?.password ?? read.band2_4?.guest?.password),
+    iot: pick(
+      (read.band2_4?.iot as { password?: string } | undefined)?.password ??
+        (read.band5_1?.iot as { password?: string } | undefined)?.password,
+    ),
   };
 }
 
@@ -102,7 +159,7 @@ const wirelessSpec = (body: WriteBody, over: Partial<WriteSpec> = {}): WriteSpec
   ...over,
 });
 
-async function submit(deps: Deps, spec: WriteSpec, invalidate: string[]): Promise<Started> {
+export async function submit(deps: Deps, spec: WriteSpec, invalidate: string[]): Promise<Started> {
   try {
     const s = deps.gate.submit(spec);
     const finished = s.finished
@@ -131,6 +188,36 @@ export async function saveGuest(
   if (!built.ok) return refusedBody(built);
   return submit(deps, wirelessSpec(built.body), ["WIRELESS_GET", "CLIENT_LIST_GET"]);
 }
+
+// The newer guest and IoT bodies: built from a fresh read, checked against it now so a refusal
+// is a 400, and the values not being changed must still hold in the gate's own read. The gate
+// refuses every shape below m4-verified.
+export async function saveExtra(
+  deps: Deps,
+  build: (read: WirelessRead) => Built,
+): Promise<Started> {
+  const read = await freshWireless(deps.reads);
+  const built = build(read);
+  if (!built.ok) return refusedBody(built);
+  const state = checkWirelessState(built.body.params, read);
+  if (!state.ok) return refuse("invalid", state.why, "unsupported");
+  const unchanged = leafPaths(built.body.params).filter(
+    (p) => getPath(built.body.params, p) === getPath(read, p),
+  );
+  return submit(
+    deps,
+    wirelessSpec(built.body, {
+      expectedPaths: { read: "WIRELESS_GET", values: pickPaths(read, unchanged) },
+    }),
+    ["WIRELESS_GET", "CLIENT_LIST_GET"],
+  );
+}
+export const saveLocalAccess = (deps: Deps, req: z.infer<typeof localAccessRequestSchema>) =>
+  saveExtra(deps, (read) => buildLocalAccessBody(req.localAccess, read));
+export const saveGuestLimit = (deps: Deps, req: z.infer<typeof guestLimitRequestSchema>) =>
+  saveExtra(deps, (read) => buildGuestLimitBody(req, read));
+export const saveIot = (deps: Deps, req: z.infer<typeof iotRequestSchema>) =>
+  saveExtra(deps, (read) => buildIotBody(req, read));
 
 // Main network: guarded. The word is the caller's; the keys not being changed
 // (and both bands' `enable`) must still hold in the gate's own fresh read.
@@ -197,7 +284,8 @@ export async function saveSchedule(
   const current = (await deps.reads.get("WIFI_SCHEDULE_SETTINGS_GET")).value;
   const built = buildScheduleBody(req, current);
   if (!built.ok) return refusedBody(built);
-  const started = await submit(
+  // The gate holds the guards for turning it on (gate/wifiScheduleBody.ts).
+  return submit(
     deps,
     {
       area: "wifi",
@@ -212,10 +300,4 @@ export async function saveSchedule(
     },
     ["WIFI_SCHEDULE_SETTINGS_GET", "ECO_MODE_SETTINGS_GET"],
   );
-  // No read carries the router's clock, so a window that contains "now" cannot
-  // be refused here: say so instead.
-  return started.ok && req.enabled ? { ...started, warning: SCHEDULE_WARNING } : started;
 }
-
-const SCHEDULE_WARNING =
-  "The Deco's clock is not read here. If the window contains the current time, Wi-Fi goes off at once, including this device.";

@@ -37,12 +37,16 @@ const passwordString = z
 // `lan` (LAN IP, DHCP Server): guarded, watched writes; their opcodes are in ENABLED_GUARDED since
 // 2026-12-21 (commit bdf2636) but the bodies stay graded per shape (gate/lanBody.ts), and the gate
 // refuses any shape below m4-verified.
+// `eco` (ECO Mode) and `wps` (WPS): every shape is below m4-verified, and WPS_SET is not in
+// ENABLED_GUARDED, so the gate refuses all of it.
 export const WRITE_AREAS = [
   "led",
   "ipv6",
   "clients",
   "reservations",
   "wifi",
+  "eco",
+  "wps",
   "wan",
   "mac-clone",
   "wan-port",

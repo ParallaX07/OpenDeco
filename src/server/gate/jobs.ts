@@ -61,7 +61,7 @@ import {
 import type { Lockout } from "./lockout.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody, isEnvelope } from "./restore.ts";
-import { stripSnapshotSecrets } from "./snapshotSecrets.ts";
+import { stripPasswords, stripSnapshotSecrets } from "./snapshotSecrets.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
@@ -94,7 +94,21 @@ import {
 } from "./clientBody.ts";
 import { MAIN_REBOOT_REASON, REBOOT_UNPROVEN } from "../../shared/schemas/nodes.ts";
 import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
-import { WIRELESS_SHAPE_GRADES, checkWirelessState } from "./wirelessBody.ts";
+import { ECO_SHAPE_GRADES, ecoShape } from "./ecoBody.ts";
+import {
+  WIFI_SCHEDULE_SHAPE_GRADES,
+  scheduleWindowProblem,
+  wifiScheduleShape,
+  wiredToMainProblem,
+} from "./wifiScheduleBody.ts";
+import { WPS_SHAPE_GRADES, checkWpsState, wpsShape, wpsVerifyProblem } from "./wpsBody.ts";
+import {
+  WIRELESS_SHAPE_GRADES,
+  hostSwitches,
+  checkWirelessState,
+  classifyWirelessParams,
+  wirelessUndoParams,
+} from "./wirelessBody.ts";
 import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
 
 // restore_json: {"body", "lead"?, "write"?} (`lead`: requests sent before `body`, in
@@ -209,6 +223,9 @@ export type GateDeps = {
   // them (the host must be able to reach the Deco at the new address); without it those writes
   // are refused.
   hostNets?: () => HostNet[];
+  // The panel host's own MAC addresses. Turning the Wi-Fi Schedule on needs them (the host must
+  // be a wired client of the main Deco); without them it is refused.
+  hostMacs?: () => string[];
   lockout: Lockout;
   // DECO_WRITES, read on every submit.
   enabledAreas: readonly string[];
@@ -350,6 +367,10 @@ export function createGate(deps: GateDeps): Gate {
   // (user_info.password never reaches SQLite). Memory only, dropped once sent; a
   // restart never sends a job again, it only verifies it.
   const sendBodies = new Map<number, WriteBody[]>();
+  // WIRELESS_SET: the Wi-Fi passwords the read-back must show, and the params sent (to put a
+  // guest or IoT change back). Memory only, like sendBodies.
+  const wifiSecrets = new Map<number, Record<string, unknown>>();
+  const wifiSent = new Map<number, Record<string, unknown>>();
   // Set by drain(): only internal (undo) jobs are accepted from then on.
   let draining = false;
   // Undo jobs queued and not finished: no other write is sent before them.
@@ -727,6 +748,78 @@ export function createGate(deps: GateDeps): Gate {
     return { kind: "down", why: `PPPoE check failed: ${last}.` };
   }
 
+  const settleRadios = () =>
+    new Promise((resolve) => setTimeout(resolve, limits.wifiReadbackSettleMs));
+  // The port can shut while the radios settle: wait for it as the first read-back does.
+  // undefined: it never answered.
+  const readWireless = async (): Promise<unknown> => {
+    try {
+      return await port.read("WIRELESS_GET", { existingLinkOnly: true });
+    } catch {
+      lockout.start();
+      const probe = async () => {
+        if (!(await reachable())) throw new Error("the control port is shut");
+        return port.read("WIRELESS_GET");
+      };
+      return lockout.waitReady(probe, { fatal: fatalWait }).catch(() => undefined);
+    }
+  };
+
+  // The job's own WIRELESS_GET snapshot.
+  function wirelessSnapshot(job: WriteJobRow): unknown {
+    const ids = JSON.parse(job.snapshotIdsJson ?? "[]") as number[];
+    return ids.map((id) => snapshotsRepo.get(db, id)).find((s) => s?.name === "WIRELESS_GET")?.json;
+  }
+
+  // Why a write that is not about the main network's band switches fails on them, or null. ECO
+  // Mode and the schedule are read after the radios settle. An apparent change (or a missing
+  // switch) is read once more before it counts. On a change writes stop; only a guest or IoT
+  // write is then put back, with what it set (never a `host` key), and the undo is read back.
+  async function hostSwitchesMoved(job: WriteJobRow, current: unknown): Promise<string | null> {
+    let undo: Record<string, unknown> | undefined;
+    let before: unknown;
+    let now: unknown = current;
+    if (job.name === "WIRELESS_SET") {
+      const stored = (JSON.parse(job.requestJson) as WriteBody).params;
+      const kind = classifyWirelessParams(wifiSent.get(job.id) ?? stored).kind;
+      const paths = JSON.parse(job.pathsJson) as string[];
+      if (kind === "main" || paths.some((p) => /\.host\./.test(p))) return null;
+      before = wirelessSnapshot(job);
+      undo = wifiSent.get(job.id);
+    } else if (job.name === "ECO_MODE_SETTINGS_SET" || job.name === "WIFI_SCHEDULE_SETTINGS_SET") {
+      before = wirelessSnapshot(job);
+      await settleRadios();
+      now = await readWireless();
+    } else return null;
+    let seen = hostSwitches(before, now);
+    if (seen.changed.length === 0 && seen.missing.length === 0) return null;
+    await settleRadios();
+    now = await readWireless();
+    seen = hostSwitches(before, now);
+    if (seen.changed.length === 0) {
+      if (seen.missing.length === 0) return null;
+      const why = `${COULD_NOT_VERIFY}: the main network's on/off cannot be read on ${seen.missing.join(", ")}; nothing was re-sent`;
+      stopWrites(job, why);
+      return why;
+    }
+    const why = `the main network's on/off changed on ${seen.changed.join(", ")}: turn it back in the Deco app`;
+    stopWrites(job, why);
+    if (!undo) return `${why}; nothing was re-sent`;
+    const params = wirelessUndoParams(undo, before);
+    try {
+      await send(job, { operation: "set", params }, true);
+    } catch (err) {
+      return `${why}; what this write set could not be put back (${errorText(err)})`;
+    }
+    await settleRadios();
+    const after = await readWireless();
+    const paths = leafPaths(params);
+    if (after === undefined) return `${why}; what this write set was sent back but not read back`;
+    return mismatches(pickPaths(after, paths), pickPaths(params, paths)).length === 0
+      ? `${why}; what this write set was put back`
+      : `${why}; what this write set was sent back but does not read as before`;
+  }
+
   // The first read-back after a write (or restore): on the existing link at
   // once when there is one, else wait for the port with connect-only probes and
   // log in once it accepts. `verifyOnly` is a resume: no link, no restore.
@@ -777,6 +870,8 @@ export function createGate(deps: GateDeps): Gate {
     const expected = job.restoreAttempted
       ? before
       : (JSON.parse(job.expectedJson) as Record<string, unknown>);
+    const secrets = wifiSecrets.get(job.id);
+    if (!job.restoreAttempted) Object.assign(expected, secrets);
     let bad = mismatches(after, expected);
     // A Wi-Fi write restarts the radios: a first read-back that still shows the
     // old value gets one more look after a settle delay before it counts.
@@ -785,7 +880,7 @@ export function createGate(deps: GateDeps): Gate {
       !verifyOnly &&
       !job.restoreAttempted &&
       job.disruptive &&
-      (job.area === "wifi" || job.area === "wan") &&
+      (job.area === "wifi" || job.area === "wan" || job.area === "eco") &&
       paths.every((p) => sameAt(p, after[p], before[p]))
     ) {
       await new Promise((resolve) =>
@@ -863,8 +958,23 @@ export function createGate(deps: GateDeps): Gate {
         );
       }
     }
+    const moved = await hostSwitchesMoved(job, current);
+    if (moved) return fail(job, moved, { current: after });
+    if (job.name === "WIRELESS_SET") {
+      // The password is not on the row, so after a restart it cannot be checked.
+      if (verifyOnly && paths.some((p) => p.endsWith(".password") && !(p in expected))) {
+        return fail(job, "the password cannot be checked after a restart; nothing was re-sent", {
+          stop: true,
+          current: after,
+        });
+      }
+    }
     let customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
+    // WPS has no setting to compare by path: scanning, or a join that already happened.
+    if (bad.length === 0 && !customBad && job.name === "WPS_SET") {
+      customBad = wpsVerifyProblem((JSON.parse(job.requestJson) as WriteBody).params, current);
+    }
     // A new LAN network must come with its DHCP pool and gateway: read them back too, else every
     // device would be left without a usable lease (verify failed: the change is reverted at once).
     if (
@@ -1124,6 +1234,8 @@ export function createGate(deps: GateDeps): Gate {
         ...(spec.expectedPaths ? [spec.expectedPaths.read] : []),
         ...(spec.precondition ? [spec.precondition.read] : []),
         ...(clientPin(job) ? ["DEVICE_LIST_GET", "WIRELESS_GET"] : []),
+        ...(turnsScheduleOn(job) ? ["CLIENT_LIST_GET", "DEVICE_LIST_GET"] : []),
+        ...(job.name === "WPS_SET" ? ["WIRELESS_GET"] : []),
       ]),
     ];
     const ids: number[] = [];
@@ -1228,12 +1340,54 @@ export function createGate(deps: GateDeps): Gate {
       // Against the Deco's own fresh read: both bands off, bands that differ, a
       // password on an open network, a text change while a band is off, and
       // the grade of every shape the body really changes.
-      const state = checkWirelessState((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      // The row has no passwords: the check reads the body that will be sent.
+      const params = (sendBodies.get(id) ?? requestsOf(job)).at(-1)!.params as Record<
+        string,
+        unknown
+      >;
+      wifiSent.set(id, params);
+      const state = checkWirelessState(params, snapshot);
       if (!state.ok)
         return fail(job, `WIRELESS_SET refused against the Deco's state: ${state.why}`);
       const weak = state.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified");
       if (weak.length > 0 && !deps.allowUnverified) {
         return fail(job, `WIRELESS_SET shape ${weak.join(", ")} is below m4-verified`);
+      }
+    }
+    if (job.name === "ECO_MODE_SETTINGS_SET") {
+      const shape = ecoShape((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
+      if (!shape) return fail(job, "ECO_MODE_SETTINGS_SET refused against the Deco's state");
+      if (ECO_SHAPE_GRADES[shape] !== "m4-verified" && !deps.allowUnverified) {
+        return fail(job, `ECO_MODE_SETTINGS_SET shape ${shape} is below m4-verified`);
+      }
+    }
+    if (job.name === "WIFI_SCHEDULE_SETTINGS_SET") {
+      const params = (JSON.parse(job.requestJson) as WriteBody).params;
+      const shape = wifiScheduleShape(params, snapshot);
+      if (!shape) return fail(job, "WIFI_SCHEDULE_SETTINGS_SET refused against the Deco's state");
+      if (WIFI_SCHEDULE_SHAPE_GRADES[shape] !== "m4-verified" && !deps.allowUnverified) {
+        return fail(job, `WIFI_SCHEDULE_SETTINGS_SET shape ${shape} is below m4-verified`);
+      }
+      // Turning it on switches radios off: whatever the caller allows.
+      if (shape === "on") {
+        let why = wiredToMainProblem(
+          deps.hostMacs?.(),
+          values.get("CLIENT_LIST_GET"),
+          values.get("DEVICE_LIST_GET"),
+        );
+        if (!why) {
+          const clock = await port.read("SYSTEM_TIME_GET").catch(() => undefined);
+          why = scheduleWindowProblem(params, clock, limits.wifiScheduleMarginMin);
+        }
+        if (why) return fail(job, `Wi-Fi Schedule refused: ${why}; nothing sent`);
+      }
+    }
+    if (job.name === "WPS_SET") {
+      const params = (JSON.parse(job.requestJson) as WriteBody).params;
+      const why = checkWpsState(params, snapshot, values.get("WIRELESS_GET"));
+      if (why) return fail(job, `WPS refused: ${why}; nothing sent`);
+      if (WPS_SHAPE_GRADES[wpsShape(params)] !== "m4-verified" && !deps.allowUnverified) {
+        return fail(job, `WPS_SET shape ${wpsShape(params)} is below m4-verified`);
       }
     }
     if (job.name === "IPV4_SET") {
@@ -1412,6 +1566,10 @@ export function createGate(deps: GateDeps): Gate {
     return confirm(job, false, spec);
   }
 
+  const turnsScheduleOn = (job: WriteJobRow): boolean =>
+    job.name === "WIFI_SCHEDULE_SETTINGS_SET" &&
+    (JSON.parse(job.requestJson) as { params: { enable?: unknown } }).params.enable === true;
+
   const clientPin = (job: WriteJobRow): boolean => {
     if (job.name !== "CLIENT_LIST_SET") return false;
     const cls = classifyClient((JSON.parse(job.requestJson) as WriteBody).params);
@@ -1541,6 +1699,8 @@ export function createGate(deps: GateDeps): Gate {
       if (rebootJob === id) rebootJob = null;
       // A refused or failed job never keeps a PPPoE password in memory.
       sendBodies.delete(id);
+      wifiSecrets.delete(id);
+      wifiSent.delete(id);
     }
     if (job.name === "IPV6_SET" && !NEVER_SENT.includes(job.state)) ipv6JustSent = true;
     const undo = undoAfterFail.get(id);
@@ -1681,6 +1841,13 @@ export function createGate(deps: GateDeps): Gate {
     if (spec.paths.some((p) => expected[p] === undefined)) {
       throw new GateRefusedError("bad_spec", "a changed field has no expected value");
     }
+    // Wi-Fi passwords are never written to a job row: they stay in memory with the body.
+    const wifi = entry.name === "WIRELESS_SET";
+    const store = (v: unknown) =>
+      wifi ? stripPasswords(stripSnapshotSecrets(v)) : stripSnapshotSecrets(v);
+    const isSecret = (p: string) => wifi && p.endsWith(".password");
+    const pick = (keep: boolean) =>
+      Object.fromEntries(Object.entries(expected).filter(([p]) => isSecret(p) === keep));
     const at = now();
     const id = writeJobsRepo.createIfIdle(
       db,
@@ -1690,13 +1857,11 @@ export function createGate(deps: GateDeps): Gate {
         opcode: entry.opcode,
         disruptive,
         mode: deps.mode,
-        requestJson: JSON.stringify(stripSnapshotSecrets(spec.body)),
-        leadJson: spec.leadRequests?.length
-          ? JSON.stringify(stripSnapshotSecrets(spec.leadRequests))
-          : null,
+        requestJson: JSON.stringify(store(spec.body)),
+        leadJson: spec.leadRequests?.length ? JSON.stringify(store(spec.leadRequests)) : null,
         readName: spec.read,
         pathsJson: JSON.stringify(spec.paths),
-        expectedJson: JSON.stringify(expected),
+        expectedJson: JSON.stringify(pick(false)),
         failureNote: spec.failureNote ?? null,
         rollbackOf: spec.rollbackOf ?? null,
         acceptUnverified: spec.acceptUnverified === true,
@@ -1712,7 +1877,8 @@ export function createGate(deps: GateDeps): Gate {
     if (reboot) rebootJob = id;
     created.add(id);
     const requests = [...(spec.leadRequests ?? []), spec.body];
-    if (!sameValue(stripSnapshotSecrets(requests), requests)) sendBodies.set(id, requests);
+    if (!sameValue(store(requests), requests)) sendBodies.set(id, requests);
+    if (wifi) wifiSecrets.set(id, pick(true));
     return { jobId: id, finished: enqueue(() => run(id, spec)) };
   }
 

@@ -16,6 +16,7 @@ const fixtures = loadFixtures();
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 const MAIN_PASS = "main-pass-zz-123";
 const GUEST_PASS = "guest-pass-zz-123";
+const IOT_PASS = "iot-pass-zz-1234";
 
 // In-memory Deco: reads from the fixtures (Wi-Fi passwords filled in), WIRELESS_SET
 // merged by the fake Deco's own applier, the extras replacing their keys. Like the
@@ -29,6 +30,7 @@ function memoryDeco(opts: { bothBandsOn?: boolean } = {}) {
       if (name === "WIRELESS_GET") {
         for (const b of ["band2_4", "band5_1"]) v[b].host.password = b64(MAIN_PASS);
         for (const b of ["band2_4", "band5_1"]) v[b].guest.password = b64(GUEST_PASS);
+        for (const b of ["band2_4", "band5_1"]) v[b].iot.password = b64(IOT_PASS);
         for (const b of ["band2_4", "band5_1"]) v[b].guest.encryption_mode = "wpa2";
         if (opts.bothBandsOn) v.band2_4.host.enable = true;
       }
@@ -76,6 +78,7 @@ beforeEach(() => {
     lockNeverClosedCutoffMs: 10,
     lockedPortProbeGapMs: 5,
     minRequestGapMs: 0,
+    wifiReadbackSettleMs: 1,
   });
 });
 afterEach(() => {
@@ -149,6 +152,7 @@ describe("passwords", () => {
     expect(wifiPasswordsSchema.parse(await (await api("/api/wifi/passwords")).json())).toEqual({
       main: MAIN_PASS,
       guest: GUEST_PASS,
+      iot: IOT_PASS,
     });
 
     const job = await run(ctx, "/api/wifi/guest", { ssid: "Visitors" });
@@ -168,6 +172,7 @@ describe("passwords", () => {
     for (const b of bodies) {
       expect(b).not.toContain(MAIN_PASS);
       expect(b).not.toContain(GUEST_PASS);
+      expect(b).not.toContain(IOT_PASS);
       expect(b).not.toContain(b64(MAIN_PASS));
       expect(b).not.toContain("brand-new-pass-1");
       expect(b).not.toContain(b64("brand-new-pass-1"));
@@ -322,29 +327,26 @@ describe("extras", () => {
     ]);
   });
 
-  it("the Wi-Fi schedule sends all 5 keys as ints and needs the typed word", async () => {
+  it("turning the Wi-Fi schedule off sends all 5 keys, the times as read, behind its own word", async () => {
     const ctx = await mk();
-    const body = { enabled: true, timeBegin: 60, timeEnd: 360, keep24GhzOn: true };
-    expect((await post(ctx.api, "/api/wifi/schedule", { ...body, confirm: "" })).status).toBe(400);
-    expect(
-      (await post(ctx.api, "/api/wifi/schedule", { ...body, timeEnd: 60, confirm: "wifi" })).status,
-    ).toBe(400); // begin == end
-    const res = await post(ctx.api, "/api/wifi/schedule", { ...body, confirm: "wifi" });
-    expect(((await res.json()) as { warning: string }).warning).toMatch(/clock/);
-    await ctx.gate.settled();
-    ctx.deco.sent.length = 0;
+    const read = ctx.deco.get("WIFI_SCHEDULE_SETTINGS_GET");
+    Object.assign(read, { enable: true });
+    const body = { enabled: false, timeBegin: 60, timeEnd: 60, keep24GhzOn: true };
+    expect((await post(ctx.api, "/api/wifi/schedule", { ...body, confirm: "wifi" })).status).toBe(
+      400,
+    );
     expect(ctx.deco.sent).toEqual([]);
-    const job = await run(ctx, "/api/wifi/schedule", { ...body, confirm: "wifi" });
+    const job = await run(ctx, "/api/wifi/schedule", { ...body, confirm: "wifi-schedule" });
     expect(job.state).toBe("done");
     // the router flips has_set_wifi_schedule itself (live job 43): it is sent but not verified
     expect(JSON.parse(job.expectedJson)).not.toHaveProperty("has_set_wifi_schedule");
     expect(JSON.parse(job.expectedJson)).toHaveProperty("time_begin");
-    expect(ctx.deco.get("WIFI_SCHEDULE_SETTINGS_GET")).toEqual({
+    expect(ctx.deco.sent[0]!.body.params).toEqual({
       has_set_wifi_schedule: true,
-      enable: true,
-      time_begin: 60,
-      time_end: 360,
-      enable_band2_4: true,
+      enable: false,
+      time_begin: 0,
+      time_end: 420,
+      enable_band2_4: false,
     });
   });
 

@@ -24,6 +24,7 @@ import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
 import { DURATION_LABELS, SECURITY_LABELS } from "@/lib/wifi";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
+import { GuestExtras } from "./GuestExtras";
 import { EditPanel, PasswordRow, Segmented } from "./parts";
 import { useJobActive, useSaveGuest, useWifi, useWifiPasswords, type GuestChange } from "./useWifi";
 
@@ -190,6 +191,7 @@ function GuestBody(p: { view: WifiView; writesOn: boolean }) {
       >
         Edit
       </Button>
+      <GuestExtras view={p.view} locked={locked} />
       <EditPanel open={editing} onOpenChange={setEditing} title="Guest Network">
         <GuestForm
           guest={g}

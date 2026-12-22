@@ -20,6 +20,45 @@ import {
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
 import { classifyWirelessParams, WIRELESS_SHAPE_GRADES } from "./wirelessBody.ts";
+import { ECO_SHAPE_GRADES, ecoProblem, possibleEcoShapes } from "./ecoBody.ts";
+import {
+  WIFI_SCHEDULE_SHAPE_GRADES,
+  possibleScheduleShapesFor,
+  wifiScheduleProblem,
+} from "./wifiScheduleBody.ts";
+import { WPS_SHAPE_GRADES, wpsProblem, wpsShape } from "./wpsBody.ts";
+
+// ECO Mode, the Wi-Fi Schedule and WPS: why the body is refused, or the shapes it could be that
+// are below m4-verified (the gate then tells them apart against its fresh read). Undefined for
+// any other write.
+export function classifyExtra(
+  name: string,
+  params: unknown,
+): { refused: string } | { weak: string[] } | undefined {
+  const judge = <S extends string>(
+    why: string | null,
+    possible: () => S[],
+    grades: Readonly<Record<S, string>>,
+  ) => {
+    if (why) return { refused: why };
+    const shapes = possible();
+    return { weak: shapes.some((s) => grades[s] === "m4-verified") ? [] : shapes };
+  };
+  if (name === "ECO_MODE_SETTINGS_SET") {
+    return judge(ecoProblem(params), () => possibleEcoShapes(params), ECO_SHAPE_GRADES);
+  }
+  if (name === "WIFI_SCHEDULE_SETTINGS_SET") {
+    return judge(
+      wifiScheduleProblem(params),
+      () => possibleScheduleShapesFor(params),
+      WIFI_SCHEDULE_SHAPE_GRADES,
+    );
+  }
+  if (name === "WPS_SET") {
+    return judge(wpsProblem(params), () => [wpsShape(params)], WPS_SHAPE_GRADES);
+  }
+  return undefined;
+}
 
 // Why the body's shapes are below m4-verified (or the body is refused), or null
 // when every shape is verified or the opcode has no per-shape grade.
@@ -59,9 +98,9 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
   if (name === "WIRELESS_SET") {
     const cls = classifyWirelessParams(params);
     if (cls.kind === "refused") return `${name} body refused: ${cls.why}`;
-    return cls.kind === "guest"
-      ? weak(cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified"))
-      : null;
+    return cls.kind === "main"
+      ? null
+      : weak(cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified"));
   }
   if (name === "REBOOT_SCHEDULE_SET") {
     const cls = classifySchedule(params);
@@ -73,5 +112,9 @@ export function weakShapeProblem(name: string, params: unknown): string | null {
     return weak(ok ? [] : [cls.shape]);
   }
   if (name === "IPV6_SET") return weak(weakIpv6Shapes(params));
+  const extra = classifyExtra(name, params);
+  if (extra) {
+    return "refused" in extra ? `${name} body refused: ${extra.refused}` : weak(extra.weak);
+  }
   return null;
 }

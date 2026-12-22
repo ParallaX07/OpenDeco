@@ -32,5 +32,7 @@ export const queryKeys = {
   led: ["led"] as const,
   rebootSchedule: ["reboot-schedule"] as const,
   wifiPasswords: ["wifi", "passwords"] as const,
+  wifiEco: ["wifi", "eco"] as const,
+  wifiWps: ["wifi", "wps"] as const,
   job: (id: number) => ["job", id] as const,
 };

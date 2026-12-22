@@ -4,7 +4,7 @@
 // docs/protocol/wifi.md "Safe test plan".
 //
 //   [WIFI_TEMP_PASSWORD=<temp password>] vp run live:wifi-verify --step <name> --link ethernet
-//        [--yes] [--dry-run] [--confirm wifi] [--ssid <temp name>] [--band band2_4|band5_1]
+//        [--yes] [--dry-run] [--confirm wifi|wifi-schedule] [--ssid <temp name>] [--band band2_4|band5_1]
 //   The temporary password comes from the environment, never from argv.
 //
 // Steps, in order (each restores what it changed, in the same run):
@@ -15,7 +15,7 @@
 //   guest-duration  guest off: 3600 (or 14400), then the read value
 //   fast-roaming    write-back of the read value, flip, restore
 //   beamforming     write-back of the read value, flip, restore
-//   schedule        write-back of the read schedule (has_set_wifi_schedule true, as the panel sends) needs --confirm wifi
+//   schedule        write-back of the read schedule (has_set_wifi_schedule true, as the panel sends) needs --confirm wifi-schedule
 //   main-hide       Hide Network flipped, then restored                       needs --confirm wifi
 //   main-text       name + password to --ssid/WIFI_TEMP_PASSWORD, then the read ones  needs --confirm wifi
 //   band            --band off, then on (the other band must be on)           needs --confirm wifi
@@ -45,6 +45,7 @@ import { pathToFileURL } from "node:url";
 import type { z } from "zod";
 import {
   GUEST_DURATIONS,
+  SCHEDULE_CONFIRM,
   WIFI_BANDS,
   WIFI_CONFIRM,
   enabledRequestSchema,
@@ -174,7 +175,11 @@ export const readsFor = (step: Step): (keyof Reads)[] =>
         : ["wireless"];
 
 const word = (step: Step) =>
-  step.startsWith("main-") || step === "band" || step === "schedule" ? WIFI_CONFIRM : undefined;
+  step === "schedule"
+    ? SCHEDULE_CONFIRM
+    : step.startsWith("main-") || step === "band"
+      ? WIFI_CONFIRM
+      : undefined;
 export const needsWord = (step: Step) => word(step) !== undefined;
 
 // Pure: the requests a step sends, in order, each with its exact body (built by
@@ -398,8 +403,8 @@ export async function runWifiVerify(deps: VerifyDeps): Promise<VerifyResult> {
     if (deps.link !== "ethernet") {
       return refuse("pass --link ethernet: a Wi-Fi write is never run over Wi-Fi.");
     }
-    if (needsWord(step) && deps.confirm !== WIFI_CONFIRM) {
-      return refuse(`this step needs --confirm ${WIFI_CONFIRM}.`);
+    if (needsWord(step) && deps.confirm !== word(step)) {
+      return refuse(`this step needs --confirm ${word(step)}.`);
     }
     const route = await (deps.checkLink ?? wiredRouteProblem)(deps.env.DECO_HOST);
     if (route) return refuse(`--link ethernet is not true: ${route}.`);

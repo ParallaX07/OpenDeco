@@ -7,6 +7,16 @@ import { z } from "zod";
 
 // Typed confirmation word: WIRELESS_SET (main network) and the Wi-Fi schedule.
 export const WIFI_CONFIRM = "wifi";
+// The Wi-Fi Schedule has its own word: it turns radios off.
+export const SCHEDULE_CONFIRM = "wifi-schedule";
+export const WPS_CONFIRM = "wps";
+
+// Guest bandwidth limit, the app's units: Kbps, 1 Mbps = 1000 (QoS uses 1024); -1 = not set.
+export const KBPS_PER_MBPS = 1000;
+export const GUEST_LIMIT_MIN_MBPS = 1;
+export const GUEST_LIMIT_MAX_MBPS = 1000;
+export const GUEST_LIMIT_MIN_KBPS = GUEST_LIMIT_MIN_MBPS * KBPS_PER_MBPS;
+export const GUEST_LIMIT_MAX_KBPS = GUEST_LIMIT_MAX_MBPS * KBPS_PER_MBPS;
 
 export const WIFI_BANDS = ["band2_4", "band5_1"] as const;
 export type WifiBand = (typeof WIFI_BANDS)[number];
@@ -78,6 +88,24 @@ export const wifiViewSchema = z.object({
     hidden: z.boolean().nullable(),
     bands: z.object({ band2_4: z.boolean().nullable(), band5_1: z.boolean().nullable() }),
   }),
+  // The IoT Network; null when the Deco does not report one on both bands.
+  iot: z
+    .object({
+      enabled: z.boolean(),
+      bands: z.object({ band2_4: z.boolean(), band5_1: z.boolean() }),
+      ssid: z.string(),
+      security: z.string(),
+      hasPassword: z.boolean(),
+    })
+    .nullable(),
+  // Which of the newer bodies this Deco has verified: false means shown read-only.
+  verified: z.object({
+    guestAccess: z.boolean(),
+    guestLimit: z.boolean(),
+    iot: z.boolean(),
+    scheduleOff: z.boolean(),
+    scheduleOn: z.boolean(),
+  }),
   guest: z.object({
     enabled: z.boolean().nullable(),
     ssid: z.string().nullable(),
@@ -85,6 +113,12 @@ export const wifiViewSchema = z.object({
     hasPassword: z.boolean(),
     durationSeconds: z.number().nullable(),
     remainingSeconds: z.number().nullable(),
+    // Allow Local Access: the inverse of host_isolation.
+    localAccess: z.boolean().nullable(),
+    // Kbps as read; -1 = not set.
+    limit: z
+      .object({ enabled: z.boolean(), downstreamKbps: z.number(), upstreamKbps: z.number() })
+      .nullable(),
   }),
   fastRoaming: z.boolean().nullable(),
   beamforming: z.boolean().nullable(),
@@ -103,7 +137,43 @@ export type WifiView = z.infer<typeof wifiViewSchema>;
 export const wifiPasswordsSchema = z.object({
   main: z.string().nullable(),
   guest: z.string().nullable(),
+  iot: z.string().nullable(),
 });
+
+// POST /api/wifi/guest/local-access. Turning it on lets guests reach the home network, so the
+// caller says it showed that.
+export const localAccessRequestSchema = z
+  .strictObject({ localAccess: z.boolean(), acknowledged: z.boolean().optional() })
+  .refine(
+    (v) => !v.localAccess || v.acknowledged === true,
+    "Confirm that guests reach your network",
+  );
+
+// POST /api/wifi/guest/limit. A speed left out is written back exactly as read.
+const mbps = z
+  .number("Enter a speed in Mbps")
+  .int("Whole Mbps only")
+  .min(GUEST_LIMIT_MIN_MBPS, "1 to 1000 Mbps")
+  .max(GUEST_LIMIT_MAX_MBPS, "1 to 1000 Mbps");
+export const guestLimitRequestSchema = z.strictObject({
+  enabled: z.boolean(),
+  downstreamMbps: mbps.optional(),
+  upstreamMbps: mbps.optional(),
+});
+
+// POST /api/wifi/iot. The switch goes alone (on = 2.4 GHz only, off = both bands); name and
+// password are the settings form.
+export const iotRequestSchema = z
+  .strictObject({
+    enabled: z.boolean().optional(),
+    ssid: ssidSchema.optional(),
+    password: passwordSchema.optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), "Nothing to change")
+  .refine(
+    (v) => v.enabled === undefined || (v.ssid === undefined && v.password === undefined),
+    "Turn the IoT Network on or off on its own",
+  );
 
 // POST /api/wifi/guest. A toggle goes alone (the verified delta); name,
 // security, password and duration may go together. Opening a network sends no password.
@@ -163,4 +233,119 @@ export const scheduleRequestSchema = z
     keep24GhzOn: z.boolean(),
     confirm: z.string(),
   })
-  .refine((v) => v.timeBegin !== v.timeEnd, "Start and end must differ");
+  .refine((v) => !v.enabled || v.timeBegin !== v.timeEnd, "Start and end must differ");
+
+// ECO Mode: GET /api/wifi/eco and POST /api/wifi/eco (low_power only).
+export const ecoViewSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  eco: z
+    .object({
+      enabled: z.boolean(),
+      type: z.string(),
+      scheduleMode: z.string(),
+      timeBegin: z.number().int(),
+      timeEnd: z.number().int(),
+    })
+    .nullable(),
+  verified: z.boolean(),
+});
+export type EcoView = z.infer<typeof ecoViewSchema>;
+export const ecoRequestSchema = z
+  .strictObject({
+    enabled: z.boolean(),
+    scheduleMode: z.enum(["all_day", "custom"]),
+    timeBegin: minutes,
+    timeEnd: minutes,
+  })
+  .refine(
+    (v) => !v.enabled || v.scheduleMode !== "custom" || v.timeBegin !== v.timeEnd,
+    "Start and end must differ",
+  );
+
+// WPS: GET /api/wifi/wps and POST /api/wifi/wps.
+export const wpsViewSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  devices: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      main: z.boolean(),
+      scanning: z.boolean(),
+      remainingSeconds: z.number().int(),
+      joined: z.boolean(),
+      errorCode: z.number().int(),
+    }),
+  ),
+  seconds: z.number().int(),
+  hidden: z.boolean(),
+  verified: z.boolean(),
+});
+export type WpsView = z.infer<typeof wpsViewSchema>;
+export const wpsRequestSchema = z.strictObject({
+  deviceId: z.string().min(1),
+  action: z.enum(["start", "stop"]),
+  confirm: z.string(),
+});
+
+// ECO Mode (0x43C0 / 0x43C1) and WPS (0x4215 / 0x4216); docs/protocol/eco.md and wifi.md.
+export const ECO_SCHEDULE_MODES = ["all_day", "custom"] as const;
+const clock = z.number().int().min(0).max(1439);
+const powerMode = z.looseObject({
+  type: z.string(),
+  schedule_mode: z.string(),
+  time_begin: z.number().int(),
+  time_end: z.number().int(),
+});
+export const ecoReadSchema = z.looseObject({
+  enable: z.boolean(),
+  has_set_eco_mode: z.boolean(),
+  power_mode: powerMode,
+  duration: z.record(z.string(), z.number()),
+});
+export const ecoWriteSchema = z.strictObject({
+  enable: z.boolean(),
+  has_set_eco_mode: z.literal(true),
+  power_mode: z.strictObject({
+    type: z.string(),
+    schedule_mode: z.enum(ECO_SCHEDULE_MODES),
+    time_begin: clock,
+    time_end: clock,
+  }),
+  duration: z.record(z.string(), z.number()),
+});
+export const scheduleWriteSchema = z.strictObject({
+  has_set_wifi_schedule: z.literal(true),
+  enable: z.boolean(),
+  time_begin: clock,
+  time_end: clock,
+  enable_band2_4: z.boolean(),
+});
+// 0x427C, from the app's the app: `time` is epoch seconds. Absent (status 12) on our M4.
+export const systemTimeReadSchema = z.looseObject({
+  tz_region: z.string().min(1),
+  time: z.number().int().positive(),
+});
+const wpsItem = {
+  device_id: z.string().min(1),
+  wps_state: z.string(),
+  remaing_time: z.number().int(), // the Deco's spelling
+  client_accessed: z.boolean(),
+  last_error_code: z.number().int(),
+};
+export const wpsReadSchema = z.looseObject({
+  wps_list: z.array(z.looseObject(wpsItem)),
+  scanning_time: z.number().int().positive(),
+});
+export const wpsWriteSchema = z.strictObject({
+  wps_list: z
+    .array(
+      z.strictObject({
+        ...wpsItem,
+        wps_state: z.enum(["scanning", "idle"]),
+        remaing_time: z.number().int().positive(),
+      }),
+    )
+    .length(1),
+});

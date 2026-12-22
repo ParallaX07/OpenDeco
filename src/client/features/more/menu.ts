@@ -55,14 +55,14 @@ export const moreMenu = {
   tiles: [
     item("deco-lab", "Deco Lab", FlaskConical, "coming"),
     item("monthly-report", "Monthly Report", ChartColumn, "coming"),
-    item("eco-mode", "ECO Mode", Leaf, "coming"),
+    item("eco-mode", "ECO Mode", Leaf, "built"),
     item("qos", "QoS", Gauge, "coming"),
   ],
   group1: [
     item("wifi-settings", "Wi-Fi Settings", Wifi, "built"),
     item("guest-network", "Guest Network", UserRound, "built"),
-    item("iot-network", "IoT Network", CircuitBoard, "coming"),
-    item("wps", "WPS", Plug, "coming"),
+    item("iot-network", "IoT Network", CircuitBoard, "built"),
+    item("wps", "WPS", Plug, "built"),
     item("internet-connection", "Internet Connection", Globe, "built", [
       sub("internet-ipv4", "IPv4", "built"),
       sub("internet-ipv6", "IPv6", "built"),

@@ -50,8 +50,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 // The Deco reads a guest duration back as a string ("-1") although the app
-// sends an int (docs/protocol/wifi.md): the one path compared as a number.
-const NUMERIC_TEXT = /(^|\.)access_duration$/;
+// sends an int, and an M5 did the same to the guest bandwidth limit
+// (docs/protocol/wifi.md): the paths compared as numbers.
+const NUMERIC_TEXT = /(^|\.)(access_duration|guest\.bandwidth_limit\.(down|up)stream_bandwidth)$/;
 // A MAC the Deco reads back as aa:bb.. or lower case is the same MAC.
 const MAC_PATH = /(^|\.)mac$/;
 export const sameAt = (path: string, a: unknown, b: unknown) =>

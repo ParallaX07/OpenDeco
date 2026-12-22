@@ -21,6 +21,7 @@
     "live:lan": "node --experimental-strip-types scripts/live/lan.ts",
     "live:dhcp": "node --experimental-strip-types scripts/live/dhcp.ts",
     "live:wifi-verify": "node --experimental-strip-types scripts/live/wifi-verify.ts",
+    "live:wifi-extras": "node --experimental-strip-types scripts/live/wifi-extras.ts",
     "live:nodes": "node --experimental-strip-types scripts/live/nodes.ts"
   },
   "dependencies": {

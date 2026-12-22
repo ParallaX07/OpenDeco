@@ -53,6 +53,9 @@ const values = {
   // read-back, 10 s (deco-local saw 10-30 s radio restarts; the M4's rename
   // read-back took 5-7 s). Revisit once the M4's Wi-Fi writes have been timed live.
   wifiReadbackSettleMs: 10 * SECOND,
+  // The Wi-Fi Schedule is not turned on when its off window starts within this many minutes of
+  // the Deco's own clock: the change can be read back and undone before any radio goes off.
+  wifiScheduleMarginMin: 60,
   // A WAN write re-applies the connection (a PPPoE re-dial): same one extra
   // read-back as Wi-Fi. ceiling: 15 s, a typical re-dial; revisit once an IPv4
   // write has been timed live.

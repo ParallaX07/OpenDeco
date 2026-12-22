@@ -2,6 +2,7 @@
 // serves, the same way for index.ts and the dev server plugin.
 
 import { localHostNets } from "./hostNets.ts";
+import { localHostIdentity } from "./features/clients/guard.ts";
 import type { Db } from "./db/client.ts";
 import { withReadCache } from "./deco/cachedPort.ts";
 import type { RouterPort } from "./deco/port.ts";
@@ -92,6 +93,7 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
     lockout,
     enabledAreas: env.DECO_WRITES,
     hostNets: localHostNets,
+    hostMacs: () => [...localHostIdentity().macs],
     connectivityCheck: (opts) =>
       runConnectivityCheck({
         // The check never knocks on the Deco's door while the post-write lockout

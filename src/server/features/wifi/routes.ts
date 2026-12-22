@@ -5,12 +5,19 @@ import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
 import {
+  ecoRequestSchema,
+  ecoViewSchema,
   enabledRequestSchema,
+  guestLimitRequestSchema,
   guestRequestSchema,
+  iotRequestSchema,
+  localAccessRequestSchema,
   mainRequestSchema,
   scheduleRequestSchema,
   wifiPasswordsSchema,
   wifiViewSchema,
+  wpsRequestSchema,
+  wpsViewSchema,
 } from "../../../shared/schemas/wifi.ts";
 import type { Gate } from "../../gate/jobs.ts";
 import type { Started } from "../ipv6/ipv6.ts";
@@ -21,9 +28,14 @@ import {
   saveBeamforming,
   saveFastRoaming,
   saveGuest,
+  saveGuestLimit,
+  saveIot,
+  saveLocalAccess,
   saveMain,
   saveSchedule,
 } from "./wifi.ts";
+import { loadEco, saveEco } from "./eco.ts";
+import { loadWps, saveWps } from "./wps.ts";
 
 export function mountWifiRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate, "submit"> }) {
   async function respond(c: Context, run: () => Promise<Response>) {
@@ -71,4 +83,19 @@ export function mountWifiRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate
   app.post("/api/wifi/schedule", (c) =>
     post(c, scheduleRequestSchema, (r) => saveSchedule(deps, r)),
   );
+  app.post("/api/wifi/guest/local-access", (c) =>
+    post(c, localAccessRequestSchema, (r) => saveLocalAccess(deps, r)),
+  );
+  app.post("/api/wifi/guest/limit", (c) =>
+    post(c, guestLimitRequestSchema, (r) => saveGuestLimit(deps, r)),
+  );
+  app.post("/api/wifi/iot", (c) => post(c, iotRequestSchema, (r) => saveIot(deps, r)));
+  app.get("/api/wifi/eco", (c) =>
+    respond(c, async () => c.json(ecoViewSchema.parse(await loadEco(deps.reads)))),
+  );
+  app.post("/api/wifi/eco", (c) => post(c, ecoRequestSchema, (r) => saveEco(deps, r)));
+  app.get("/api/wifi/wps", (c) =>
+    respond(c, async () => c.json(wpsViewSchema.parse(await loadWps(deps.reads)))),
+  );
+  app.post("/api/wifi/wps", (c) => post(c, wpsRequestSchema, (r) => saveWps(deps, r)));
 }

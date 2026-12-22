@@ -60,7 +60,7 @@ const mergeDeep = (cur: any, p: any): any =>
 // the write's params) -> the new result. Shapes: docs/protocol/clients.md.
 type Rows = Record<string, unknown>[];
 // `result`: the reply's result (default {}), from the read before the write: the id a list add returns.
-type Applier = {
+export type Applier = {
   read: number;
   apply: (cur: any, params: any) => unknown;
   result?: (cur: any, params: any) => unknown;
@@ -87,6 +87,17 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
   },
   // Reboot: changes no setting; answers the Deco's own estimate (tests drive the rest).
   0x4016: { read: 0x400f, apply: (cur) => cur, result: () => ({ reboot_time: 90 }) },
+  // WPS start / stop: the one item replaces that Deco's row (docs/protocol/wifi.md D).
+  0x4216: {
+    read: 0x4215,
+    apply: (cur, p) => ({
+      ...cur,
+      wps_list: listOf(cur, "wps_list").map((n) => {
+        const sent = (p.wps_list as Record<string, unknown>[])[0]!;
+        return n.device_id === sent.device_id ? { ...n, ...sent } : n;
+      }),
+    }),
+  },
   // Reboot Schedule: replaced whole; the M4 drops `day` in every_day mode.
   0x42e1: {
     read: 0x42e0,

@@ -23,6 +23,7 @@ import {
 } from "./nodeBody.ts";
 import { LAN_SHAPE_GRADES, classifyDhcpParams, classifyLanIpParams } from "./lanBody.ts";
 import { WIRELESS_SHAPE_GRADES, classifyWirelessParams } from "./wirelessBody.ts";
+import { classifyExtra } from "./shapeGrades.ts";
 import {
   CLIENT_REMOVE_GRADES,
   CLIENT_SHAPE_GRADES,
@@ -257,6 +258,19 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
       );
     }
   }
+  // ECO Mode, Wi-Fi Schedule, WPS: each body is one whole template, graded per shape.
+  const extra = classifyExtra(entry.name, input.params);
+  if (extra) {
+    if ("refused" in extra) {
+      throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${extra.refused}`);
+    }
+    if (extra.weak.length > 0 && !input.allowUnverified) {
+      throw new GateRefusedError(
+        "unverified",
+        `${entry.name} shape ${extra.weak.join(", ")} is below m4-verified`,
+      );
+    }
+  }
   if (
     (entry.guarded || isGuardedOpcode(entry.opcode)) &&
     !(input.enabledGuarded ?? ENABLED_GUARDED).has(entry.opcode)
@@ -264,19 +278,19 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
     throw new GateRefusedError("guarded", `"${entry.name}" is in the guarded tier, not enabled`);
   }
   // WIRELESS_SET is one opcode for two risk levels: the body decides. A guest-only partial is a
-  // normal write (no typed word); a main-network body keeps the guarded word; anything else is refused.
-  let guestOnly = false;
+  // normal write (no typed word, IoT too); a main-network body keeps the guarded word; anything else is refused.
+  let normalWifi = false;
   if (entry.name === "WIRELESS_SET") {
     const cls = classifyWirelessParams(input.params);
     if (cls.kind === "refused") {
       throw new GateRefusedError("bad_spec", `"${entry.name}" body refused: ${cls.why}`);
     }
-    guestOnly = cls.kind === "guest";
+    normalWifi = cls.kind !== "main";
     // Each shape has its own grade, whatever the opcode's grade says.
     const weak =
-      cls.kind === "guest"
-        ? cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified")
-        : [];
+      cls.kind === "main"
+        ? []
+        : cls.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified");
     if (weak.length > 0 && !input.allowUnverified) {
       throw new GateRefusedError(
         "unverified",
@@ -318,7 +332,7 @@ export function checkPolicy(input: PolicyInput): RegistryEntry {
   // Enabled guarded writes (and any write with a confirmWord) need the typed word, every call. No word on
   // the entry means nothing can satisfy it: refused.
   if (
-    !guestOnly &&
+    !normalWifi &&
     (entry.guarded || isGuardedOpcode(entry.opcode) || entry.confirmWord) &&
     (!entry.confirmWord || input.confirm !== entry.confirmWord)
   ) {

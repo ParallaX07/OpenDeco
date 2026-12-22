@@ -2,8 +2,19 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { NETWORK_POLL_MS } from "@shared/polling";
 import { queryKeys } from "@shared/query-keys";
 import { jobStartedSchema } from "@shared/schemas/ipv6";
-import { wifiPasswordsSchema, wifiViewSchema } from "@shared/schemas/wifi";
+import {
+  ecoViewSchema,
+  wifiPasswordsSchema,
+  wifiViewSchema,
+  wpsViewSchema,
+  type ecoRequestSchema,
+  type guestLimitRequestSchema,
+  type iotRequestSchema,
+  type localAccessRequestSchema,
+  type wpsRequestSchema,
+} from "@shared/schemas/wifi";
 import { toast } from "sonner";
+import type { z } from "zod";
 import { api, ApiError } from "@/lib/api";
 import { isSettled, useJobsStore } from "@/stores/jobs";
 
@@ -11,6 +22,28 @@ export function useWifi() {
   return useQuery({
     queryKey: queryKeys.wifi,
     queryFn: () => api("/api/wifi", wifiViewSchema),
+    refetchInterval: NETWORK_POLL_MS,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+export function useEco() {
+  return useQuery({
+    queryKey: queryKeys.wifiEco,
+    queryFn: () => api("/api/wifi/eco", ecoViewSchema),
+    refetchInterval: NETWORK_POLL_MS,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+// ceiling: the server reads the Deco at most once per 30 s, so a WPS window shows with that lag;
+// the app polls every 5 s. Revisit if WPS is enabled and the lag matters.
+export function useWps() {
+  return useQuery({
+    queryKey: queryKeys.wifiWps,
+    queryFn: () => api("/api/wifi/wps", wpsViewSchema),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,
@@ -82,3 +115,13 @@ export const useSaveFastRoaming = () =>
   useWifiWrite<{ enabled: boolean }>("/api/wifi/fast-roaming", (v) => v);
 export const useSaveBeamforming = () =>
   useWifiWrite<{ enabled: boolean }>("/api/wifi/beamforming", (v) => v);
+export const useSaveLocalAccess = () =>
+  useWifiWrite<z.infer<typeof localAccessRequestSchema>>("/api/wifi/guest/local-access", (v) => v);
+export const useSaveGuestLimit = () =>
+  useWifiWrite<z.infer<typeof guestLimitRequestSchema>>("/api/wifi/guest/limit", (v) => v);
+export const useSaveIot = () =>
+  useWifiWrite<z.infer<typeof iotRequestSchema>>("/api/wifi/iot", (v) => v);
+export const useSaveEco = () =>
+  useWifiWrite<z.infer<typeof ecoRequestSchema>>("/api/wifi/eco", (v) => v);
+export const useSaveWps = () =>
+  useWifiWrite<z.infer<typeof wpsRequestSchema>>("/api/wifi/wps", (v) => v);

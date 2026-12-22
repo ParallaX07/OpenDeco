@@ -194,6 +194,10 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // It answered null: no undo data for any write.
   { ...read("VPN_SERVER_GET", 0x4361), params: [{ type: "openvpn" }], onDemand: true },
 
+  // The Deco's clock: absent (status 12) on our M4, so the Wi-Fi Schedule's window guard cannot
+  // pass there. Kept for that guard; never polled.
+  { ...read("SYSTEM_TIME_GET", 0x427c), grade: "absent" },
+
   // --- Unverified reads (`vp run live:sweep --only <name>` only). ---
   // `cloud/message/read`: not a plain read, it may mark messages as read.
   sweepRead("MESSAGE_LIST_GET", 0x4028),
@@ -475,16 +479,54 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "m4-verified",
   ),
+  // ECO Mode: the whole object, read-modify-write (docs/protocol/eco.md). 2.4 GHz re-applies, so
+  // disruptive: no automatic restore. upstream-verified as a write-back only (X60); graded per
+  // shape (gate/ecoBody.ts).
+  write("ECO_MODE_SETTINGS_SET", 0x43c1, {
+    area: "eco",
+    disruptive: true,
+    reads: [
+      "ECO_MODE_SETTINGS_GET",
+      "WIFI_SCHEDULE_SETTINGS_GET",
+      "COMP_NEGOTIATE",
+      "AUTO_LED_GET",
+      "WIRELESS_GET",
+    ],
+  }),
+  // WPS start / stop (docs/protocol/wifi.md D). Guarded and NOT enabled (denylist.ts): nothing
+  // can send it until the user approves. A join cannot be undone, so there is no restore.
+  write(
+    "WPS_SET",
+    0x4216,
+    {
+      area: "wps",
+      disruptive: true,
+      reads: ["WPS_GET", "CLIENT_LIST_GET"],
+      confirm: "wps",
+    },
+    "inferred",
+  ),
   // Wi-Fi schedule: the full 5 keys. While on, every Deco's Wi-Fi goes off in the
   // window, including the phone running the panel: disruptive, typed word.
-  // Stays upstream-verified: on the M4 only a disabled write-back ran (job 43, 2026-12-09), never
-  // enable:true, and the Deco app has no Wi-Fi Schedule screen on this model.
-  write("WIFI_SCHEDULE_SETTINGS_SET", 0x43c3, {
-    area: "wifi",
-    disruptive: true,
-    reads: ["WIFI_SCHEDULE_SETTINGS_GET", "ECO_MODE_SETTINGS_GET"],
-    confirm: "wifi",
-  }),
+  // upstream-verified (X60 write-back): no shape is verified on the M4, graded per shape
+  // (gate/wifiScheduleBody.ts). An enable also passes the gate's wired-to-main and time-window
+  // guards. WIRELESS_GET: the main network's band switches are checked after the write.
+  write(
+    "WIFI_SCHEDULE_SETTINGS_SET",
+    0x43c3,
+    {
+      area: "wifi",
+      disruptive: true,
+      reads: [
+        "WIFI_SCHEDULE_SETTINGS_GET",
+        "ECO_MODE_SETTINGS_GET",
+        "COMP_NEGOTIATE",
+        "WIRELESS_GET",
+      ],
+      confirm: "wifi-schedule",
+    },
+    "upstream-verified",
+  ),
   // m4-verified 2026-12-09 (jobs 17-20, docs/capabilities.md). CLIENT_LIST_SET's
   // grade covers the rename shape only: every other shape is graded in gate/clientBody.ts.
   write("CLIENT_LIST_SET", 0x4013, { area: "clients", reads: ["CLIENT_LIST_GET"] }, "m4-verified"),

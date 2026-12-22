@@ -23,11 +23,13 @@ import { Route as AppMoreConnectionHistoryRouteImport } from './routes/_app.more
 import { Route as AppMoreDdnsRouteImport } from './routes/_app.more.ddns'
 import { Route as AppMoreDeviceIsolationRouteImport } from './routes/_app.more.device-isolation'
 import { Route as AppMoreDhcpServerRouteImport } from './routes/_app.more.dhcp-server'
+import { Route as AppMoreEcoModeRouteImport } from './routes/_app.more.eco-mode'
 import { Route as AppMoreFastRoamingRouteImport } from './routes/_app.more.fast-roaming'
 import { Route as AppMoreGuestNetworkRouteImport } from './routes/_app.more.guest-network'
 import { Route as AppMoreInternetIpv4RouteImport } from './routes/_app.more.internet-ipv4'
 import { Route as AppMoreInternetIpv4SettingsRouteImport } from './routes/_app.more.internet-ipv4-settings'
 import { Route as AppMoreInternetIpv6RouteImport } from './routes/_app.more.internet-ipv6'
+import { Route as AppMoreIotNetworkRouteImport } from './routes/_app.more.iot-network'
 import { Route as AppMoreIptvVlanRouteImport } from './routes/_app.more.iptv-vlan'
 import { Route as AppMoreLanIpRouteImport } from './routes/_app.more.lan-ip'
 import { Route as AppMoreLedControlRouteImport } from './routes/_app.more.led-control'
@@ -41,6 +43,7 @@ import { Route as AppMoreSystemRouteImport } from './routes/_app.more.system'
 import { Route as AppMoreUpnpRouteImport } from './routes/_app.more.upnp'
 import { Route as AppMoreWanPortRouteImport } from './routes/_app.more.wan-port'
 import { Route as AppMoreWifiSettingsRouteImport } from './routes/_app.more.wifi-settings'
+import { Route as AppMoreWpsRouteImport } from './routes/_app.more.wps'
 import { Route as AppNodesIdRouteImport } from './routes/_app.nodes.$id'
 
 const AppRoute = AppRouteImport.update({
@@ -114,6 +117,11 @@ const AppMoreDhcpServerRoute = AppMoreDhcpServerRouteImport.update({
   path: '/more/dhcp-server',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreEcoModeRoute = AppMoreEcoModeRouteImport.update({
+  id: '/more/eco-mode',
+  path: '/more/eco-mode',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoreFastRoamingRoute = AppMoreFastRoamingRouteImport.update({
   id: '/more/fast-roaming',
   path: '/more/fast-roaming',
@@ -138,6 +146,11 @@ const AppMoreInternetIpv4SettingsRoute =
 const AppMoreInternetIpv6Route = AppMoreInternetIpv6RouteImport.update({
   id: '/more/internet-ipv6',
   path: '/more/internet-ipv6',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoreIotNetworkRoute = AppMoreIotNetworkRouteImport.update({
+  id: '/more/iot-network',
+  path: '/more/iot-network',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreIptvVlanRoute = AppMoreIptvVlanRouteImport.update({
@@ -206,6 +219,11 @@ const AppMoreWifiSettingsRoute = AppMoreWifiSettingsRouteImport.update({
   path: '/more/wifi-settings',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreWpsRoute = AppMoreWpsRouteImport.update({
+  id: '/more/wps',
+  path: '/more/wps',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppNodesIdRoute = AppNodesIdRouteImport.update({
   id: '/nodes/$id',
   path: '/nodes/$id',
@@ -225,11 +243,13 @@ export interface FileRoutesByFullPath {
   '/more/ddns': typeof AppMoreDdnsRoute
   '/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/more/dhcp-server': typeof AppMoreDhcpServerRoute
+  '/more/eco-mode': typeof AppMoreEcoModeRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
   '/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/iot-network': typeof AppMoreIotNetworkRoute
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/led-control': typeof AppMoreLedControlRoute
@@ -243,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/more/wps': typeof AppMoreWpsRoute
   '/nodes/$id': typeof AppNodesIdRoute
   '/more/': typeof AppMoreIndexRoute
 }
@@ -259,11 +280,13 @@ export interface FileRoutesByTo {
   '/more/ddns': typeof AppMoreDdnsRoute
   '/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/more/dhcp-server': typeof AppMoreDhcpServerRoute
+  '/more/eco-mode': typeof AppMoreEcoModeRoute
   '/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/more/internet-ipv4': typeof AppMoreInternetIpv4Route
   '/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/more/iot-network': typeof AppMoreIotNetworkRoute
   '/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/more/lan-ip': typeof AppMoreLanIpRoute
   '/more/led-control': typeof AppMoreLedControlRoute
@@ -277,6 +300,7 @@ export interface FileRoutesByTo {
   '/more/upnp': typeof AppMoreUpnpRoute
   '/more/wan-port': typeof AppMoreWanPortRoute
   '/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/more/wps': typeof AppMoreWpsRoute
   '/nodes/$id': typeof AppNodesIdRoute
   '/more': typeof AppMoreIndexRoute
 }
@@ -295,11 +319,13 @@ export interface FileRoutesById {
   '/_app/more/ddns': typeof AppMoreDdnsRoute
   '/_app/more/device-isolation': typeof AppMoreDeviceIsolationRoute
   '/_app/more/dhcp-server': typeof AppMoreDhcpServerRoute
+  '/_app/more/eco-mode': typeof AppMoreEcoModeRoute
   '/_app/more/fast-roaming': typeof AppMoreFastRoamingRoute
   '/_app/more/guest-network': typeof AppMoreGuestNetworkRoute
   '/_app/more/internet-ipv4': typeof AppMoreInternetIpv4Route
   '/_app/more/internet-ipv4-settings': typeof AppMoreInternetIpv4SettingsRoute
   '/_app/more/internet-ipv6': typeof AppMoreInternetIpv6Route
+  '/_app/more/iot-network': typeof AppMoreIotNetworkRoute
   '/_app/more/iptv-vlan': typeof AppMoreIptvVlanRoute
   '/_app/more/lan-ip': typeof AppMoreLanIpRoute
   '/_app/more/led-control': typeof AppMoreLedControlRoute
@@ -313,6 +339,7 @@ export interface FileRoutesById {
   '/_app/more/upnp': typeof AppMoreUpnpRoute
   '/_app/more/wan-port': typeof AppMoreWanPortRoute
   '/_app/more/wifi-settings': typeof AppMoreWifiSettingsRoute
+  '/_app/more/wps': typeof AppMoreWpsRoute
   '/_app/nodes/$id': typeof AppNodesIdRoute
   '/_app/more/': typeof AppMoreIndexRoute
 }
@@ -331,11 +358,13 @@ export interface FileRouteTypes {
     | '/more/ddns'
     | '/more/device-isolation'
     | '/more/dhcp-server'
+    | '/more/eco-mode'
     | '/more/fast-roaming'
     | '/more/guest-network'
     | '/more/internet-ipv4'
     | '/more/internet-ipv4-settings'
     | '/more/internet-ipv6'
+    | '/more/iot-network'
     | '/more/iptv-vlan'
     | '/more/lan-ip'
     | '/more/led-control'
@@ -349,6 +378,7 @@ export interface FileRouteTypes {
     | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
+    | '/more/wps'
     | '/nodes/$id'
     | '/more/'
   fileRoutesByTo: FileRoutesByTo
@@ -365,11 +395,13 @@ export interface FileRouteTypes {
     | '/more/ddns'
     | '/more/device-isolation'
     | '/more/dhcp-server'
+    | '/more/eco-mode'
     | '/more/fast-roaming'
     | '/more/guest-network'
     | '/more/internet-ipv4'
     | '/more/internet-ipv4-settings'
     | '/more/internet-ipv6'
+    | '/more/iot-network'
     | '/more/iptv-vlan'
     | '/more/lan-ip'
     | '/more/led-control'
@@ -383,6 +415,7 @@ export interface FileRouteTypes {
     | '/more/upnp'
     | '/more/wan-port'
     | '/more/wifi-settings'
+    | '/more/wps'
     | '/nodes/$id'
     | '/more'
   id:
@@ -400,11 +433,13 @@ export interface FileRouteTypes {
     | '/_app/more/ddns'
     | '/_app/more/device-isolation'
     | '/_app/more/dhcp-server'
+    | '/_app/more/eco-mode'
     | '/_app/more/fast-roaming'
     | '/_app/more/guest-network'
     | '/_app/more/internet-ipv4'
     | '/_app/more/internet-ipv4-settings'
     | '/_app/more/internet-ipv6'
+    | '/_app/more/iot-network'
     | '/_app/more/iptv-vlan'
     | '/_app/more/lan-ip'
     | '/_app/more/led-control'
@@ -418,6 +453,7 @@ export interface FileRouteTypes {
     | '/_app/more/upnp'
     | '/_app/more/wan-port'
     | '/_app/more/wifi-settings'
+    | '/_app/more/wps'
     | '/_app/nodes/$id'
     | '/_app/more/'
   fileRoutesById: FileRoutesById
@@ -527,6 +563,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreDhcpServerRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/eco-mode': {
+      id: '/_app/more/eco-mode'
+      path: '/more/eco-mode'
+      fullPath: '/more/eco-mode'
+      preLoaderRoute: typeof AppMoreEcoModeRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/fast-roaming': {
       id: '/_app/more/fast-roaming'
       path: '/more/fast-roaming'
@@ -560,6 +603,13 @@ declare module '@tanstack/react-router' {
       path: '/more/internet-ipv6'
       fullPath: '/more/internet-ipv6'
       preLoaderRoute: typeof AppMoreInternetIpv6RouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/more/iot-network': {
+      id: '/_app/more/iot-network'
+      path: '/more/iot-network'
+      fullPath: '/more/iot-network'
+      preLoaderRoute: typeof AppMoreIotNetworkRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/iptv-vlan': {
@@ -653,6 +703,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreWifiSettingsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/wps': {
+      id: '/_app/more/wps'
+      path: '/more/wps'
+      fullPath: '/more/wps'
+      preLoaderRoute: typeof AppMoreWpsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/nodes/$id': {
       id: '/_app/nodes/$id'
       path: '/nodes/$id'
@@ -675,11 +732,13 @@ interface AppRouteChildren {
   AppMoreDdnsRoute: typeof AppMoreDdnsRoute
   AppMoreDeviceIsolationRoute: typeof AppMoreDeviceIsolationRoute
   AppMoreDhcpServerRoute: typeof AppMoreDhcpServerRoute
+  AppMoreEcoModeRoute: typeof AppMoreEcoModeRoute
   AppMoreFastRoamingRoute: typeof AppMoreFastRoamingRoute
   AppMoreGuestNetworkRoute: typeof AppMoreGuestNetworkRoute
   AppMoreInternetIpv4Route: typeof AppMoreInternetIpv4Route
   AppMoreInternetIpv4SettingsRoute: typeof AppMoreInternetIpv4SettingsRoute
   AppMoreInternetIpv6Route: typeof AppMoreInternetIpv6Route
+  AppMoreIotNetworkRoute: typeof AppMoreIotNetworkRoute
   AppMoreIptvVlanRoute: typeof AppMoreIptvVlanRoute
   AppMoreLanIpRoute: typeof AppMoreLanIpRoute
   AppMoreLedControlRoute: typeof AppMoreLedControlRoute
@@ -693,6 +752,7 @@ interface AppRouteChildren {
   AppMoreUpnpRoute: typeof AppMoreUpnpRoute
   AppMoreWanPortRoute: typeof AppMoreWanPortRoute
   AppMoreWifiSettingsRoute: typeof AppMoreWifiSettingsRoute
+  AppMoreWpsRoute: typeof AppMoreWpsRoute
   AppNodesIdRoute: typeof AppNodesIdRoute
   AppMoreIndexRoute: typeof AppMoreIndexRoute
 }
@@ -709,11 +769,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreDdnsRoute: AppMoreDdnsRoute,
   AppMoreDeviceIsolationRoute: AppMoreDeviceIsolationRoute,
   AppMoreDhcpServerRoute: AppMoreDhcpServerRoute,
+  AppMoreEcoModeRoute: AppMoreEcoModeRoute,
   AppMoreFastRoamingRoute: AppMoreFastRoamingRoute,
   AppMoreGuestNetworkRoute: AppMoreGuestNetworkRoute,
   AppMoreInternetIpv4Route: AppMoreInternetIpv4Route,
   AppMoreInternetIpv4SettingsRoute: AppMoreInternetIpv4SettingsRoute,
   AppMoreInternetIpv6Route: AppMoreInternetIpv6Route,
+  AppMoreIotNetworkRoute: AppMoreIotNetworkRoute,
   AppMoreIptvVlanRoute: AppMoreIptvVlanRoute,
   AppMoreLanIpRoute: AppMoreLanIpRoute,
   AppMoreLedControlRoute: AppMoreLedControlRoute,
@@ -727,6 +789,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreUpnpRoute: AppMoreUpnpRoute,
   AppMoreWanPortRoute: AppMoreWanPortRoute,
   AppMoreWifiSettingsRoute: AppMoreWifiSettingsRoute,
+  AppMoreWpsRoute: AppMoreWpsRoute,
   AppNodesIdRoute: AppNodesIdRoute,
   AppMoreIndexRoute: AppMoreIndexRoute,
 }

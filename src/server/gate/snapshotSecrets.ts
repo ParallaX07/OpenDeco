@@ -6,6 +6,18 @@
 // gate's in-memory copy of the read keeps them (preconditions); no body is ever
 // built from them. Pure.
 
+// Wi-Fi passwords, for a WIRELESS_SET job row only (snapshots keep them: they are the undo
+// data): a copy of `value` without any `password` key, at any depth.
+export function stripPasswords(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripPasswords);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([k]) => k !== "password")
+      .map(([k, v]) => [k, stripPasswords(v)]),
+  );
+}
+
 // A copy of `value` without any `password` key inside a `user_info` object, and
 // without `username`/`password` inside a `ddns_info` object.
 export function stripSnapshotSecrets(value: unknown, parent = ""): unknown {

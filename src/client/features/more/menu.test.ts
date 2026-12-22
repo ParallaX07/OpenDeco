@@ -52,8 +52,11 @@ describe("more menu", () => {
         .filter((i) => i.status === "built")
         .map((i) => i.id),
     ).toEqual([
+      "eco-mode",
       "wifi-settings",
       "guest-network",
+      "iot-network",
+      "wps",
       "internet-connection",
       "internet-ipv4",
       "internet-ipv6",

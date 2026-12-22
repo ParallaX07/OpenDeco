@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
-import { SECURITY_LABELS, minutesToClock } from "@/lib/wifi";
+import { SECURITY_LABELS } from "@/lib/wifi";
 import { Card, ChoiceRow, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { EditPanel, MainConfirm, PasswordRow } from "./parts";
 import { useJobActive, useSaveMain, useWifi, useWifiPasswords, type MainChange } from "./useWifi";
@@ -189,34 +189,6 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
   );
 }
 
-// The M4's Deco app has no Wi-Fi Schedule screen, and only a disabled write-back has run on the
-// M4 (2026-12-09), so the gate refuses the write: the row shows the schedule and says why.
-const SCHEDULE_NOTE =
-  "A panel extra: the Deco app has no Wi-Fi Schedule on the M4. Changing it is not available yet: it is not verified on the M4. Router time zone.";
-
-function Schedule(p: { view: WifiView }) {
-  const { schedule } = p.view;
-  if (!schedule) return null;
-  return (
-    <>
-      <SectionLabel>Wi-Fi Schedule</SectionLabel>
-      <Card>
-        <ChoiceRow
-          label="Wi-Fi Schedule"
-          value={
-            schedule.enabled
-              ? `Off ${minutesToClock(schedule.timeBegin)} to ${minutesToClock(schedule.timeEnd)}`
-              : "Disabled"
-          }
-          onClick={() => {}}
-          disabled
-        />
-      </Card>
-      <p className="px-1 text-[13px] text-ink-muted">{SCHEDULE_NOTE}</p>
-    </>
-  );
-}
-
 export function WifiSettingsScreen() {
   const wifi = useWifi();
   const writesOn = useWritesOn("wifi");
@@ -236,7 +208,6 @@ export function WifiSettingsScreen() {
           <>
             <WritesOffNote area="wifi" show={!writesOn} />
             <MainNetwork view={view} writesOn={writesOn} busy={busy} />
-            <Schedule view={view} />
           </>
         ) : (
           <Unavailable error={wifi.error} />

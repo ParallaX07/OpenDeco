@@ -136,6 +136,7 @@ describe("registry", () => {
                 // held at inferred until a live run here (0x4303's X60 evidence is write-back only)
                 "CLIENT_ISOLATION_SET",
                 "CLIENT_LIST_REMOVE",
+                "WPS_SET",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",
