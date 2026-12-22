@@ -15,6 +15,10 @@ export const SCHEDULE_ACTION_LABELS: Record<ScheduleAction, string> = {
   unblock: "Unblock a client",
 };
 
+// Why a scheduled "Guest Network on" is refused.
+export const GUEST_UNSAFE_REASON =
+  "The Guest Network must use Security WPA2 with Allow Local Access off. Change that in More, Guest Network.";
+
 // The DECO_WRITES area each one needs.
 export const SCHEDULE_AREAS: Record<ScheduleAction, "wifi" | "clients"> = {
   guest_on: "wifi",
@@ -89,8 +93,6 @@ export const schedulesViewSchema = z.object({
   // The panel host's zone now: new and edited schedules use it.
   zone: z.string(),
   areas: z.object({ wifi: z.boolean(), clients: z.boolean() }),
-  // Actions that don't run on a real Deco yet (LIVE_SCHEDULE_ACTIONS): none in fake mode.
-  held: z.array(z.enum(SCHEDULE_ACTIONS)),
   max: z.number().int(),
   graceMinutes: z.number(),
   schedules: z.array(scheduleViewSchema),

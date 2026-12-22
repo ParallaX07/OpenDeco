@@ -329,24 +329,92 @@ describe("scheduler", () => {
     expect(deco.sent).toHaveLength(1);
   });
 
-  it("has no action allowed to run unattended on a real Deco", () => {
-    expect([...LIVE_SCHEDULE_ACTIONS]).toEqual([]);
+  it("allows exactly these four to run unattended on a real Deco", () => {
+    expect([...LIVE_SCHEDULE_ACTIONS]).toEqual(["guest_on", "guest_off", "block", "unblock"]);
   });
 
-  it("skips a due schedule in live mode without a read, wake, login or send", async () => {
+  it("in live mode sends each due run exactly once", async () => {
     // "live" and a missing mode; the Deco here is the in-memory one either way.
     for (const mode of ["live", "none"] as const) {
-      const { deco, scheduler, probe } = mk(["wifi", "clients"], mode);
-      deco.session.over = { state: "unreachable" };
-      const guest = add("guest_on");
-      const block = add("block", { target: PHONE });
-      await scheduler.tick();
-      for (const s of [guest, block]) {
-        expect(last(s.id)).toMatchObject({ status: "skipped" });
-        expect(last(s.id).detail).toMatch(/don't run on your Deco yet/);
+      const { deco, scheduler, clock } = mk(["wifi", "clients"], mode);
+      // Two ticks, a minute apart, for one schedule of each action, in an order that
+      // gives every one something to change.
+      for (const [action, write] of [
+        ["guest_on", "WIRELESS_SET"],
+        ["guest_off", "WIRELESS_SET"],
+        ["block", "CLIENT_LIST_BLOCK"],
+        ["unblock", "BLOCKED_LIST_UNBLOCK"],
+      ] as const) {
+        const before = deco.sent.length;
+        const s = add(action, {
+          ...((action === "block" || action === "unblock") && { target: PHONE }),
+          nextRunAt: clock.t,
+        });
+        await scheduler.tick();
+        clock.t += 60_000;
+        await scheduler.tick();
+        expect(last(s.id).status).toBe("done");
+        expect(deco.sent.slice(before).map((x) => x.name)).toEqual([write]);
+        await deco.gate.settled();
       }
-      expect([deco.reads, deco.sent, probe.wakes]).toEqual([[], [], 0]);
     }
+  });
+
+  it("in live mode sends nothing while writes are stopped, its area is off or after a restart", async () => {
+    const stopped = mk(["wifi", "clients"], "live");
+    policyRepo.stop(t.db, { reason: "a failed verify", jobId: 1, at: START });
+    const a = add("guest_on");
+    await stopped.scheduler.tick();
+    expect(last(a.id).detail).toMatch(/Writes are stopped/);
+    policyRepo.clear(t.db);
+
+    const off = mk(["clients"], "live");
+    const b = add("guest_on");
+    await off.scheduler.tick();
+    expect(last(b.id).detail).toMatch(/Writes for "wifi" are off/);
+
+    const cut = mk(["wifi", "clients"], "live");
+    const c = add("guest_on", { nextRunAt: START + 3_600_000 });
+    schedulesRepo.insertRun(t.db, { scheduleId: c.id, dueAt: START, status: "sending" });
+    cut.scheduler.start();
+    cut.scheduler.stop();
+    expect(last(c.id).status).toBe("unknown");
+    expect([stopped.deco.sent, off.deco.sent, cut.deco.sent]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ["an open network", "encryption_mode", "none"],
+    ["local access allowed", "host_isolation", false],
+  ])("never turns the Guest Network on with %s, but still turns it off", async (_, key, value) => {
+    const { deco, scheduler } = mk(["wifi", "clients"], "live");
+    deco.get("WIRELESS_GET").band5_1.guest[key] = value;
+    const on = add("guest_on");
+    await scheduler.tick();
+    expect(last(on.id)).toMatchObject({ status: "failed" });
+    expect(last(on.id).detail).toMatch(/WPA2 with Allow Local Access off/);
+    expect(deco.sent).toEqual([]);
+    deco.get("WIRELESS_GET").band5_1.guest.enable = true;
+    const off = add("guest_off");
+    await scheduler.tick();
+    expect(last(off.id).status).toBe("done");
+  });
+
+  it("sends nothing when the network is opened between the look and the gate's read", async () => {
+    const { deco, scheduler } = mk(["wifi", "clients"], "live");
+    const read = deco.port.read.bind(deco.port);
+    let n = 0;
+    deco.port.read = async (name) => {
+      // The third read of it is the gate's own: the plan's and the action's came first.
+      if (name === "WIRELESS_GET" && ++n === 3) {
+        deco.get("WIRELESS_GET").band2_4.guest.encryption_mode = "none";
+      }
+      return read(name);
+    };
+    const s = add("guest_on");
+    await scheduler.tick();
+    expect(last(s.id).status).toBe("failed");
+    expect(last(s.id).detail).toMatch(/no longer holds/);
+    expect(deco.sent).toEqual([]);
   });
 
   it("records unknown, not failed, for an error after the gate took the write", async () => {
@@ -366,8 +434,8 @@ describe("scheduler", () => {
   });
 
   it("runs against the fake Deco from the server's own wiring", async () => {
-    const env = await panelEnv({ DECO_WRITES: "wifi" });
-    const s = add("guest_on", { nextRunAt: Date.now() });
+    const env = await panelEnv({ DECO_WRITES: "clients" });
+    const s = add("block", { target: PHONE, nextRunAt: Date.now() });
     const wiring = await createWiring(env, t.db);
     try {
       for (let i = 0; i < 400 && last(s.id)?.status !== "done"; i++) {

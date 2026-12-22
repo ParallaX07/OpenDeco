@@ -193,28 +193,37 @@ describe("/api/schedules", () => {
     expect((await api(`/api/schedules/${id}/delete`, { method: "POST" })).status).toBe(200);
   });
 
-  it("refuses to save, edit or switch on in live mode, but Off and delete work", async () => {
-    const fake = await mk();
-    const made = await fake.api("/api/schedules", { method: "POST", body: guest });
-    const { id } = schedulesViewSchema.parse(await made.json()).schedules[0]!;
+  it("saves and switches on in live mode, sending nothing", async () => {
     const { api, deco } = await mk({ live: true });
-    const view = schedulesViewSchema.parse(await (await api("/api/schedules")).json());
-    expect(view.held).toEqual(["guest_on", "guest_off", "block", "unblock"]);
+    const made = await api("/api/schedules", { method: "POST", body: guest });
+    expect(made.status).toBe(201);
+    const { id } = schedulesViewSchema.parse(await made.json()).schedules[0]!;
     const enabled = (on: boolean) =>
       api(`/api/schedules/${id}/enabled`, { method: "POST", body: { enabled: on } });
+    expect((await enabled(false)).status).toBe(200);
+    expect((await enabled(true)).status).toBe(200);
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("refuses to save or switch on Guest Network on while it is open or allows local access", async () => {
+    const { api, deco } = await mk();
+    const on = { ...guest, action: "guest_on" };
+    const made = await api("/api/schedules", { method: "POST", body: on });
+    expect(made.status).toBe(201);
+    const { id } = schedulesViewSchema.parse(await made.json()).schedules[0]!;
+    deco.get("WIRELESS_GET").band2_4.guest.host_isolation = false;
+    const open = await mk();
+    open.deco.get("WIRELESS_GET").band2_4.guest.encryption_mode = "none";
     for (const res of [
-      await api("/api/schedules", { method: "POST", body: guest }),
-      await api(`/api/schedules/${id}`, { method: "PUT", body: guest }),
-      await enabled(true),
+      await open.api("/api/schedules", { method: "POST", body: on }),
+      await open.api(`/api/schedules/${id}/enabled`, { method: "POST", body: { enabled: true } }),
     ]) {
       expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({ reason: "live_held" });
+      expect(await res.json()).toMatchObject({ reason: "guest_unsafe" });
     }
-    expect((await enabled(false)).status).toBe(200);
-    expect(schedulesRepo.get(t.db, id)!.enabled).toBe(false);
-    expect((await api(`/api/schedules/${id}/delete`, { method: "POST" })).status).toBe(200);
-    expect(schedulesRepo.list(t.db)).toEqual([]);
-    expect([deco.reads, deco.sent]).toEqual([[], []]);
+    // Turning it off is never held back.
+    expect((await open.api("/api/schedules", { method: "POST", body: guest })).status).toBe(201);
+    expect(open.deco.sent).toEqual([]);
   });
 
   it("switches off even if the schedule moved meanwhile", async () => {

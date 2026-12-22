@@ -30,6 +30,11 @@ export function testDeco(db: Db, areas: string[], appliers: Appliers) {
     }
     return state.get(name);
   };
+  // The fixture's Guest Network is open, which a scheduled "on" refuses: secure it.
+  for (const band of ["band2_4", "band5_1"]) {
+    get("WIRELESS_GET")[band].guest.encryption_mode = "wpa2";
+    get("WIRELESS_GET")[band].guest.password = Buffer.from("guest-pass-1").toString("base64");
+  }
   const port: RouterPort = {
     async read(name) {
       await Promise.resolve();

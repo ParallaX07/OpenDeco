@@ -12,13 +12,11 @@ import {
   CircleSlash,
   Clock,
   Equal,
-  Info,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemContent, ItemGroup } from "@/components/ui/item";
@@ -50,6 +48,9 @@ const STATUS: Record<RunStatus, { text: string; icon: LucideIcon; tone: string }
   unknown: { text: "Outcome unknown", icon: CircleHelp, tone: "text-warn" },
 };
 
+// Run outcomes after which an unblock may not have happened.
+const NOT_LIFTED: ReadonlySet<RunStatus> = new Set(["skipped", "missed", "failed", "unknown"]);
+
 function RunStatusText({ status }: { status: RunStatus }) {
   const { text, icon: Icon, tone } = STATUS[status];
   return (
@@ -60,10 +61,9 @@ function RunStatusText({ status }: { status: RunStatus }) {
   );
 }
 
-function nextText(s: ScheduleView, held: boolean): string {
+function nextText(s: ScheduleView): string {
   if (s.pausedReason) return s.pausedReason;
   if (!s.enabled || s.nextRunAt === null) return "Off";
-  if (held) return "Not run on your Deco yet: it will be skipped.";
   if (!s.areaOn) {
     return `Writes for ${AREA_LABEL[SCHEDULE_AREAS[s.action]]} are off: it will be skipped.`;
   }
@@ -87,20 +87,6 @@ export function SchedulesList(p: {
         {view.graceMinutes} minutes late is not sent. Times are in the panel host&apos;s zone,{" "}
         {view.zone}.
       </p>
-      {view.held.length > 0 && (
-        <Alert role="note" className="rounded-xl border-0 bg-brand-tonal text-brand-ink">
-          <Info aria-hidden />
-          <AlertTitle>
-            {view.held.length === SCHEDULE_ACTIONS.length
-              ? "Schedules don't run on your Deco yet"
-              : "Some schedules don't run on your Deco yet"}
-          </AlertTitle>
-          <AlertDescription className="text-[13px] text-brand-ink/80">
-            Sending changes with nobody watching is not approved and checked for it yet. Nothing is
-            sent; you can still switch schedules off or delete them.
-          </AlertDescription>
-        </Alert>
-      )}
       {off.map((a) => (
         <WritesOffNote key={a} area={a} show />
       ))}
@@ -128,9 +114,7 @@ export function SchedulesList(p: {
                     {whenText(s.days, s.time, s.zone)}
                   </span>
                 </Button>
-                <p className="text-[13px] text-ink-muted tabular-nums">
-                  {nextText(s, view.held.includes(s.action))}
-                </p>
+                <p className="text-[13px] text-ink-muted tabular-nums">{nextText(s)}</p>
                 <p className="min-h-5 text-[13px] text-ink-muted tabular-nums">
                   {s.lastRun ? (
                     <>
@@ -146,7 +130,7 @@ export function SchedulesList(p: {
                 size="lg"
                 className="mt-2 data-unchecked:bg-ink-muted/40"
                 checked={s.enabled}
-                disabled={p.pending || (!s.enabled && view.held.includes(s.action))}
+                disabled={p.pending}
                 onCheckedChange={(v) => p.onToggle(s, v)}
                 aria-label={`${name} schedule`}
               />
@@ -175,7 +159,7 @@ export function SchedulesList(p: {
         className="w-full sm:w-auto sm:self-start"
         disabled={
           view.schedules.length >= view.max ||
-          SCHEDULE_ACTIONS.every((a) => !view.areas[SCHEDULE_AREAS[a]] || view.held.includes(a))
+          SCHEDULE_ACTIONS.every((a) => !view.areas[SCHEDULE_AREAS[a]])
         }
         onClick={p.onAdd}
       >
@@ -193,6 +177,11 @@ export function SchedulesList(p: {
                     <RunStatusText status={r.status} />, {formatZoned(r.dueAt, view.zone)}
                   </p>
                   {r.detail && <p className="text-[13px] text-ink-muted">{r.detail}</p>}
+                  {r.action === "unblock" && NOT_LIFTED.has(r.status) && (
+                    <p className="text-[13px] text-warn">
+                      The device may still be blocked: unblock it by hand.
+                    </p>
+                  )}
                 </ItemContent>
               </Item>
             ))}
@@ -258,7 +247,6 @@ export function SchedulesScreen() {
             schedule={editing}
             zone={q.data.zone}
             areas={q.data.areas}
-            held={q.data.held}
             devices={devices}
             meKnown={meKnown}
             pending={save.isPending}

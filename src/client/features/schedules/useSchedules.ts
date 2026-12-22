@@ -24,6 +24,8 @@ function useChange<V>(run: (v: V) => Promise<SchedulesView>, done: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
+    // Shown once, here.
+    meta: { handled: true },
     onSuccess: (view) => {
       qc.setQueryData(queryKeys.schedules, view);
       toast.success(done);

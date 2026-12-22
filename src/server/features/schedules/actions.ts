@@ -2,8 +2,8 @@
 // panel's own screens use, with all its guards. No router body is built here.
 
 import { macKey } from "../../../shared/mac.ts";
-import type { ScheduleAction } from "../../../shared/schemas/schedules.ts";
-import { wirelessReadSchema, WIFI_BANDS } from "../../../shared/schemas/wifi.ts";
+import { GUEST_UNSAFE_REASON, type ScheduleAction } from "../../../shared/schemas/schedules.ts";
+import { wirelessReadSchema, WIFI_BANDS, type WirelessRead } from "../../../shared/schemas/wifi.ts";
 import type { Db } from "../../db/client.ts";
 import type { Gate } from "../../gate/jobs.ts";
 import { deviceMetaRepo, macHash } from "../../repos/deviceMetaRepo.ts";
@@ -30,9 +30,14 @@ export type Plan =
   | { kind: "send"; send: () => Promise<Started> };
 
 // Actions that may be sent unattended in live mode; changed only by written
-// amendment. The four are approved in writing (22 Dec 2026), but each joins only after an
-// attended first run and an audit (docs/safety.md), so it is empty. The fake Deco runs all.
-export const LIVE_SCHEDULE_ACTIONS: ReadonlySet<ScheduleAction> = new Set([]);
+// amendment. These four were approved in writing and tried on our M4 with the user present
+// (22 Dec 2026, jobs 112-115; docs/capabilities.md). The fake Deco runs all.
+export const LIVE_SCHEDULE_ACTIONS: ReadonlySet<ScheduleAction> = new Set([
+  "guest_on",
+  "guest_off",
+  "block",
+  "unblock",
+]);
 
 // A missing mode counts as live.
 export const liveHeld = (mode: "fake" | "live" | undefined, action: ScheduleAction): boolean =>
@@ -76,6 +81,16 @@ export function scheduledBlockRefusal(
   );
 }
 
+// Nobody watches a scheduled run, so it never opens a Guest Network that is open or lets its
+// devices into the local network.
+export function guestUnsafe(read: WirelessRead): string | null {
+  const safe = WIFI_BANDS.every((b) => {
+    const guest = read[b]?.guest;
+    return guest?.encryption_mode === "wpa2" && guest.host_isolation === true;
+  });
+  return safe ? null : GUEST_UNSAFE_REASON;
+}
+
 async function guestPlan(deps: RunDeps, enabled: boolean): Promise<Plan> {
   const read = wirelessReadSchema.parse(await fresh(deps.reads, "WIRELESS_GET"));
   const bands = WIFI_BANDS.map((b) => read[b]?.guest?.enable);
@@ -83,7 +98,17 @@ async function guestPlan(deps: RunDeps, enabled: boolean): Promise<Plan> {
     return { kind: "refuse", why: "The Deco did not report the Guest Network." };
   }
   if (bands.every((v) => v === enabled)) return { kind: "already" };
-  return { kind: "send", send: () => saveGuest(deps, { enabled }) };
+  if (!enabled) return { kind: "send", send: () => saveGuest(deps, { enabled }) };
+  const why = guestUnsafe(read);
+  if (why) return { kind: "refuse", why };
+  // The gate's own read, just before the send, must still hold what was judged safe.
+  const hold = Object.fromEntries(
+    WIFI_BANDS.flatMap((b) => [
+      [`${b}.guest.encryption_mode`, "wpa2"],
+      [`${b}.guest.host_isolation`, true],
+    ]),
+  );
+  return { kind: "send", send: () => saveGuest(deps, { enabled }, hold) };
 }
 
 async function clientPlan(deps: RunDeps, row: ScheduleRow): Promise<Plan> {

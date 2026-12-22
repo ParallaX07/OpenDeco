@@ -189,10 +189,16 @@ async function freshWireless(reads: Reads) {
 export async function saveGuest(
   deps: Deps,
   req: z.infer<typeof guestRequestSchema>,
+  // Values the gate's own read must still hold, or nothing is sent (scheduled runs).
+  hold?: Record<string, unknown>,
 ): Promise<Started> {
   const built = buildGuestBody(req, await freshWireless(deps.reads));
   if (!built.ok) return refusedBody(built);
-  return submit(deps, wirelessSpec(built.body), ["WIRELESS_GET", "CLIENT_LIST_GET"]);
+  const spec = wirelessSpec(
+    built.body,
+    hold && { expectedPaths: { read: "WIRELESS_GET", values: hold } },
+  );
+  return submit(deps, spec, ["WIRELESS_GET", "CLIENT_LIST_GET"]);
 }
 
 // The newer guest and IoT bodies: built from a fresh read, checked against it now so a refusal

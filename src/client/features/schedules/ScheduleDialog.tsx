@@ -29,12 +29,14 @@ const blockNote = (creatorKnown: boolean) =>
     : "This device can't be identified (as on the computer running the panel), so it is not remembered as the maker.") +
   " Mark other important devices, such as your phone, as Protected on their device screen.";
 
+const MISSED_NOTE =
+  "A missed unblock (panel off at that time) is not caught up: the device stays blocked until you unblock it by hand. A scheduled unblock also lifts a block made by hand.";
+
 export function ScheduleForm(p: {
   // null: a new schedule.
   schedule: ScheduleView | null;
   zone: string;
   areas: SchedulesView["areas"];
-  held: SchedulesView["held"];
   devices: readonly DeviceChoice[];
   // Whether the panel can tell which device this browser is on.
   meKnown: boolean;
@@ -59,7 +61,6 @@ export function ScheduleForm(p: {
   const keeps = s !== null && needsClient(s.action);
   const target = p.devices.find((d) => d.mac === mac)?.name ?? (keeps ? s.targetName : null);
   const areaOn = p.areas[SCHEDULE_AREAS[action]];
-  const held = p.held.includes(action);
 
   const submit = (body: ScheduleSave) => {
     if (!needsClient(body.action)) return p.onSubmit({ ...body, mac: undefined });
@@ -82,14 +83,9 @@ export function ScheduleForm(p: {
             {...f.register("action")}
           >
             {SCHEDULE_ACTIONS.map((a) => (
-              <NativeSelectOption
-                key={a}
-                value={a}
-                disabled={!p.areas[SCHEDULE_AREAS[a]] || p.held.includes(a)}
-              >
+              <NativeSelectOption key={a} value={a} disabled={!p.areas[SCHEDULE_AREAS[a]]}>
                 {SCHEDULE_ACTION_LABELS[a]}
                 {p.areas[SCHEDULE_AREAS[a]] ? "" : " (writes off)"}
-                {p.held.includes(a) ? " (not yet)" : ""}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -164,17 +160,20 @@ export function ScheduleForm(p: {
           />
         </Field>
       </FieldGroup>
-      <p className="min-h-20 text-[13px] text-ink-muted" data-testid="schedule-block-note">
+      <p className="min-h-36 text-[13px] text-ink-muted" data-testid="schedule-block-note">
         {action === "block"
-          ? blockNote((s?.action === "block" && s.creatorKnown) || p.meKnown)
-          : ""}
+          ? `${MISSED_NOTE} ${blockNote((s?.action === "block" && s.creatorKnown) || p.meKnown)}`
+          : action === "unblock"
+            ? MISSED_NOTE
+            : action === "guest_on"
+              ? "Runs only while the Guest Network uses Security WPA2 with Allow Local Access off (More, Guest Network)."
+              : ""}
       </p>
       <p className="min-h-20 text-[13px] text-ink-muted" data-testid="schedule-summary">
         {days.length > 0 && time >= 0
           ? `The panel will send "${actionText(action, target)}": ${whenText(days, time, p.zone)}.`
           : "Pick at least one day and a time."}
         {areaOn ? "" : " Writes for it are off, so it cannot be saved."}
-        {held ? " It doesn't run on your Deco yet, so it cannot be saved." : ""}
         {s && !s.enabled
           ? " This schedule is off and saving keeps it off; its switch in the list turns it on."
           : ""}
@@ -191,7 +190,7 @@ export function ScheduleForm(p: {
             Delete schedule
           </Button>
         ) : null}
-        <Button type="submit" size="pill" disabled={p.pending || !areaOn || held}>
+        <Button type="submit" size="pill" disabled={p.pending || !areaOn}>
           Save
         </Button>
       </DialogFooter>

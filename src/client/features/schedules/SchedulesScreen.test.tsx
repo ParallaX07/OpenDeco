@@ -10,7 +10,6 @@ afterEach(cleanup);
 const view: SchedulesView = {
   zone: "Europe/London",
   areas: { wifi: false, clients: true },
-  held: [],
   max: 20,
   graceMinutes: 5,
   schedules: [
@@ -53,23 +52,27 @@ describe("SchedulesList", () => {
   });
 });
 
-describe("SchedulesList on a real Deco", () => {
-  it("says schedules don't run yet, stops Add and still lets one be switched off", () => {
-    const onToggle = vi.fn();
+describe("Recent runs", () => {
+  it("says a skipped or missed unblock leaves the device blocked, and nothing for a done one", () => {
+    const run = { scheduleId: 1, targetName: "TV", dueAt: 0, detail: null };
     render(
       <SchedulesList
-        view={{ ...view, held: ["guest_on", "guest_off", "block", "unblock"] }}
+        view={{
+          ...view,
+          runs: [
+            { ...run, id: 1, action: "unblock", status: "missed" },
+            { ...run, id: 2, action: "unblock", status: "done" },
+            { ...run, id: 3, action: "block", status: "missed" },
+          ],
+        }}
         pending={false}
         onAdd={() => {}}
         onEdit={() => {}}
-        onToggle={onToggle}
+        onToggle={() => {}}
         onDeleteBroken={() => {}}
       />,
     );
-    expect(document.body.textContent).toContain("Schedules don't run on your Deco yet");
-    expect(screen.getByRole("button", { name: "Add a schedule" })).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("switch", { name: "Turn Guest Network off schedule" }));
-    expect(onToggle.mock.calls[0]![1]).toBe(false);
+    expect(screen.getAllByText(/may still be blocked/)).toHaveLength(1);
   });
 });
 
@@ -81,7 +84,6 @@ describe("ScheduleForm", () => {
         schedule={null}
         zone="Europe/London"
         areas={{ wifi: false, clients: true }}
-        held={[]}
         devices={[{ mac: "AA-BB-CC-00-00-01", name: "TV" }]}
         meKnown={false}
         pending={false}
@@ -113,7 +115,6 @@ describe("ScheduleForm", () => {
         schedule={schedule}
         zone="Europe/London"
         areas={{ wifi: false, clients: true }}
-        held={[]}
         devices={[]}
         meKnown={meKnown}
         pending={false}

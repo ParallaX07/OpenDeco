@@ -4,7 +4,6 @@
 import type { Context, Hono } from "hono";
 import {
   needsClient,
-  SCHEDULE_ACTIONS,
   SCHEDULE_AREAS,
   scheduleEnabledSchema,
   scheduleSaveSchema,
@@ -12,6 +11,7 @@ import {
   type ScheduleRunView,
   type ScheduleSave,
 } from "../../../shared/schemas/schedules.ts";
+import { wirelessReadSchema } from "../../../shared/schemas/wifi.ts";
 import type { Db } from "../../db/client.ts";
 import { limits } from "../../limits.ts";
 import { deviceMetaRepo, macHash } from "../../repos/deviceMetaRepo.ts";
@@ -22,7 +22,7 @@ import { blockGuard, localHostIdentity, type HostSource } from "../clients/guard
 import type { NeighbourMac } from "../clients/neighbour.ts";
 import { decodeText } from "../decode.ts";
 import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
-import { liveHeld } from "./actions.ts";
+import { guestUnsafe, liveHeld } from "./actions.ts";
 import { hostZone, nextRun, readDays } from "./nextRun.ts";
 
 export type ScheduleRouteDeps = {
@@ -76,7 +76,6 @@ export function mountScheduleRoutes(app: Hono, deps: ScheduleRouteDeps): void {
         wifi: deps.enabledAreas.includes("wifi"),
         clients: deps.enabledAreas.includes("clients"),
       },
-      held: SCHEDULE_ACTIONS.filter((a) => liveHeld(deps.mode, a)),
       max: limits.scheduleMax,
       graceMinutes: limits.scheduleGraceMs / 60_000,
       schedules: rows.map((row) => {
@@ -104,6 +103,15 @@ export function mountScheduleRoutes(app: Hono, deps: ScheduleRouteDeps): void {
     mac: string | undefined,
     keep: ScheduleRow | undefined,
   ): Promise<Target | Refusal> {
+    if (action === "guest_on") {
+      // Judged here when the Deco can be read; every run judges it again.
+      try {
+        const why = guestUnsafe(wirelessReadSchema.parse((await reads.get("WIRELESS_GET")).value));
+        if (why) return { error: why, reason: "guest_unsafe" };
+      } catch (err) {
+        if (!(err instanceof ReadsUnavailableError)) throw err;
+      }
+    }
     if (!needsClient(action)) return NONE;
     const ip = deps.requestIp(c);
     const requesterMac = ip ? deps.neighbourMac?.(ip) : undefined;
