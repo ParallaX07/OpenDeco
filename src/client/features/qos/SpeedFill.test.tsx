@@ -38,7 +38,14 @@ const result = (patch: Partial<SpeedTestResult> = {}): SpeedTestResult => ({
   method: 2,
   ...patch,
 });
-const max = { maxDownMbps: 1000, maxUpMbps: 1000 };
+const max = {
+  enabled: false,
+  downMbps: null,
+  upMbps: null,
+  maxDownMbps: 1000,
+  maxUpMbps: 1000,
+};
+const limited = { ...max, enabled: true, downMbps: 150, upMbps: 40 };
 
 describe("speed test fill", () => {
   it("takes 90% in whole Mbps, never under the minimum", () => {
@@ -57,16 +64,36 @@ describe("speed test fill", () => {
   it("uses only a recent complete result", () => {
     const now = Date.now();
     const old = result({ finishedAt: now - SPEED_TEST_RECENT_MS - 1 });
-    expect(recentResult([old], now)).toBeUndefined();
-    expect(recentResult([result({ status: "partial" }), old], now)).toBeUndefined();
-    expect(recentResult([result({ method: 1 })], now)).toBeUndefined();
-    expect(recentResult([result({ status: "failed" }), result({ id: 2 })], now)?.id).toBe(2);
+    expect(recentResult([old], now, max)).toBeUndefined();
+    expect(recentResult([result({ status: "partial" }), old], now, max)).toBeUndefined();
+    expect(recentResult([result({ method: 1 })], now, max)).toBeUndefined();
+    expect(recentResult([result({ status: "failed" }), result({ id: 2 })], now, max)?.id).toBe(2);
   });
 
-  const open = async (onSet = vi.fn()) => {
+  it("does not fill what may only be the QoS limit while QoS is on", () => {
+    // 145 of a 150 limit is the limit; 47 is above 110% of 40, so it is the line.
+    const fill = speedFill(result({ downloadMbps: 145 }), limited);
+    expect(fill.values).toEqual({ upMbps: 42 });
+    expect(fill.text).toContain("Download may be the current QoS limit");
+    expect(speedFill(result({ downloadMbps: 165 }), limited).values.downMbps).toBeUndefined();
+    expect(speedFill(result({ downloadMbps: 170 }), limited).values.downMbps).toBe(153);
+    // With QoS off the stored limit caps nothing.
+    const off = { ...limited, enabled: false };
+    expect(speedFill(result({ downloadMbps: 145 }), off).values.downMbps).toBe(130);
+  });
+
+  it("does not reuse, with QoS off, a result that looks taken while it was on", () => {
+    const now = Date.now();
+    const off = { ...limited, enabled: false };
+    expect(recentResult([result({ downloadMbps: 145 })], now, off)).toBeUndefined();
+    expect(recentResult([result({ downloadMbps: 300 })], now, off)).toBeDefined();
+    expect(recentResult([result({ downloadMbps: 145 })], now, limited)).toBeDefined();
+  });
+
+  const open = async (qos = { ...max, downMbps: 10, upMbps: 10 }, onSet = vi.fn()) => {
     render(
       <BandwidthView
-        bandwidth={{ enabled: false, downMbps: 10, upMbps: 10, ...max }}
+        bandwidth={qos}
         locked={false}
         measured={{ down: null, up: null }}
         onSet={onSet}

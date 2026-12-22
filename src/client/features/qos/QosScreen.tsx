@@ -95,7 +95,7 @@ function BandwidthEdit(p: { bandwidth: Bandwidth; onSubmit: (v: BandwidthForm) =
         {number("downMbps", "Download bandwidth (Mbps)")}
         {number("upMbps", "Upload bandwidth (Mbps)")}
         <SpeedTestFill
-          max={p.bandwidth}
+          qos={p.bandwidth}
           onFill={(values) => {
             for (const [name, value] of Object.entries(values)) {
               f.setValue(name as keyof BandwidthForm, value);
