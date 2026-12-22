@@ -11,6 +11,7 @@ import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
 import { mountLanRoutes } from "./features/lan/routes.ts";
 import { mountNodeRoutes } from "./features/nodes/routes.ts";
+import { mountOptimizationRoutes } from "./features/optimization/routes.ts";
 import { mountDiagnosticsRoutes } from "./features/diagnostics/routes.ts";
 import type { Diagnostics } from "./features/diagnostics/diagnostics.ts";
 import { mountOnuRoutes } from "./features/diagnostics/onu/routes.ts";
@@ -50,7 +51,13 @@ export type AppOptions = {
     Partial<
       Pick<
         Gate,
-        "submit" | "check" | "preflight" | "keepChanges" | "revertChanges" | "revertTurnsIpv6On"
+        | "submit"
+        | "check"
+        | "preflight"
+        | "busy"
+        | "keepChanges"
+        | "revertChanges"
+        | "revertTurnsIpv6On"
       >
     >;
   // The shared read cache (createWiring). Without it the app makes its own,
@@ -143,6 +150,17 @@ export function createApp(env: Env, options: AppOptions = {}) {
         reads,
         gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },
       });
+      const preflight = options.gate?.preflight?.bind(options.gate);
+      const busy = options.gate?.busy?.bind(options.gate);
+      if (preflight && busy) {
+        mountOptimizationRoutes(app, {
+          db,
+          reads,
+          port: options.port,
+          gate: { submit, preflight, busy },
+          now,
+        });
+      }
       mountLanRoutes(app, {
         reads,
         gate: { submit, preflight: options.gate?.preflight?.bind(options.gate) },

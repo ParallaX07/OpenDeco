@@ -7,6 +7,7 @@
 // sees the new value during the lockout, and the gate never reads it back.
 
 import type { RouterPort } from "./port.ts";
+import { getEntry } from "./registry.ts";
 
 export class RouterBusyError extends Error {
   override name = "RouterBusyError";
@@ -27,6 +28,11 @@ export function withReadCache(port: RouterPort, lockout: { locked(): boolean }):
   const stale = new Set<string>();
   return {
     async read(name, opts) {
+      // An action is never answered from the cache and never sent at a shut port.
+      if (getEntry(name)?.userAction) {
+        if (lockout.locked()) throw new RouterBusyError(name);
+        return port.read(name, opts);
+      }
       if (lockout.locked()) {
         if (!cache.has(name)) throw new RouterBusyError(name);
         stale.add(name);

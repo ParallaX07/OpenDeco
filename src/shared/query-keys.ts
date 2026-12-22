@@ -31,6 +31,7 @@ export const queryKeys = {
   nodes: ["nodes"] as const,
   led: ["led"] as const,
   rebootSchedule: ["reboot-schedule"] as const,
+  optimization: ["optimization"] as const,
   wifiPasswords: ["wifi", "passwords"] as const,
   wifiEco: ["wifi", "eco"] as const,
   wifiWps: ["wifi", "wps"] as const,

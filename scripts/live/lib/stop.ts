@@ -31,6 +31,8 @@ export type HaltIfSent = ((why: string) => string | null) & {
   flush(): string | null;
   // This run's jobs (made after the run started), oldest first.
   mine(): WriteJobRow[];
+  // Something that is not a gate job was (or may have been) sent: stop for it too (job 0).
+  alsoWhen(sent: () => boolean): void;
   // The run is over and nothing more will revert: every change of this run still
   // waiting for Keep or Revert becomes revert_failed (so no boot revert acts on it
   // later), and the stop is set now, whatever is still held.
@@ -55,15 +57,17 @@ export function stopAfterSend(
     return rows.filter((j) => own.has(j.id));
   };
   let held: string | null = null;
+  let outsideGate = () => false;
   const apply = (why: string): string | null => {
     const last = mine().at(-1);
-    if (!last || policyRepo.stopped(db)) return null;
+    if ((!last && !outsideGate()) || policyRepo.stopped(db)) return null;
+    const jobId = last?.id ?? 0;
     policyRepo.stop(db, {
       reason: redact(`live script stopped: ${why}`).slice(0, 500),
-      jobId: last.id,
+      jobId,
       at: now(),
     });
-    return `Writes stopped in the panel (job ${last.id}); clear it there once the Deco is checked.`;
+    return `Writes stopped in the panel (job ${jobId}); clear it there once the Deco is checked.`;
   };
   const waitingLine = (ids: number[]) =>
     `Writes will be stopped once job ${ids.join(", ")} has finished (a revert must not be refused).`;
@@ -92,6 +96,7 @@ export function stopAfterSend(
     return apply(why);
   };
   return Object.assign(halt, {
+    alsoWhen: (sent: () => boolean) => void (outsideGate = sent),
     mine,
     force,
     flush: () => {

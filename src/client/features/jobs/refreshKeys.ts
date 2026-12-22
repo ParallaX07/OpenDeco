@@ -22,6 +22,7 @@ export const JOB_END_REFRESH_KEYS = [
   queryKeys.nodes,
   queryKeys.led,
   queryKeys.rebootSchedule,
+  queryKeys.optimization,
 ] as const;
 
 // The data views refetched after a session action (release, resume, unlock):

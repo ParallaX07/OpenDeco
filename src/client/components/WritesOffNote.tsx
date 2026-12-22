@@ -22,6 +22,7 @@ export const AREA_LABEL: Record<string, string> = {
   nodes: "Location",
   reboot: "Reboot",
   "reboot-schedule": "Reboot Schedule",
+  optimization: "Network Optimization",
 };
 
 export const writesOffText = (area: string): string =>

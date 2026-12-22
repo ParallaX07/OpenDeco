@@ -97,7 +97,10 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     return { exitCode: 2, summary: null, dir: null };
   }
   const unknown = (deps.only ?? []).filter(
-    (n) => !REGISTRY.some((e) => e.kind === "read" && e.grade === "m4-read" && e.name === n),
+    (n) =>
+      !REGISTRY.some(
+        (e) => e.kind === "read" && e.grade === "m4-read" && !e.userAction && e.name === n,
+      ),
   );
   if (unknown.length > 0) {
     print(`--only names no m4-read registry read: ${unknown.join(", ")}. Nothing was sent.`);
@@ -115,6 +118,8 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     (e) =>
       e.kind === "read" &&
       e.grade === "m4-read" &&
+      // An action (Network Optimization's scan) is never part of a snapshot.
+      !e.userAction &&
       (deps.only ? deps.only.includes(e.name) : !e.onDemand),
   ).toSorted((a, b) => a.opcode - b.opcode);
   const redactor = new Redactor();

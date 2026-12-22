@@ -19,7 +19,9 @@ import { EXPECTED_FIRMWARE, REGISTRY } from "./registry.ts";
 import { DecoSession } from "./session.ts";
 import { discover } from "./tdp.ts";
 
-const reads = REGISTRY.filter((e) => e.kind === "read" && e.grade === "m4-read" && !e.onDemand);
+const reads = REGISTRY.filter(
+  (e) => e.kind === "read" && e.grade === "m4-read" && !e.onDemand && !e.userAction,
+);
 const LIVE = parseEnv({ DECO_MODE: "live" });
 const OP_DEVICES = 0x400f;
 const OP_WAN = 0x4004;

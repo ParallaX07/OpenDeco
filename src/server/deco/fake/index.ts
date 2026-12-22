@@ -87,6 +87,22 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
   },
   // Reboot: changes no setting; answers the Deco's own estimate (tests drive the rest).
   0x4016: { read: 0x400f, apply: (cur) => cur, result: () => ({ reboot_time: 90 }) },
+  // Network Optimization: the Deco picks new channels (which ones is the fake's choice). The
+  // result shape of a real reply is unknown: the panel does not read it.
+  0x4250: {
+    read: 0x4009,
+    apply: (cur) =>
+      Object.fromEntries(
+        Object.entries(cur as Record<string, { backhaul?: { channel?: number } }>).map(
+          ([band, b]) => [
+            band,
+            b.backhaul
+              ? { ...b, backhaul: { ...b.backhaul, channel: band === "band2_4" ? 2 : 149 } }
+              : b,
+          ],
+        ),
+      ),
+  },
   // WPS start / stop: the one item replaces that Deco's row (docs/protocol/wifi.md D).
   0x4216: {
     read: 0x4215,
@@ -323,6 +339,10 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
 const STATUS_NOT_IMPLEMENTED = 12;
 const OP_IPV6_GET = 0x4006;
 const OP_INTERNET_GET = 0x400c;
+const OP_DEVICE_LIST_GET = 0x400f;
+const OP_WIRELESS_GET = 0x4009;
+const OP_SCAN = 0x424f;
+const OP_OPTIMIZE = 0x4250;
 // Not a secret: the fake's session token.
 const FAKE_TOKEN = "0123456789abcdef0123456789abcdef";
 
@@ -367,6 +387,15 @@ export type FakeBehavior = {
   ipv6OnDropsIpv4: boolean;
   // Opcodes whose Nth write (1-based, counted per opcode) is refused with error_code 1.
   rejectWriteNumber: Record<number, number>;
+  // Network Optimization's scan: what it answers, and how late.
+  scanNeedsOptimize: boolean;
+  scanDelayMs: number;
+  scanOptimizeTime: number;
+  optimizeAckDelayMs: number;
+  optimizeKeepsChannels: boolean;
+  // After Optimize: every satellite stays disconnected / the 2.4 GHz switch flips.
+  optimizeNodeStaysDown: boolean;
+  optimizeMovesBand: boolean;
   // TDP: stay silent, or merge keys into the discovery result.
   tdpSilent: boolean;
   tdpOverrides: Record<string, unknown>;
@@ -392,6 +421,13 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   writesStick: true,
   ipv6OnDropsIpv4: false,
   rejectWriteNumber: {},
+  scanNeedsOptimize: true,
+  scanDelayMs: 0,
+  scanOptimizeTime: 60,
+  optimizeAckDelayMs: 0,
+  optimizeKeepsChannels: false,
+  optimizeNodeStaysDown: false,
+  optimizeMovesBand: false,
   tdpSilent: false,
   tdpOverrides: {},
 };
@@ -549,19 +585,24 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
         } catch {
           body = undefined;
         }
-        const ok =
-          body !== null &&
-          typeof body === "object" &&
-          typeof (body as { operation?: unknown }).operation === "string" &&
-          typeof (body as { params?: unknown }).params === "object";
+        // Optimize takes no body (the app sends none): only the config_version wrapper.
+        const ok = entry.noBody
+          ? body !== null && typeof body === "object" && !("params" in body)
+          : body !== null &&
+            typeof body === "object" &&
+            typeof (body as { operation?: unknown }).operation === "string" &&
+            typeof (body as { params?: unknown }).params === "object";
         if (!ok) return json({ error_code: 1, msg: "invalid args" });
         writesByOpcode[opcode] = (writesByOpcode[opcode] ?? 0) + 1;
         if (behavior.rejectWriteNumber[opcode] === writesByOpcode[opcode]) {
           return json({ error_code: 1, msg: "rejected by the fake" });
         }
         stats.writes++;
-        const { params } = body as { params: Record<string, unknown> };
-        const applier = WRITE_APPLIERS[opcode];
+        const { params = {} } = body as { params?: Record<string, unknown> };
+        const applier =
+          opcode === OP_OPTIMIZE && behavior.optimizeKeepsChannels
+            ? undefined
+            : WRITE_APPLIERS[opcode];
         const target = applier?.read ?? WRITE_APPLIES_TO_READ[opcode];
         const current = target === undefined ? undefined : reads.get(target);
         let result: unknown = {};
@@ -597,11 +638,39 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
             },
           });
         }
+        if (opcode === OP_OPTIMIZE && behavior.optimizeNodeStaysDown) {
+          const list = reads.get(OP_DEVICE_LIST_GET) as { device_list: Rows };
+          reads.set(OP_DEVICE_LIST_GET, {
+            ...list,
+            device_list: list.device_list.map((n) =>
+              n.role === "master" ? n : { ...n, group_status: "disconnected" },
+            ),
+          });
+        }
+        if (opcode === OP_OPTIMIZE && behavior.optimizeMovesBand) {
+          reads.set(
+            OP_WIRELESS_GET,
+            mergeDeep(reads.get(OP_WIRELESS_GET), { band2_4: { host: { enable: true } } }),
+          );
+        }
         if (behavior.lockoutMs > 0) {
           lockedUntil = Date.now() + behavior.lockoutMs;
           later(behavior.lockoutCloseAfterMs, () => client.end());
         }
         return json({ error_code: 0, result });
+      }
+      // The scan answers with its own result (docs/protocol/optimization.md), no fixture: it has
+      // never run on a real M4.
+      if (opcode === OP_SCAN && !behavior.absentOpcodes.includes(opcode)) {
+        return json({
+          error_code: 0,
+          result: {
+            need_optimize: behavior.scanNeedsOptimize,
+            optimize_item: { channel: behavior.scanNeedsOptimize },
+            scan_time: 10,
+            optimize_time: behavior.scanOptimizeTime,
+          },
+        });
       }
       if (behavior.absentOpcodes.includes(opcode) || !reads.has(opcode)) return "absent";
       let result = reads.get(opcode);
@@ -671,11 +740,20 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           continue;
         }
         pending.set(`${p.opcode}:${p.txid}`, body);
-        if (behavior.pushMode === "ack") {
-          reply({ opcode: p.opcode, ptype: PT.PUSH_ACK, txid: p.txid });
-        } else {
-          chunk(p.opcode, p.txid, 0);
-        }
+        const { opcode, txid } = p;
+        const respond = () => {
+          if (behavior.pushMode === "ack") {
+            reply({ opcode, ptype: PT.PUSH_ACK, txid });
+          } else {
+            chunk(opcode, txid, 0);
+          }
+        };
+        const delay: Record<number, number> = {
+          [OP_SCAN]: behavior.scanDelayMs,
+          [OP_OPTIMIZE]: behavior.optimizeAckDelayMs,
+        };
+        if ((delay[opcode] ?? 0) > 0) later(delay[opcode]!, respond);
+        else respond();
       }
     });
     channel.on("error", () => {});

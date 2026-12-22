@@ -9,6 +9,7 @@ import { loadFixtures } from "../deco/fake/fixtures.ts";
 import type { RouterPort, WriteBody } from "../deco/port.ts";
 import { getEntry } from "../deco/registry.ts";
 import { auditRepo } from "../repos/auditRepo.ts";
+import { scanGuard } from "./optimizationStore.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { GateRefusedError } from "./policy.ts";
@@ -205,6 +206,19 @@ describe("automatic rollback", () => {
     release();
     await s.gate.settled();
     await until(() => s.gate.busy() === null);
+  });
+
+  it("a Revert goes out while a Wi-Fi scan is in flight; a new write does not", async () => {
+    const s = setup({ check: async () => OK });
+    const { jobId, finished } = s.gate.submit(spec());
+    await finished;
+    scanGuard.begin(t.db);
+    const r = await s.gate.revertChanges(jobId);
+    expect(r).toMatchObject({ rollbackState: "reverted" });
+    await until(() => s.state.led.enable === true);
+    await s.gate.settled();
+    expect(() => s.gate.submit(spec())).toThrowError(/scan is running/);
+    scanGuard.end(t.db);
   });
 
   it("a restore that does not verify stops writes", async () => {

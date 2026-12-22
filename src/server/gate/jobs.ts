@@ -59,6 +59,8 @@ import {
   type RollbackReason,
 } from "./rollback.ts";
 import type { Lockout } from "./lockout.ts";
+import { bandChannels, KEPT_CHANNELS, keptChannels } from "../../shared/schemas/optimization.ts";
+import { optimizationStore, scanGuard, scanProblem, useScan } from "./optimizationStore.ts";
 import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from "./policy.ts";
 import { buildRestoreBody, isEnvelope } from "./restore.ts";
 import { stripPasswords, stripSnapshotSecrets } from "./snapshotSecrets.ts";
@@ -109,7 +111,15 @@ import {
   classifyWirelessParams,
   wirelessUndoParams,
 } from "./wirelessBody.ts";
-import { getPath, leafPaths, mismatches, pickPaths, sameAt, sameValue } from "./verify.ts";
+import {
+  getPath,
+  leafPaths,
+  mismatches,
+  otherWifiChanges,
+  pickPaths,
+  sameAt,
+  sameValue,
+} from "./verify.ts";
 
 // restore_json: {"body", "lead"?, "write"?} (`lead`: requests sent before `body`, in
 // order; `write` names the write that sends them when it is not the job's own). Rows
@@ -323,12 +333,15 @@ export function createGate(deps: GateDeps): Gate {
   const now = deps.now ?? Date.now;
   // Jobs this gate runs. Any other job in flight belongs to another process.
   const owned = new Set<number>();
-  // A queued or watched reboot: no other write is taken until it has settled.
-  let rebootJob: number | null = null;
+  // A queued or watched reboot or Wi-Fi optimization: no other write until it has settled.
+  let soleJob: { id: number; doing: string } | null = null;
   // Work that follows a revert or a late-landing watch (the connectivity check, the watch's reads)
   // after the job rows are final: a speed test must not start during it either.
   let tailWork = 0;
   let tail: Promise<unknown> = Promise.resolve();
+  // Optimize jobs: the scan's `optimize_time` (s). Memory is enough: a restart never resumes
+  // the watch (the job fails and stops writes).
+  const optimizeSeconds = new Map<number, number>();
   // Watched jobs that are done and wait for the lockout to clear.
   const toBegin = new Set<number>();
   // Set when the job just run sent an IPV6_SET: the hold after it is the short one.
@@ -790,6 +803,8 @@ export function createGate(deps: GateDeps): Gate {
       before = wirelessSnapshot(job);
       await settleRadios();
       now = await readWireless();
+    } else if (job.name === "NETWORK_OPTIMIZATION_OPTIMIZE") {
+      before = wirelessSnapshot(job);
     } else return null;
     let seen = hostSwitches(before, now);
     if (seen.changed.length === 0 && seen.missing.length === 0) return null;
@@ -1195,11 +1210,10 @@ export function createGate(deps: GateDeps): Gate {
       // A reboot has nothing to read back: a restart in between leaves its outcome unknown.
       const effect = getEntry(job.name)?.effect;
       if (effect) {
-        return fail(
-          job,
-          `a restart interrupted the ${effect === "reboot" ? "reboot" : "removal"} job; nothing was re-sent`,
-          { stop: true },
-        );
+        const what = { reboot: "reboot", remove: "removal", optimize: "optimization" }[effect];
+        return fail(job, `a restart interrupted the ${what} job; nothing was re-sent`, {
+          stop: true,
+        });
       }
       // A restart between the requests of one job: never assume nothing was sent.
       if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
@@ -1563,6 +1577,7 @@ export function createGate(deps: GateDeps): Gate {
     }
     if (entry.effect === "reboot") return awaitReboot(job);
     if (entry.effect === "remove") return confirmRemoval(job, values);
+    if (entry.effect === "optimize") return awaitOptimize(job, values);
     return confirm(job, false, spec);
   }
 
@@ -1634,6 +1649,16 @@ export function createGate(deps: GateDeps): Gate {
       (JSON.parse(job.requestJson) as WriteBody).params as { device_list: { device_id: string }[] }
     ).device_list.map((d) => d.device_id);
 
+  // The reads of a reboot's or an Optimize's watch. With no live link the port is asked first
+  // (connect-only): a login cut off by a closing port after the password was sent would set the
+  // persisted login lock.
+  async function watchRead(name: string): Promise<unknown> {
+    if (session.status().state !== "connected" && !(await reachable())) {
+      throw new Error("the control port is shut");
+    }
+    return port.read(name);
+  }
+
   // A reboot changes no setting: the ACK is not proof, and there is nothing to read back or put
   // back. Never resent. Only satellites get this far. They are watched on the node list, at the
   // fast loop's pace, until they are connected again no sooner than rebootSettleMs after the send
@@ -1663,7 +1688,7 @@ export function createGate(deps: GateDeps): Gate {
       await new Promise((resolve) => setTimeout(resolve, limits.rebootWatchPollMs));
       let up: boolean;
       try {
-        const nodes = deviceListResultSchema.parse(await port.read("DEVICE_LIST_GET")).device_list;
+        const nodes = deviceListResultSchema.parse(await watchRead("DEVICE_LIST_GET")).device_list;
         up = ids.every((id) => nodes.find((n) => n.device_id === id)?.group_status === "connected");
       } catch (err) {
         if (fatalWait(err)) return fail(job, err, { stop: true });
@@ -1685,6 +1710,88 @@ export function createGate(deps: GateDeps): Gate {
     });
   }
 
+  // Optimize picks new channels: there is no undo, so it is never resent or restored. The Wi-Fi
+  // may drop for a while. Done when the Wi-Fi read answers and every Deco that was online before
+  // is connected again; a new channel is the result, not a condition. A main-network band switch
+  // that moved fails the job and stops writes. Unacknowledged, it is watched the same way, then
+  // fails and stops writes whatever the watch saw.
+  async function awaitOptimize(
+    start: WriteJobRow,
+    before: ReadonlyMap<string, unknown>,
+  ): Promise<WriteJobRow> {
+    let job = start;
+    const unacked = job.requestsSent < 1;
+    const give = (why: string) =>
+      fail(job, unacked ? `Optimize got no clear answer and is not sent again; ${why}` : why, {
+        stop: true,
+      });
+    const online = (value: unknown) =>
+      deviceListResultSchema
+        .parse(value)
+        .device_list.filter((n) => n.group_status === "connected")
+        .map((n) => n.device_id);
+    const wanted = online(before.get("DEVICE_LIST_GET"));
+    // At least the scan's own estimate, capped so the stable polls still fit in the watch.
+    const settleMs = Math.min(
+      Math.max(limits.optimizationSettleMs, (optimizeSeconds.get(job.id) ?? 0) * 1000),
+      limits.optimizationWatchMaxMs -
+        (limits.optimizationStablePolls + 1) * limits.optimizationWatchPollMs,
+    );
+    job = update(job.id, {
+      state: "router_busy",
+      busyUntil: now() + limits.optimizationWatchMaxMs,
+    });
+    const from = now();
+    let back = 0;
+    while (now() - from < limits.optimizationWatchMaxMs) {
+      await new Promise((resolve) => setTimeout(resolve, limits.optimizationWatchPollMs));
+      let wireless: unknown;
+      try {
+        const up = online(await watchRead("DEVICE_LIST_GET"));
+        back = wanted.every((id) => up.includes(id)) ? back + 1 : 0;
+        if (back < limits.optimizationStablePolls) continue;
+        if (now() - from < settleMs) continue;
+        wireless = await watchRead("WIRELESS_GET");
+      } catch (err) {
+        if (fatalWait(err)) return give(errorText(err));
+        back = 0;
+        continue;
+      }
+      job = update(job.id, { state: "verifying", busyUntil: null });
+      const moved = await hostSwitchesMoved(job, wireless);
+      const old = before.get("WIRELESS_GET");
+      const channels = { before: bandChannels(old), after: bandChannels(wireless) };
+      const changed = otherWifiChanges(old, wireless);
+      optimizationStore.setResult(db, { at: now(), jobId: job.id, ...channels, changed });
+      const kept = keptChannels(channels.before, channels.after);
+      const note = [
+        kept && KEPT_CHANNELS,
+        changed.length > 0 && `other Wi-Fi fields changed: ${changed.join(", ")}`,
+      ]
+        .filter(Boolean)
+        .join("; ")
+        .slice(0, limits.jobErrorMaxChars);
+      if (moved) return unacked ? give(moved) : fail(job, moved);
+      if (unacked) {
+        const seen = channels.after.map((b) => `${b.band} ${b.channel ?? "unknown"}`).join(", ");
+        return give(`every Deco came back, channels ${seen}${note ? `; ${note}` : ""}`);
+      }
+      job = update(job.id, { state: "done", error: note || null });
+      audit(
+        job,
+        note ? `done: ${note}` : "done",
+        { channels: channels.before },
+        { channels: channels.after },
+      );
+      return job;
+    }
+    return give(
+      unacked
+        ? "the Wi-Fi settings or a Deco have not come back; check the Deco app"
+        : "Optimize was sent but the Wi-Fi settings or a Deco have not come back; check the Deco app",
+    );
+  }
+
   const run = async (id: number, spec?: WriteSpec, verifyOnly = false): Promise<WriteJobRow> => {
     let job: WriteJobRow;
     try {
@@ -1696,7 +1803,8 @@ export function createGate(deps: GateDeps): Gate {
       job = fail(row, err, { stop: !NEVER_SENT.includes(row.state) });
     } finally {
       owned.delete(id);
-      if (rebootJob === id) rebootJob = null;
+      if (soleJob?.id === id) soleJob = null;
+      optimizeSeconds.delete(id);
       // A refused or failed job never keeps a PPPoE password in memory.
       sendBodies.delete(id);
       wifiSecrets.delete(id);
@@ -1728,9 +1836,12 @@ export function createGate(deps: GateDeps): Gate {
     if (!internal && spec.rollbackOf !== undefined) {
       throw new GateRefusedError("bad_spec", "rollbackOf is set by the gate only");
     }
-    if (!internal && rebootJob !== null) {
-      throw new GateRefusedError("busy", `job ${rebootJob} is rebooting a Deco; try again after`);
+    if (!internal && soleJob !== null) {
+      throw new GateRefusedError("busy", `job ${soleJob.id} is ${soleJob.doing}; try again after`);
     }
+    // Nothing queues behind a scan (the radios are busy with it).
+    const scanWhy = internal ? null : scanGuard.blocks(db, now());
+    if (scanWhy) throw new GateRefusedError("busy", scanWhy);
     if (!internal && draining) {
       throw new GateRefusedError("draining", "the run was interrupted: no new writes");
     }
@@ -1745,7 +1856,9 @@ export function createGate(deps: GateDeps): Gate {
     }
     // A speed test saturates the line: a watched write's connectivity check could fail on it and
     // revert a good change. Only the gate's own undo jobs (internal) go out regardless.
-    if (!internal && deps.lineLoad?.active() && getEntry(spec.write)?.rollback === true) {
+    const entry = getEntry(spec.write);
+    const onLine = entry?.rollback === true || entry?.effect === "optimize";
+    if (!internal && deps.lineLoad?.active() && onLine) {
       throw new GateRefusedError("busy", "a speed test is running; try again when it has finished");
     }
     return submitNow(spec);
@@ -1790,6 +1903,24 @@ export function createGate(deps: GateDeps): Gate {
     if (reboot && (writeJobsRepo.anyActive(db) || tailWork > 0)) {
       throw new GateRefusedError("busy", "another change is still being applied; try again after");
     }
+    // Optimize has no undo: one empty request, alone, and only on a recent scan that asked.
+    const optimize = entry.effect === "optimize";
+    if (
+      optimize &&
+      (spec.restore || spec.restoreWrite || spec.leadRequests || spec.paths.length > 0)
+    ) {
+      throw new GateRefusedError("bad_spec", "Optimize takes no paths, restore or lead requests");
+    }
+    if (optimize) {
+      if (writeJobsRepo.anyActive(db) || tailWork > 0) {
+        throw new GateRefusedError(
+          "busy",
+          "another change is still being applied; try again after",
+        );
+      }
+      const why = scanProblem(db, now());
+      if (why) throw new GateRefusedError("no_scan", why);
+    }
     // The checks against the fresh read look at the main body only, so no other write may lead
     // with a second body.
     if (spec.leadRequests?.length && entry.name !== "IPV6_SET") {
@@ -1800,7 +1931,7 @@ export function createGate(deps: GateDeps): Gate {
       typeof spec.body?.operation !== "string" ||
       typeof params !== "object" ||
       params === null ||
-      (spec.paths.length === 0 && !reboot && !removal)
+      (spec.paths.length === 0 && !reboot && !removal && !optimize)
     ) {
       throw new GateRefusedError("bad_spec", 'a write needs {"operation","params"} and paths');
     }
@@ -1874,7 +2005,11 @@ export function createGate(deps: GateDeps): Gate {
       throw new GateRefusedError("busy", "another write job is in flight (another process?)");
     }
     owned.add(id);
-    if (reboot) rebootJob = id;
+    if (reboot) soleJob = { id, doing: "rebooting a Deco" };
+    if (optimize) {
+      soleJob = { id, doing: "optimizing the Wi-Fi" };
+      optimizeSeconds.set(id, useScan(db, at));
+    }
     created.add(id);
     const requests = [...(spec.leadRequests ?? []), spec.body];
     if (!sameValue(store(requests), requests)) sendBodies.set(id, requests);
@@ -2015,7 +2150,7 @@ export function createGate(deps: GateDeps): Gate {
     busy: () =>
       writeJobsRepo.anyActive(db) || tailWork > 0
         ? "a change is being applied, checked or is waiting for Keep Changes or Revert"
-        : null,
+        : scanGuard.blocks(db, now()),
     writesStopped: () => policyRepo.stopped(db),
     clearWritesStopped: () => policyRepo.clear(db),
   };

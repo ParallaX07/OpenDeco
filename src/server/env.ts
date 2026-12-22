@@ -39,6 +39,8 @@ const passwordString = z
 // refuses any shape below m4-verified.
 // `eco` (ECO Mode) and `wps` (WPS): every shape is below m4-verified, and WPS_SET is not in
 // ENABLED_GUARDED, so the gate refuses all of it.
+// `optimization` (Network Optimization: the scan and Optimize): both below m4-read/m4-verified, so
+// the panel refuses them until a live run.
 export const WRITE_AREAS = [
   "led",
   "ipv6",
@@ -58,6 +60,7 @@ export const WRITE_AREAS = [
   "nodes",
   "reboot",
   "reboot-schedule",
+  "optimization",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
 

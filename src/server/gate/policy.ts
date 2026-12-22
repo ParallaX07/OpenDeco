@@ -52,6 +52,8 @@ export type GateRefusal =
   | "lan_not_settled"
   // Keep Changes on a LAN IP / DHCP change whose setting or guard lists read differently now.
   | "lan_changed"
+  // Optimize without a recent scan that asked for it.
+  | "no_scan"
   // The gate is draining after an interrupt: only its own undo jobs go out.
   | "draining";
 

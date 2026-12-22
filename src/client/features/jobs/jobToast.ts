@@ -22,6 +22,7 @@ const WRITE_LABEL: Record<string, string> = {
   NICKNAME_SET: "Location",
   DEVICE_LIST_REBOOT: "Reboot",
   REBOOT_SCHEDULE_SET: "Reboot Schedule",
+  NETWORK_OPTIMIZATION_OPTIMIZE: "Network Optimization",
 };
 
 export function jobText(job: JobView, secondsLeft: number | null): string {
@@ -30,6 +31,13 @@ export function jobText(job: JobView, secondsLeft: number | null): string {
   if (job.name === "DEVICE_LIST_REBOOT") {
     if (job.state === "router_busy") return `${what}: waiting for the Deco to come back`;
     if (job.state === "done") return `${what}: ${job.error ?? "the Deco is back online"}`;
+  }
+  // Optimize waits for the Wi-Fi to come back, not for a retry. A done job may carry a note.
+  if (job.name === "NETWORK_OPTIMIZATION_OPTIMIZE") {
+    if (job.state === "router_busy") {
+      return `${what}: the network may be unstable during optimization`;
+    }
+    if (job.state === "done") return `${what}: ${job.error ?? "done"}`;
   }
   switch (job.state) {
     case "queued":
@@ -163,7 +171,10 @@ export function showJobToast(
   }
   switch (job.state) {
     case "done":
-      if (job.error?.startsWith(REBOOT_UNPROVEN)) {
+      if (
+        job.error?.startsWith(REBOOT_UNPROVEN) ||
+        (job.name === "NETWORK_OPTIMIZATION_OPTIMIZE" && job.error)
+      ) {
         toast.warning(text, { id, duration: Infinity, closeButton: true, onDismiss: onClose });
         return;
       }

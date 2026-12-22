@@ -59,8 +59,12 @@ function scripted(
     write?: () => Promise<unknown>;
     enabledGuarded?: ReadonlySet<number>;
     allowUnverified?: boolean;
+    // No live link and a shut port for this many probes, from the send on.
+    shutPolls?: number;
   } = {},
 ) {
+  let shut = 0;
+  let readsWhileShut = 0;
   const sent: unknown[] = [];
   const states = [...(opts.states ?? ["connected"])];
   let nodeReads = 0;
@@ -68,6 +72,7 @@ function scripted(
     read: async (name: string) => {
       if (name !== "DEVICE_LIST_GET") return {};
       nodeReads++;
+      if (shut > 0) readsWhileShut++;
       const state = (states.length > 1 ? states.shift() : states[0])!;
       if (state === "throw") throw new Error("the Deco is not answering");
       if (state === "hostkey") throw new SessionUnavailableError("host_key_changed", "new key");
@@ -76,6 +81,7 @@ function scripted(
     },
     write: async (_name: string, body: unknown) => {
       sent.push(body);
+      shut = opts.shutPolls ?? 0;
       return opts.write ? opts.write() : {};
     },
   } as unknown as RouterPort;
@@ -84,15 +90,21 @@ function scripted(
     mode: "fake",
     port,
     session: {
-      status: () => ({ readOnly: false, firmware: null, pinnedFingerprint: null }) as never,
-      probeReachable: async () => true,
+      status: () =>
+        ({
+          readOnly: false,
+          firmware: null,
+          pinnedFingerprint: null,
+          state: shut > 0 ? "disconnected" : "connected",
+        }) as never,
+      probeReachable: async () => shut === 0 || --shut === 0,
     },
     lockout: createLockout(),
     enabledAreas: AREAS,
     enabledGuarded: opts.enabledGuarded ?? GUARDED,
     allowUnverified: opts.allowUnverified ?? true,
   });
-  return { gate, sent, nodeReads: () => nodeReads };
+  return { gate, sent, nodeReads: () => nodeReads, readsWhileShut: () => readsWhileShut };
 }
 
 const rebootSpec = (ids: string[], over: Partial<WriteSpec> = {}): WriteSpec => ({
@@ -267,6 +279,16 @@ describe("the reboot job", () => {
     // Settled: the next one is taken again.
     expect(refusal(() => gate.submit(rebootSpec([SATELLITE])))).toBe("allowed");
     await gate.settled();
+  });
+
+  it("does not read while there is no link and the port is shut", async () => {
+    const { gate, sent, readsWhileShut } = scripted({
+      states: ["connected", "disconnected", "connected"],
+      shutPolls: 3,
+    });
+    await gate.submit(rebootSpec([SATELLITE])).finished;
+    expect(sent).toHaveLength(1);
+    expect(readsWhileShut()).toBe(0);
   });
 
   it("stops at a changed host key during the watch, without resending", async () => {

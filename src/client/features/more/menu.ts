@@ -69,7 +69,7 @@ export const moreMenu = {
     ]),
     item("block-list", "Block List", Ban, "built"),
     item("device-isolation", "Device Isolation", ShieldOff, "built"),
-    item("network-optimization", "Network Optimization", Radar, "coming"),
+    item("network-optimization", "Network Optimization", Radar, "built"),
     item("network-diagnostics", "Network Diagnostics", Stethoscope, "built"),
     item("connection-history", "Connection History", History, "built"),
     item("vpn", "VPN", KeyRound, "coming"),

@@ -142,7 +142,8 @@ export const failedBeforeSending = (err: unknown): boolean =>
 export type LinkOptions = { existingLinkOnly?: boolean };
 
 // `variant`: which of the registry's fixed `params` to send, for reads that have them.
-export type ReadOptions = LinkOptions & { variant?: number };
+// `allowUnverified`: only for a `userAction` entry below m4-read, and only scripts/live/ passes it.
+export type ReadOptions = LinkOptions & { variant?: number; allowUnverified?: boolean };
 
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
@@ -238,14 +239,22 @@ export class DecoSession {
     if (!entry) throw new SessionRefusedError("not_in_registry", "opcode is not in the registry");
     if (entry.kind !== "read")
       throw new SessionRefusedError("wrong_kind", `${entry.name} is not a read`);
-    if (entry.grade === "inferred" && !this.#inferredReads)
+    const proven = entry.grade === "m4-read" || entry.grade === "m4-verified";
+    if (
+      entry.userAction
+        ? !proven && !opts.allowUnverified
+        : entry.grade === "inferred" && !this.#inferredReads
+    )
       throw new SessionRefusedError("unverified", `${entry.name} has not been read on our Deco`);
     const variant = opts.variant ?? 0;
     const params = entry.params?.[variant];
     if (entry.params ? !params : variant !== 0)
       throw new SessionRefusedError("not_in_registry", `${entry.name} has no body ${variant}`);
     const body = params && { config_version: Date.now(), params };
-    return this.#send(opcode, body, false, opts);
+    // An action is held to the write rule: none while the firmware is unverified.
+    return this.#send(opcode, body, entry.userAction === true, opts, {
+      timeoutMs: entry.userAction && limits.optimizationScanTimeoutMs,
+    });
   }
 
   // A write of a registry opcode, with the write gate's ticket. Refused while
@@ -273,7 +282,10 @@ export class DecoSession {
         `${entry.name} is in the guarded tier and not enabled`,
       );
     }
-    return this.#send(opcode, body, true, opts);
+    return this.#send(opcode, entry.noBody ? undefined : body, true, opts, {
+      // Optimize may answer as slowly as the scan.
+      timeoutMs: entry.effect === "optimize" && limits.optimizationScanTimeoutMs,
+    });
   }
 
   #send(
@@ -281,6 +293,7 @@ export class DecoSession {
     body: Record<string, unknown> | undefined,
     isWrite: boolean,
     opts: LinkOptions,
+    { timeoutMs }: { timeoutMs?: number | false } = {},
   ): Promise<TmpReply> {
     return this.#serial(async () => {
       if (opts.existingLinkOnly && (!this.#link || this.#link.failure)) {
@@ -294,7 +307,9 @@ export class DecoSession {
             `the session is read-only: ${this.#readOnlyReason}`,
           );
         }
-        const reply = await link.request(opcode, body);
+        const reply = await (timeoutMs
+          ? link.request(opcode, body, timeoutMs)
+          : link.request(opcode, body));
         this.#backoffMs = 0;
         return reply;
       } catch (err) {

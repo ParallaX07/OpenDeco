@@ -137,6 +137,7 @@ describe("registry", () => {
                 "CLIENT_ISOLATION_SET",
                 "CLIENT_LIST_REMOVE",
                 "WPS_SET",
+                "NETWORK_OPTIMIZATION_OPTIMIZE",
               ].includes(w.name)
             ? "inferred"
             : "upstream-verified",
@@ -180,8 +181,9 @@ describe("write metadata", () => {
   });
 });
 
-it("only reboot and remove have an effect with no restore", () => {
+it("only reboot, remove and optimize have an effect with no restore", () => {
   const effect = (name: string) => REGISTRY.filter((e) => e.effect === name).map((e) => e.opcode);
   expect(effect("reboot")).toEqual([0x4016]);
   expect(effect("remove")).toEqual([0x4090]);
+  expect(effect("optimize")).toEqual([0x4250]);
 });

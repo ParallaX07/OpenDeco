@@ -74,6 +74,10 @@ export function createLivePort(
   return {
     async read(name, opts) {
       const entry = lookup(name, "read");
+      const proven = entry.grade === "m4-read" || entry.grade === "m4-verified";
+      if (entry.userAction && !proven && !opts?.allowUnverified) {
+        throw new PortRefusedError("unverified", `"${name}" is ${entry.grade}, below m4-read`);
+      }
       const reply = await session.read(entry.opcode, opts);
       return entry.bodySchema ? entry.bodySchema.parse(reply.result) : reply.result;
     },
@@ -130,6 +134,9 @@ export function createLivePort(
         Array.isArray(params)
       ) {
         throw new PortRefusedError("bad_body", 'a write body is {"operation", "params"}');
+      }
+      if (entry.noBody && (body.operation !== "" || Object.keys(body.params).length > 0)) {
+        throw new PortRefusedError("bad_body", `${name} takes no body`);
       }
       const reply = await session.write(entry.opcode, body, opts.ticket, {
         existingLinkOnly: opts.existingLinkOnly,

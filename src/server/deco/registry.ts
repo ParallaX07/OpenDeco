@@ -50,7 +50,15 @@ export type RegistryEntry = {
   // restore. The gate sends it once, never resends, and judges it by the node list (jobs.ts).
   // "remove": entries are deleted for good, so there is no undo. The gate sends it once and
   // judges it by its own reads: the entries are gone and the other lists did not change.
-  effect?: "reboot" | "remove";
+  // "optimize": the Deco picks new channels; no undo. Sent once, never resent, and judged by
+  // the Wi-Fi read answering and every Deco that was online coming back.
+  effect?: "reboot" | "remove" | "optimize";
+  // Writes only: the app sends no body, so neither do we (the job's params stay empty).
+  noBody?: true;
+  // Reads only: an action on the Deco that answers like a read (Network Optimization's scan).
+  // Never polled, swept or snapshotted; sent only for an explicit user action, and below
+  // m4-read only when the caller passes `allowUnverified` (scripts/live/).
+  userAction?: true;
   // Shared Zod schema (src/shared/schemas/) for the reply result or write
   // params. Unset until the feature that uses the opcode defines it.
   bodySchema?: z.ZodType;
@@ -99,7 +107,7 @@ const write = (
     reads: readonly string[];
     confirm?: string;
     rollback?: boolean;
-    effect?: "reboot" | "remove";
+    effect?: "reboot" | "remove" | "optimize";
   },
   grade: Grade = "upstream-verified",
 ): RegistryEntry => ({
@@ -580,6 +588,31 @@ export const REGISTRY: readonly RegistryEntry[] = [
     { area: "reservations", reads: ["IP_RESERVATION_LIST_GET"] },
     "m4-verified",
   ),
+  // Network Optimization (docs/protocol/optimization.md, app-derived; neither sent on our M4).
+  // The scan's reply is the result; Optimize changes channels and cannot be undone.
+  {
+    name: "NETWORK_OPTIMIZATION_SCAN",
+    opcode: 0x424f,
+    kind: "read",
+    grade: "inferred",
+    guarded: GUARDED.has(0x424f),
+    userAction: true,
+  },
+  {
+    ...write(
+      "NETWORK_OPTIMIZATION_OPTIMIZE",
+      0x4250,
+      {
+        area: "optimization",
+        disruptive: true,
+        reads: ["WIRELESS_GET", "DEVICE_LIST_GET"],
+        confirm: "optimize",
+        effect: "optimize",
+      },
+      "inferred",
+    ),
+    noBody: true,
+  },
 ];
 
 const BY_NAME: ReadonlyMap<string, RegistryEntry> = new Map(REGISTRY.map((e) => [e.name, e]));

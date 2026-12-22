@@ -256,6 +256,7 @@ describe("allowUnverified stays out of app code", () => {
       "server/deco/denylist.ts", // comment
       "server/deco/port.ts",
       "server/deco/registry.ts", // comment
+      "server/deco/session.ts", // the userAction read check
       "server/gate/jobs.ts",
       "server/gate/policy.ts",
     ];

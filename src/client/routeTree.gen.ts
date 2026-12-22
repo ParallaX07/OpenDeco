@@ -35,6 +35,7 @@ import { Route as AppMoreLanIpRouteImport } from './routes/_app.more.lan-ip'
 import { Route as AppMoreLedControlRouteImport } from './routes/_app.more.led-control'
 import { Route as AppMoreMacCloneRouteImport } from './routes/_app.more.mac-clone'
 import { Route as AppMoreNetworkDiagnosticsRouteImport } from './routes/_app.more.network-diagnostics'
+import { Route as AppMoreNetworkOptimizationRouteImport } from './routes/_app.more.network-optimization'
 import { Route as AppMorePortForwardingRouteImport } from './routes/_app.more.port-forwarding'
 import { Route as AppMoreRebootScheduleRouteImport } from './routes/_app.more.reboot-schedule'
 import { Route as AppMoreSipAlgRouteImport } from './routes/_app.more.sip-alg'
@@ -179,6 +180,12 @@ const AppMoreNetworkDiagnosticsRoute =
     path: '/more/network-diagnostics',
     getParentRoute: () => AppRoute,
   } as any)
+const AppMoreNetworkOptimizationRoute =
+  AppMoreNetworkOptimizationRouteImport.update({
+    id: '/more/network-optimization',
+    path: '/more/network-optimization',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppMorePortForwardingRoute = AppMorePortForwardingRouteImport.update({
   id: '/more/port-forwarding',
   path: '/more/port-forwarding',
@@ -255,6 +262,7 @@ export interface FileRoutesByFullPath {
   '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
+  '/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
@@ -292,6 +300,7 @@ export interface FileRoutesByTo {
   '/more/led-control': typeof AppMoreLedControlRoute
   '/more/mac-clone': typeof AppMoreMacCloneRoute
   '/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
+  '/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/more/sip-alg': typeof AppMoreSipAlgRoute
@@ -331,6 +340,7 @@ export interface FileRoutesById {
   '/_app/more/led-control': typeof AppMoreLedControlRoute
   '/_app/more/mac-clone': typeof AppMoreMacCloneRoute
   '/_app/more/network-diagnostics': typeof AppMoreNetworkDiagnosticsRoute
+  '/_app/more/network-optimization': typeof AppMoreNetworkOptimizationRoute
   '/_app/more/port-forwarding': typeof AppMorePortForwardingRoute
   '/_app/more/reboot-schedule': typeof AppMoreRebootScheduleRoute
   '/_app/more/sip-alg': typeof AppMoreSipAlgRoute
@@ -370,6 +380,7 @@ export interface FileRouteTypes {
     | '/more/led-control'
     | '/more/mac-clone'
     | '/more/network-diagnostics'
+    | '/more/network-optimization'
     | '/more/port-forwarding'
     | '/more/reboot-schedule'
     | '/more/sip-alg'
@@ -407,6 +418,7 @@ export interface FileRouteTypes {
     | '/more/led-control'
     | '/more/mac-clone'
     | '/more/network-diagnostics'
+    | '/more/network-optimization'
     | '/more/port-forwarding'
     | '/more/reboot-schedule'
     | '/more/sip-alg'
@@ -445,6 +457,7 @@ export interface FileRouteTypes {
     | '/_app/more/led-control'
     | '/_app/more/mac-clone'
     | '/_app/more/network-diagnostics'
+    | '/_app/more/network-optimization'
     | '/_app/more/port-forwarding'
     | '/_app/more/reboot-schedule'
     | '/_app/more/sip-alg'
@@ -647,6 +660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMoreNetworkDiagnosticsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more/network-optimization': {
+      id: '/_app/more/network-optimization'
+      path: '/more/network-optimization'
+      fullPath: '/more/network-optimization'
+      preLoaderRoute: typeof AppMoreNetworkOptimizationRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/more/port-forwarding': {
       id: '/_app/more/port-forwarding'
       path: '/more/port-forwarding'
@@ -744,6 +764,7 @@ interface AppRouteChildren {
   AppMoreLedControlRoute: typeof AppMoreLedControlRoute
   AppMoreMacCloneRoute: typeof AppMoreMacCloneRoute
   AppMoreNetworkDiagnosticsRoute: typeof AppMoreNetworkDiagnosticsRoute
+  AppMoreNetworkOptimizationRoute: typeof AppMoreNetworkOptimizationRoute
   AppMorePortForwardingRoute: typeof AppMorePortForwardingRoute
   AppMoreRebootScheduleRoute: typeof AppMoreRebootScheduleRoute
   AppMoreSipAlgRoute: typeof AppMoreSipAlgRoute
@@ -781,6 +802,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoreLedControlRoute: AppMoreLedControlRoute,
   AppMoreMacCloneRoute: AppMoreMacCloneRoute,
   AppMoreNetworkDiagnosticsRoute: AppMoreNetworkDiagnosticsRoute,
+  AppMoreNetworkOptimizationRoute: AppMoreNetworkOptimizationRoute,
   AppMorePortForwardingRoute: AppMorePortForwardingRoute,
   AppMoreRebootScheduleRoute: AppMoreRebootScheduleRoute,
   AppMoreSipAlgRoute: AppMoreSipAlgRoute,

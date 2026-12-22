@@ -292,6 +292,26 @@ const values = {
   // Longest the job waits before it gives up and stops writes.
   rebootWatchMaxMs: 10 * MINUTE,
 
+  // --- Network Optimization (docs/protocol/optimization.md) ---
+  // The scan answers with its result, so the request waits for the radios. ceiling: the app
+  // waits 30 s; 45 s is headroom for a busy node. Optimize's answer gets the same.
+  optimizationScanTimeoutMs: 45 * SECOND,
+  // A scan uses radio time: at least this long between two, answered or not.
+  optimizationScanMinGapMs: 2 * MINUTE,
+  // After a scan that was sent and never answered, the Deco may still be busy with it: no write
+  // or speed test for this long.
+  optimizationScanHoldMs: MINUTE,
+  // Optimize is only sent on a scan answered this recently.
+  optimizationScanMaxAgeMs: 10 * MINUTE,
+  // After Optimize: the node list is read at the fast loop's floor, from no sooner than the
+  // settle time (or the scan's optimize_time if longer, capped so the watch still fits), and every Deco must be connected on
+  // this many reads in a row. ceiling: the app counts optimize_time (~60 s); several minutes
+  // for a satellite, so give up (and stop writes) after 10.
+  optimizationWatchPollMs: 30 * SECOND,
+  optimizationStablePolls: 2,
+  optimizationSettleMs: 90 * SECOND,
+  optimizationWatchMaxMs: 10 * MINUTE,
+
   // --- Login lock ---
   // ceiling: one failed Deco login sets the lock; there is deliberately NO
   // auto-expiry. It is persisted in SQLite and cleared only when the user

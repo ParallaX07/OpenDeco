@@ -40,7 +40,9 @@ import { redact, registerSecrets } from "../../src/server/log.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import { LOCK_MESSAGE, isRejection, type SnapshotOutcome } from "./snapshot.ts";
 
-export const SWEEP_READS = REGISTRY.filter((e) => e.kind === "read" && e.grade === "inferred");
+export const SWEEP_READS = REGISTRY.filter(
+  (e) => e.kind === "read" && e.grade === "inferred" && !e.userAction,
+);
 
 export type SweepRow = {
   opcode: string;
