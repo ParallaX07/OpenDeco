@@ -5,12 +5,13 @@ import { ecoReadSchema, ecoWriteSchema } from "../../shared/schemas/wifi.ts";
 import type { Grade } from "../deco/registry.ts";
 import { sameValue } from "./verify.ts";
 
-// "off" is ECO Mode off with the power_mode as read (a write-back, or turning it off).
+// "off" is ECO Mode off with the power_mode as read (a write-back, or turning it off). "on" is
+// low_power all_day with the power_mode as read. Everything else is "edit", never sent to our M4.
 export type EcoShape = "off" | "edit" | "on";
 export const ECO_SHAPE_GRADES: Readonly<Record<EcoShape, Grade>> = {
-  off: "upstream-verified", // X60 write-back only (deco-local)
+  off: "m4-verified", // job 92 (write-back) and job 94 (on to off), 2026-12-22
   edit: "inferred",
-  on: "inferred",
+  on: "m4-verified", // job 93, 2026-12-22, low_power all_day
 };
 
 export function ecoProblem(params: unknown): string | null {
@@ -25,8 +26,12 @@ export function ecoProblem(params: unknown): string | null {
 }
 
 // What the body alone could be; the fresh read decides.
-export const possibleEcoShapes = (params: unknown): EcoShape[] =>
-  (params as { enable?: unknown }).enable === true ? ["on"] : ["off", "edit"];
+export function possibleEcoShapes(params: unknown): EcoShape[] {
+  const p = params as { enable?: unknown; power_mode?: Record<string, unknown> };
+  if (p.enable !== true) return ["off", "edit"];
+  const m = p.power_mode;
+  return m?.type === "low_power" && m.schedule_mode === "all_day" ? ["on", "edit"] : ["edit"];
+}
 
 export function ecoShape(params: unknown, current: unknown): EcoShape | null {
   const cur = ecoReadSchema.safeParse(current);
@@ -35,6 +40,7 @@ export function ecoShape(params: unknown, current: unknown): EcoShape | null {
   // `duration` holds the Deco's own counters: the same keys, sent as read.
   if (!sameValue(Object.keys(p.duration).sort(), Object.keys(cur.data.duration).sort()))
     return null;
-  if (p.enable) return "on";
-  return sameValue(p.power_mode, cur.data.power_mode) ? "off" : "edit";
+  if (!sameValue(p.power_mode, cur.data.power_mode)) return "edit";
+  if (!p.enable) return "off";
+  return possibleEcoShapes(params).includes("on") ? "on" : "edit";
 }

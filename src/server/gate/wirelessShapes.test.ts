@@ -2,10 +2,19 @@
 // passes; anything mixed or extended is refused.
 
 import { describe, expect, it } from "vite-plus/test";
+import {
+  GUEST_ACCESS_DIFFERS_REASON,
+  GUEST_ON_REASON,
+  IOT_5GHZ_REASON,
+  IOT_BANDS_REASON,
+  IOT_ON_REASON,
+  IOT_SETUP_REASON,
+} from "../../shared/schemas/wifi.ts";
+import { ECO_SHAPE_GRADES, ecoShape } from "./ecoBody.ts";
 import { weakShapeProblem } from "./shapeGrades.ts";
 import { WIFI_SCHEDULE_SHAPE_GRADES, wifiScheduleShape } from "./wifiScheduleBody.ts";
 import { wpsVerifyProblem } from "./wpsBody.ts";
-import { classifyWirelessParams } from "./wirelessBody.ts";
+import { checkWirelessState, classifyWirelessParams, wirelessUndoParams } from "./wirelessBody.ts";
 
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 const iot = {
@@ -45,10 +54,129 @@ describe("WIRELESS_SET templates", () => {
     }
   });
 
-  it("grades the new shapes below m4-verified, so the port refuses them too", () => {
+  it("grades iot and local access as taken by our M4", () => {
     for (const params of [both({ iot }), both({ guest: { host_isolation: false } })]) {
-      expect(weakShapeProblem("WIRELESS_SET", params)).toMatch(/below m4-verified/);
+      expect(weakShapeProblem("WIRELESS_SET", params)).toBeNull();
     }
+  });
+});
+
+describe("IoT and local access against the Deco's state", () => {
+  const off = { ...iot, enable: false };
+  const guest = { enable: false, host_isolation: true };
+  const read = { band2_4: { iot: off, guest }, band5_1: { iot: off, guest } };
+  const why = (params: unknown, snapshot: unknown = read) => {
+    const r = checkWirelessState(params, snapshot);
+    return r.ok ? null : r.why;
+  };
+  const renamed = { ...off, ssid: b64("Other") };
+
+  it("takes what ran: both bands off with a new name, and 2.4 GHz turning on", () => {
+    expect(why(both({ iot: off }))).toBeNull();
+    expect(why(both({ iot: renamed }))).toBeNull();
+    expect(why({ band2_4: { iot } })).toBeNull();
+  });
+
+  it("refuses 5 GHz on, and a rename with the switch", () => {
+    expect(why({ band2_4: { iot: off }, band5_1: { iot } })).toBe(IOT_ON_REASON);
+    expect(why(both({ iot }))).toBe(IOT_ON_REASON);
+    expect(why({ band2_4: { iot: { ...iot, ssid: b64("Other") } } })).toBe(IOT_ON_REASON);
+    expect(why({ band5_1: { iot } })).toMatch(/2\.4 GHz/);
+  });
+
+  it.each([{ enable_wpa3: true }, { need_set_vlan: true }, { encryption_mode: "wpa3" }])(
+    "refuses a change of %j, and any write while the Deco holds it",
+    (change) => {
+      expect(why(both({ iot: { ...off, ...change } }))).toMatch(/only ever sent as read/);
+      const holds = { ...off, ...change };
+      expect(why(both({ iot: holds }), { band2_4: { iot: holds }, band5_1: { iot: holds } })).toBe(
+        IOT_SETUP_REASON,
+      );
+    },
+  );
+
+  const bands = (low: object, high: object) => ({
+    band2_4: { iot: low, guest },
+    band5_1: { iot: high, guest },
+  });
+
+  it.each([
+    ["5 GHz on", { ...off, enable: true }, IOT_5GHZ_REASON],
+    ["another name on 5 GHz", renamed, IOT_BANDS_REASON],
+    ["another password on 5 GHz", { ...off, password: b64("other-pass-1") }, IOT_BANDS_REASON],
+    ["WPA3 on 5 GHz", { ...off, enable_wpa3: true }, IOT_SETUP_REASON],
+  ])("refuses 2.4 GHz on with %s", (_, high, reason) => {
+    expect(why({ band2_4: { iot } }, bands(off, high))).toBe(reason);
+  });
+
+  it("refuses any write while the bands hold different names", () => {
+    expect(why(both({ iot: renamed }), bands(off, renamed))).toBe(IOT_BANDS_REASON);
+  });
+
+  it("only accepts a write whose undo from the snapshot the classifier takes", () => {
+    const highs = [off, { ...off, enable: true }, renamed, { ...off, enable_wpa3: true }];
+    for (const low of [off, iot]) {
+      for (const high of highs) {
+        for (const params of [both({ iot: off }), both({ iot: renamed }), { band2_4: { iot } }]) {
+          const snapshot = bands(low, high);
+          if (why(params, snapshot) !== null) continue;
+          expect(kind(wirelessUndoParams(params, snapshot))).toBe("iot");
+        }
+      }
+    }
+  });
+
+  it("refuses local access when the two bands differ", () => {
+    const differs = {
+      ...read,
+      band5_1: { iot: off, guest: { ...guest, host_isolation: false } },
+    };
+    expect(why(both({ guest: { host_isolation: false } }), differs)).toBe(
+      GUEST_ACCESS_DIFFERS_REASON,
+    );
+  });
+
+  it("takes local access only while the Guest Network is off on both bands", () => {
+    const params = both({ guest: { host_isolation: false } });
+    expect(why(params)).toBeNull();
+    for (const band of ["band2_4", "band5_1"]) {
+      const on = { ...read, [band]: { iot: off, guest: { ...guest, enable: true } } };
+      expect(why(params, on)).toBe(GUEST_ON_REASON);
+    }
+  });
+});
+
+describe("ECO Mode shapes", () => {
+  const power_mode = { type: "low_power", schedule_mode: "all_day", time_begin: 1, time_end: 2 };
+  const duration = { eco_mode_duration: 3 };
+  const read = { enable: false, has_set_eco_mode: true, power_mode, duration };
+  const body = (enable: boolean, mode: object = power_mode) => ({
+    enable,
+    has_set_eco_mode: true,
+    power_mode: mode,
+    duration,
+  });
+
+  it("takes on and off with the schedule as read", () => {
+    expect(ecoShape(body(true), read)).toBe("on");
+    expect(ecoShape(body(false), read)).toBe("off");
+  });
+
+  it.each([{ schedule_mode: "custom" }, { time_begin: 5 }, { time_end: 5 }])(
+    "grades a change of %j as edit, on or off",
+    (change) => {
+      for (const enable of [true, false]) {
+        expect(ecoShape(body(enable, { ...power_mode, ...change }), read)).toBe("edit");
+      }
+      expect(ECO_SHAPE_GRADES.edit).not.toBe("m4-verified");
+    },
+  );
+
+  it("grades on over a custom time held by the Deco as edit, and the port refuses that body", () => {
+    const custom = { ...power_mode, schedule_mode: "custom" };
+    expect(ecoShape(body(true, custom), { ...read, power_mode: custom })).toBe("edit");
+    expect(weakShapeProblem("ECO_MODE_SETTINGS_SET", body(true, custom))).toMatch(/edit is below/);
+    expect(weakShapeProblem("ECO_MODE_SETTINGS_SET", body(true))).toBeNull();
   });
 });
 

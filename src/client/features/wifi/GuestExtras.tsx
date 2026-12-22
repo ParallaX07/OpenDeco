@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  GUEST_LIMIT_ON_REASON,
+  GUEST_ACCESS_DIFFERS_REASON,
+  GUEST_ON_REASON,
   KBPS_PER_MBPS,
   guestLimitRequestSchema,
   type WifiView,
@@ -102,8 +103,8 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
   const saveLimit = useSaveGuestLimit();
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
-  // As the gate: a limit is only changed while the Guest Network is off.
-  const limitOff = view.guest.enabled !== false;
+  // As the gate: limit and local access are only changed while the Guest Network is off.
+  const guestOn = !view.guest.off;
   if (localAccess === null && limit === null) return null;
   return (
     <>
@@ -114,7 +115,13 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
             label="Allow Local Access"
             helper="Guests can access your local network devices."
             checked={localAccess}
-            disabled={locked || access.isPending || !view.verified.guestAccess}
+            disabled={
+              locked ||
+              access.isPending ||
+              !view.verified.guestAccess ||
+              guestOn ||
+              view.guest.accessDiffers
+            }
             onChange={(on) => (on ? setAsking(true) : access.mutate({ localAccess: false }))}
           />
         )}
@@ -126,14 +133,17 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
                 ? `${speed(limit.downstreamKbps)} down, ${speed(limit.upstreamKbps)} up`
                 : "Off"
             }
-            disabled={locked || saveLimit.isPending || !view.verified.guestLimit || limitOff}
+            disabled={locked || saveLimit.isPending || !view.verified.guestLimit || guestOn}
             onClick={() => setEditing(true)}
           />
         )}
       </Card>
       <NotVerified show={!view.verified.guestAccess || !view.verified.guestLimit} />
-      {limit && view.verified.guestLimit && limitOff && (
-        <p className="px-1 text-[13px] text-ink-muted">{GUEST_LIMIT_ON_REASON}.</p>
+      {guestOn && (view.verified.guestAccess || view.verified.guestLimit) && (
+        <p className="px-1 text-[13px] text-ink-muted">{GUEST_ON_REASON}.</p>
+      )}
+      {!guestOn && view.verified.guestAccess && view.guest.accessDiffers && (
+        <p className="px-1 text-[13px] text-ink-muted">{GUEST_ACCESS_DIFFERS_REASON}.</p>
       )}
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

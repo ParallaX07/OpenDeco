@@ -23,8 +23,8 @@ const passwordString = z
 // `clients` (rename, block, unblock) and `reservations`: m4-verified 2026-12-09
 // (jobs 14-20). Device type stays refused in the feature (shape not verified).
 // `wifi`: m4-verified 2026-12-09: WIRELESS_SET (guest, main name/password, hide, 2.4 GHz band),
-// Fast Roaming and Beamforming, and (2026-12-22) the guest bandwidth limit, sent only while the
-// Guest Network is off. Main security and the 5 GHz band stay refused per shape; the Wi-Fi
+// Fast Roaming and Beamforming, and (2026-12-22) the guest bandwidth limit and Allow Local Access,
+// both sent only while the Guest Network is off, and the IoT Network (WPA2; never 5 GHz on). Main security and the 5 GHz band stay refused per shape; the Wi-Fi
 // schedule is still upstream-verified only (the gate refuses it).
 // `wan`: IPV4_SET (Internet Connection -> IPv4), in ENABLED_GUARDED since 2026-12-19. Ignore
 // Ping, PPPoE settings and DNS are m4-verified (jobs 52-57); MTU changes and the other types
@@ -38,8 +38,9 @@ const passwordString = z
 // `lan` (LAN IP, DHCP Server): guarded, watched writes; their opcodes are in ENABLED_GUARDED since
 // 2026-12-21 (commit bdf2636) but the bodies stay graded per shape (gate/lanBody.ts), and the gate
 // refuses any shape below m4-verified.
-// `eco` (ECO Mode) and `wps` (WPS): every shape is below m4-verified, and WPS_SET is not in
-// ENABLED_GUARDED, so the gate refuses all of it.
+// `eco` (ECO Mode): on (all_day) and off are m4-verified (2026-12-22); a time change is refused.
+// `wps` (WPS): every shape is below m4-verified and WPS_SET is not in ENABLED_GUARDED, so the
+// gate refuses all of it.
 // `optimization` (Network Optimization): the scan is m4-read and Optimize m4-verified
 // (2026-12-22), so the panel sends both once the area is enabled.
 // `qos` (bandwidth) and `report` (the Monthly Report switch): `upstream-verified`, refused until a

@@ -1,6 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { queryKeys } from "@shared/query-keys";
-import { iotRequestSchema, type WifiView } from "@shared/schemas/wifi";
+import {
+  IOT_BANDS_REASON,
+  IOT_ON_REASON,
+  IOT_SETUP_REASON,
+  iotRequestSchema,
+  type WifiView,
+} from "@shared/schemas/wifi";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -79,7 +85,10 @@ function IotBody(p: { view: WifiView; iot: Iot; writesOn: boolean }) {
   const [shown, setShown] = useState(false);
   const pw = useWifiPasswords(shown);
   const [editing, setEditing] = useState(false);
-  const locked = !p.writesOn || busy || save.isPending || !p.view.verified.iot;
+  const untried = !iot.asTried ? IOT_SETUP_REASON : iot.bandsDiffer ? IOT_BANDS_REASON : null;
+  const locked = !p.writesOn || busy || save.isPending || !p.view.verified.iot || untried !== null;
+  // As the gate: name and password are only changed while it is off.
+  const reason = untried ?? (iot.enabled ? IOT_ON_REASON : null);
   const bands = [iot.bands.band2_4 && "2.4 GHz", iot.bands.band5_1 && "5 GHz"].filter(Boolean);
   return (
     <>
@@ -94,6 +103,9 @@ function IotBody(p: { view: WifiView; iot: Iot; writesOn: boolean }) {
         />
       </Card>
       <NotVerified show={!p.view.verified.iot} />
+      {p.view.verified.iot && reason && (
+        <p className="px-1 text-[13px] text-ink-muted">{reason}.</p>
+      )}
       <SectionLabel>Settings</SectionLabel>
       <Card>
         <InfoRow label="Network Name (SSID)" value={iot.ssid} />
@@ -113,7 +125,7 @@ function IotBody(p: { view: WifiView; iot: Iot; writesOn: boolean }) {
         size="pill"
         variant="secondary"
         className="w-full"
-        disabled={locked}
+        disabled={locked || iot.enabled}
         onClick={() => setEditing(true)}
       >
         Edit

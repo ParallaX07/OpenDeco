@@ -24,6 +24,8 @@ import { leafPaths, pickPaths, getPath } from "../../gate/verify.ts";
 import {
   WIRELESS_SHAPE_GRADES,
   checkWirelessState,
+  iotAsTried,
+  iotBandsDiffer,
   type WirelessShape,
 } from "../../gate/wirelessBody.ts";
 import { WIFI_SCHEDULE_SHAPE_GRADES } from "../../gate/wifiScheduleBody.ts";
@@ -60,6 +62,8 @@ function iotView(read: WirelessRead): WifiView["iot"] {
     ssid: decodeText(text(low!.ssid)),
     security: text(low!.encryption_mode),
     hasPassword: typeof low!.password === "string" && low!.password !== "",
+    asTried: iotAsTried(low!) && iotAsTried(high!),
+    bandsDiffer: iotBandsDiffer(low!, high!),
   };
 }
 
@@ -95,12 +99,14 @@ export async function loadWifi(reads: Reads): Promise<WifiView> {
       enabled: guests.every((g) => typeof g?.enable === "boolean")
         ? guests.every((g) => g?.enable === true)
         : null,
+      off: guests.every((g) => g?.enable === false),
       ssid: guest?.ssid === undefined ? null : decodeText(guest.ssid),
       security: guest?.encryption_mode ?? null,
       hasPassword: typeof guest?.password === "string" && guest.password !== "",
       durationSeconds: num(guest?.access_duration),
       remainingSeconds: num(guest?.remain_time),
       localAccess: typeof guest?.host_isolation === "boolean" ? !guest.host_isolation : null,
+      accessDiffers: guests[0]?.host_isolation !== guests[1]?.host_isolation,
       limit: limitView(guest?.bandwidth_limit),
     },
     iot: iotView(read),

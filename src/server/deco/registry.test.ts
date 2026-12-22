@@ -110,6 +110,7 @@ describe("registry", () => {
           "WIRELESS_SET",
           "FAST_ROAMING_SET",
           "BEAMFORMING_SET",
+          "ECO_MODE_SETTINGS_SET", // per shape: on and off (gate/ecoBody.ts)
           "IPV4_SET", // per shape: only ping (gate/ipv4Body.ts)
           "UPNP_SET",
           "SIP_ALG_SET",

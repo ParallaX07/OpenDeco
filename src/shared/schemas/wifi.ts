@@ -96,6 +96,10 @@ export const wifiViewSchema = z.object({
       ssid: z.string(),
       security: z.string(),
       hasPassword: z.boolean(),
+      // false: WPA3, a VLAN or another security, none of which has been written on this Deco.
+      asTried: z.boolean(),
+      // true: the bands hold different names or passwords.
+      bandsDiffer: z.boolean(),
     })
     .nullable(),
   // Which of the newer bodies this Deco has verified: false means shown read-only.
@@ -108,6 +112,8 @@ export const wifiViewSchema = z.object({
   }),
   guest: z.object({
     enabled: z.boolean().nullable(),
+    // Off on both bands (what a limit or local access change needs).
+    off: z.boolean(),
     ssid: z.string().nullable(),
     security: z.string().nullable(),
     hasPassword: z.boolean(),
@@ -115,6 +121,7 @@ export const wifiViewSchema = z.object({
     remainingSeconds: z.number().nullable(),
     // Allow Local Access: the inverse of host_isolation.
     localAccess: z.boolean().nullable(),
+    accessDiffers: z.boolean(),
     // Kbps as read; -1 = not set.
     limit: z
       .object({ enabled: z.boolean(), downstreamKbps: z.number(), upstreamKbps: z.number() })
@@ -149,8 +156,20 @@ export const localAccessRequestSchema = z
     "Confirm that guests reach your network",
   );
 
-export const GUEST_LIMIT_ON_REASON =
-  "Turn the Guest Network off to change its limit: a change while it is on has not been tried on this Deco";
+export const GUEST_ON_REASON =
+  "The limit and local access are only changed while the Guest Network is off (a change while it is on has not been tried on this Deco): turn the Guest Network off first, or use the Deco app";
+export const GUEST_ACCESS_DIFFERS_REASON =
+  "Local access differs between 2.4 GHz and 5 GHz: changing it has not been tried on this Deco; the Deco app can change it";
+export const IOT_BANDS_REASON =
+  "The IoT Network's name or password differs between 2.4 GHz and 5 GHz: changing it has not been tried on this Deco; the Deco app can change it";
+export const IOT_5GHZ_REASON =
+  "The IoT Network's 5 GHz is on: turning on 2.4 GHz over it has not been tried on this Deco; turn the IoT Network off first, or use the Deco app";
+export const IOT_ON_REASON =
+  "Turn the IoT Network off to change its name or password: a change while it is on, or turning on 5 GHz, has not been tried on this Deco";
+export const IOT_SETUP_REASON =
+  "The IoT Network uses WPA3, a VLAN or a security other than WPA2: changing it has not been tried on this Deco; the Deco app can change it";
+export const ECO_CUSTOM_ON_REASON =
+  "ECO Mode has a custom time: turning it on with one has not been tried on this Deco";
 
 // POST /api/wifi/guest/limit. A speed left out is written back exactly as read.
 const mbps = z

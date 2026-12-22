@@ -3,7 +3,15 @@
 // and the gate's guards.
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { wifiViewSchema, GUEST_LIMIT_ON_REASON } from "../../../shared/schemas/wifi.ts";
+import {
+  GUEST_ACCESS_DIFFERS_REASON,
+  GUEST_ON_REASON,
+  IOT_5GHZ_REASON,
+  IOT_BANDS_REASON,
+  IOT_ON_REASON,
+  IOT_SETUP_REASON,
+  wifiViewSchema,
+} from "../../../shared/schemas/wifi.ts";
 import { createApp } from "../../app.ts";
 import { makeTempDb } from "../../db/testDb.ts";
 import { WRITE_APPLIERS } from "../../deco/fake/index.ts";
@@ -154,12 +162,7 @@ describe("the panel's own gate", () => {
     const ctx = await mk({ asPanel: true, clockMin: 600 });
     const wpsId = ctx.deco.get("WPS_GET").wps_list[0].device_id;
     const tries: [string, unknown][] = [
-      ["/api/wifi/guest/local-access", { localAccess: true, acknowledged: true }],
-      ["/api/wifi/guest/local-access", { localAccess: false }],
-      ["/api/wifi/iot", { enabled: true }],
-      ["/api/wifi/iot", { ssid: "Things", password: "things-pass-1" }],
-      ["/api/wifi/eco", { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
-      ["/api/wifi/eco", { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
+      ["/api/wifi/eco", { enabled: true, scheduleMode: "custom", timeBegin: 0, timeEnd: 60 }],
       [
         "/api/wifi/schedule",
         {
@@ -180,6 +183,97 @@ describe("the panel's own gate", () => {
     expect(ctx.deco.sent).toEqual([]);
   });
 
+  it.each([
+    ["/api/wifi/guest/local-access", { localAccess: true, acknowledged: true }],
+    ["/api/wifi/guest/local-access", { localAccess: false }],
+    ["/api/wifi/iot", { enabled: true }],
+    ["/api/wifi/iot", { enabled: false }],
+    ["/api/wifi/iot", { ssid: "Things", password: "things-pass-1" }],
+    ["/api/wifi/eco", { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
+    ["/api/wifi/eco", { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
+  ])("sends %s %j, which our M4 has taken", async (path, body) => {
+    const ctx = await mk({ asPanel: true });
+    const job = await ctx.run(path, body);
+    expect(job.state, job.error ?? "").toBe("done");
+    expect(ctx.deco.sent).toHaveLength(1);
+  });
+
+  // The schedule the Deco holds is custom: turning it on is a body never sent to our M4.
+  it("refuses to turn ECO Mode on over a custom time, and still turns it off", async () => {
+    const ctx = await mk({ asPanel: true });
+    const eco = ctx.deco.get("ECO_MODE_SETTINGS_GET");
+    eco.power_mode.schedule_mode = "custom";
+    for (const scheduleMode of ["custom", "all_day"]) {
+      const res = await ctx.post("/api/wifi/eco", {
+        enabled: true,
+        scheduleMode,
+        timeBegin: eco.power_mode.time_begin,
+        timeEnd: eco.power_mode.time_end,
+      });
+      await ctx.gate.settled();
+      if (res.status === 202) {
+        const { jobId } = (await res.json()) as { jobId: number };
+        expect(writeJobsRepo.get(t.db, jobId)!.error).toMatch(/edit is below m4-verified/);
+      } else expect(res.status).toBeGreaterThanOrEqual(400);
+    }
+    expect(ctx.deco.sent).toEqual([]);
+    const off = { enabled: false, scheduleMode: "custom", timeBegin: 0, timeEnd: 60 };
+    expect((await ctx.run("/api/wifi/eco", off)).state).toBe("done");
+  });
+
+  it.each([
+    ["a name change while it is on", { ssid: "Things" }, { enable: true }, IOT_ON_REASON],
+    ["WPA3", { enabled: true }, { enable_wpa3: true }, IOT_SETUP_REASON],
+    ["a VLAN", { enabled: true }, { need_set_vlan: true }, IOT_SETUP_REASON],
+    ["another security", { ssid: "Things" }, { encryption_mode: "wpa3" }, IOT_SETUP_REASON],
+  ])("refuses IoT: %s", async (_, body, change, reason) => {
+    const ctx = await mk({ asPanel: true });
+    for (const b of BANDS) Object.assign(ctx.deco.get("WIRELESS_GET")[b].iot, change);
+    const res = await ctx.post("/api/wifi/iot", body);
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toBe(reason);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
+  it.each([
+    ["5 GHz is on", { enable: true }, IOT_5GHZ_REASON, false],
+    ["the names differ", { ssid: b64("Other") }, IOT_BANDS_REASON, true],
+  ])("refuses to turn IoT on while %s", async (_, change, reason, differs) => {
+    const ctx = await mk({ asPanel: true });
+    Object.assign(ctx.deco.get("WIRELESS_GET").band5_1.iot, change);
+    const res = await ctx.post("/api/wifi/iot", { enabled: true });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toBe(reason);
+    const view = wifiViewSchema.parse(await (await ctx.api("/api/wifi")).json());
+    expect(view.iot?.bandsDiffer).toBe(differs);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
+  it("refuses local access while the two bands differ, and says so in the view", async () => {
+    const ctx = await mk({ asPanel: true });
+    ctx.deco.get("WIRELESS_GET").band5_1.guest.host_isolation = false;
+    const res = await ctx.post("/api/wifi/guest/local-access", { localAccess: false });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toBe(GUEST_ACCESS_DIFFERS_REASON);
+    const view = wifiViewSchema.parse(await (await ctx.api("/api/wifi")).json());
+    expect(view.guest.accessDiffers).toBe(true);
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
+  it.each(["band2_4", "band5_1"] as const)(
+    "refuses local access while the Guest Network is on (%s)",
+    async (band) => {
+      const ctx = await mk({ asPanel: true });
+      ctx.deco.get("WIRELESS_GET")[band].guest.enable = true;
+      const res = await ctx.post("/api/wifi/guest/local-access", { localAccess: false });
+      expect(res.status).toBe(400);
+      expect(await errorOf(res)).toBe(GUEST_ON_REASON);
+      const view = wifiViewSchema.parse(await (await ctx.api("/api/wifi")).json());
+      expect(view.guest.off).toBe(false);
+      expect(ctx.deco.sent).toEqual([]);
+    },
+  );
+
   it("sends the guest limit, which our M4 has taken", async () => {
     const ctx = await mk({ asPanel: true });
     const body = { enabled: true, downstreamMbps: 20, upstreamMbps: 5 };
@@ -192,9 +286,9 @@ describe("the panel's own gate", () => {
     const ctx = await mk({ asPanel: true });
     const view = wifiViewSchema.parse(await (await ctx.api("/api/wifi")).json());
     expect(view.verified).toEqual({
-      guestAccess: false,
+      guestAccess: true,
       guestLimit: true,
-      iot: false,
+      iot: true,
       scheduleOff: false,
       scheduleOn: false,
     });
@@ -204,7 +298,8 @@ describe("the panel's own gate", () => {
       downstreamKbps: 102400,
       upstreamKbps: 102400,
     });
-    expect(view.iot).toMatchObject({ enabled: false, ssid: "Deco-IoT", security: "wpa2" });
+    expect(view.iot).toMatchObject({ enabled: false, ssid: "Deco-IoT", asTried: true });
+    expect(view.guest.off).toBe(true);
   });
 });
 
@@ -254,7 +349,7 @@ describe("guest local access and limit", () => {
     ctx.deco.get("WIRELESS_GET").band2_4.guest.enable = true;
     const res = await ctx.post("/api/wifi/guest/limit", { enabled: true, upstreamMbps: 5 });
     expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(await errorOf(res)).toBe(GUEST_LIMIT_ON_REASON);
+    expect(await errorOf(res)).toBe(GUEST_ON_REASON);
     expect(ctx.deco.sent).toEqual([]);
   });
 

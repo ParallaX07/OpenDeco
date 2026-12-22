@@ -35,7 +35,8 @@ export async function loadEco(reads: Reads): Promise<EcoView> {
           timeEnd: eco.data.power_mode.time_end,
         }
       : null,
-    // Turning it on and off are both needed before the switch is offered.
+    // Turning it on and off are both needed before the switch is offered. A time change ("edit")
+    // is not: the panel shows the schedule read-only.
     verified: ECO_SHAPE_GRADES.on === "m4-verified" && ECO_SHAPE_GRADES.off === "m4-verified",
   };
 }

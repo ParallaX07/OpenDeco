@@ -14,7 +14,12 @@
 
 import {
   GUEST_DURATIONS,
-  GUEST_LIMIT_ON_REASON,
+  GUEST_ACCESS_DIFFERS_REASON,
+  GUEST_ON_REASON,
+  IOT_5GHZ_REASON,
+  IOT_BANDS_REASON,
+  IOT_ON_REASON,
+  IOT_SETUP_REASON,
   MAIN_SECURITIES,
   WIFI_BANDS,
   GUEST_LIMIT_MAX_KBPS,
@@ -48,9 +53,8 @@ export const WIRELESS_SHAPE_GRADES: Readonly<Record<WirelessShape, Grade>> = {
   "guest-text": "m4-verified",
   "guest-duration": "m4-verified",
   "guest-limit": "m4-verified", // jobs 87-89, 2026-12-22
-  // docs/protocol/wifi.md "Additions 2026-12-22" A and C: never sent to our M4.
-  "guest-access": "inferred",
-  iot: "upstream-verified", // Atlantis on an M5
+  "guest-access": "m4-verified", // jobs 99-101, 2026-12-22, Guest Network off
+  iot: "m4-verified", // jobs 95-98, 2026-12-22, WPA2; 5 GHz never turned on
   "main-text": "m4-verified",
   "main-security": "inferred", // wpa2 <-> wpa2+wpa not run
   "main-hide": "m4-verified",
@@ -258,6 +262,15 @@ function classifyIot(bands: string[], nets: Obj[]): WirelessClass {
   return { kind: "iot", shapes: ["iot"] };
 }
 
+// The only IoT setup written on our M4 (jobs 95-98): WPA2, no WPA3, no VLAN.
+export const iotAsTried = (iot: Record<string, unknown>) =>
+  iot.encryption_mode === "wpa2" && iot.enable_wpa3 === false && iot.need_set_vlan === false;
+
+// Both bands must hold the same name and password: an undo writes both back from the snapshot,
+// and the classifier refuses a body whose bands differ.
+export const iotBandsDiffer = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  a.ssid !== b.ssid || a.password !== b.password;
+
 // The main network's per-band on/off switches between two reads. A write that is not about them
 // must leave both as they were (the user keeps a band off by choice). `changed`: it reads the
 // other boolean now. `missing`: it cannot be read now (a radio restarting), which is no change.
@@ -359,17 +372,36 @@ export function checkWirelessState(
         (k) => sent[k] !== cur[k],
       );
       if (moved) return no(`iot ${moved} is only ever sent as read`);
+      if (!iotAsTried(cur)) return no(IOT_SETUP_REASON);
+      // Jobs 95, 96 and 98 sent both bands off; job 97 sent 2.4 GHz alone, only turning it on.
+      const bothBands = Object.keys(params).length === 2;
+      const tried = bothBands
+        ? sent.enable === false
+        : sent.ssid === cur.ssid && sent.password === cur.password;
+      if (!tried) return no(IOT_ON_REASON);
       if (names.includes(unb64(sent.ssid))) {
         return no("the IoT Network needs a name of its own, not the main or Guest Network's");
       }
     }
+    const [low, high] = WIFI_BANDS.map((b) => at(snapshot, b, "iot"));
+    if (!low || !high) return no("the Deco does not report the IoT Network on both bands");
+    if (!iotAsTried(low) || !iotAsTried(high)) return no(IOT_SETUP_REASON);
+    if (iotBandsDiffer(low, high)) return no(IOT_BANDS_REASON);
+    if (Object.keys(params).length === 1 && high.enable !== false) return no(IOT_5GHZ_REASON);
     return { ok: true, shapes: cls.shapes };
   }
   if (cls.kind === "guest" && cls.shapes[0] === "guest-access") {
     const known = WIFI_BANDS.every(
       (b) => typeof at(snapshot, b, "guest")?.host_isolation === "boolean",
     );
-    return known ? { ok: true, shapes: cls.shapes } : no("the Deco reports no local access switch");
+    if (!known) return no("the Deco reports no local access switch");
+    const [a, b] = WIFI_BANDS.map((x) => at(snapshot, x, "guest")!.host_isolation);
+    if (a !== b) return no(GUEST_ACCESS_DIFFERS_REASON);
+    // jobs 99-101 ran with the Guest Network off on both bands.
+    if (WIFI_BANDS.some((b) => at(snapshot, b, "guest")?.enable !== false)) {
+      return no(GUEST_ON_REASON);
+    }
+    return { ok: true, shapes: cls.shapes };
   }
   if (cls.kind === "guest" && cls.shapes[0] === "guest-limit") {
     for (const band of WIFI_BANDS) {
@@ -378,7 +410,7 @@ export function checkWirelessState(
       const was = cur?.bandwidth_limit;
       if (!cur || !isObj(was)) return no(`the Deco reports no guest limit on ${band}`);
       // jobs 87-89 ran with the Guest Network off; on has never been sent.
-      if (cur.enable !== false) return no(GUEST_LIMIT_ON_REASON);
+      if (cur.enable !== false) return no(GUEST_ON_REASON);
       // Everything but the limit goes exactly as read.
       const moved = LIMIT_FORM_KEYS.filter((k) => k !== "bandwidth_limit").find(
         (k) => sent[k] !== cur[k],
