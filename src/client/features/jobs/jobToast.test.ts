@@ -4,7 +4,8 @@ import { QOS_KEPT_OFF } from "@shared/schemas/qos";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeJob } from "@/test/fixtures";
-import { jobText, jobToastId, showJobToast } from "./jobToast";
+import { REGISTRY } from "../../../server/deco/registry";
+import { jobText, jobToastId, showJobToast, WRITE_LABEL } from "./jobToast";
 
 vi.mock("sonner", () => ({
   toast: { loading: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -13,6 +14,14 @@ vi.mock("sonner", () => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("jobText", () => {
+  it("names every write the gate can send", () => {
+    const writes = REGISTRY.filter(
+      (e) => e.kind === "write" && e.grade !== "absent" && e.grade !== "rejected",
+    );
+    expect(writes.length).toBeGreaterThan(30);
+    expect(writes.map((e) => e.name).filter((n) => !WRITE_LABEL[n])).toEqual([]);
+  });
+
   it.each<[WriteJobState, string]>([
     ["queued", "waiting for its turn"],
     ["snapshotting", "saving the current settings"],

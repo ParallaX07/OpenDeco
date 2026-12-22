@@ -403,6 +403,7 @@ export function ClientActions({ client }: { client: ClientView }) {
     mesh,
     isolation,
     link,
+    priority,
     drop,
   ].some((m) => m.isPending);
   if (isPending) return <ActionsSkeleton />;

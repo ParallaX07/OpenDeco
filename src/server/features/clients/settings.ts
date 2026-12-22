@@ -569,7 +569,7 @@ export function clientSettings(
     const graded = shapeState(shape);
     if (!graded.ok) return graded;
     if (guard) return not(guard.message);
-    if (e.enable_priority === true && shape !== "type") return not(PRIORITY_OFF_FIRST);
+    if (e.enable_priority === true) return not(PRIORITY_OFF_FIRST);
     return needsOnline && e.online !== true ? not("Only for a connected device.") : OK;
   };
   const pin = e.link_priority as LinkPriority | undefined;

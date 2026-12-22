@@ -36,6 +36,15 @@ describe("client bodies", () => {
     expect(checkClientState(params(both), reads).ok).toBe(false);
   });
 
+  it.each([-1, 0, 3600])("refuses a rename while High Priority is on (%s left)", (remain) => {
+    const on = { ...wifi, enable_priority: true, remain_time: remain };
+    const body = params(buildRename(on, "eA=="));
+    expect(checkClientState(body, { ...reads, clients: { client_list: [on] } })).toEqual({
+      ok: false,
+      why: "Choose Off for High Priority first.",
+    });
+  });
+
   it("refuses a second changed key and a key the app does not send", () => {
     const stale = buildIsolation({ ...wifi, space_id: "9" }, true);
     expect(checkClientState(params(stale), reads).ok).toBe(false);

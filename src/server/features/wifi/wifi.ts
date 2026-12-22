@@ -191,13 +191,15 @@ export async function saveGuest(
   req: z.infer<typeof guestRequestSchema>,
   // Values the gate's own read must still hold, or nothing is sent (scheduled runs).
   hold?: Record<string, unknown>,
+  // A scheduled off: nobody watches, and putting it back would turn a Guest Network on.
+  noPutBack?: boolean,
 ): Promise<Started> {
   const built = buildGuestBody(req, await freshWireless(deps.reads));
   if (!built.ok) return refusedBody(built);
-  const spec = wirelessSpec(
-    built.body,
-    hold && { expectedPaths: { read: "WIRELESS_GET", values: hold } },
-  );
+  const spec = wirelessSpec(built.body, {
+    ...(hold && { expectedPaths: { read: "WIRELESS_GET", values: hold } }),
+    noPutBack,
+  });
   return submit(deps, spec, ["WIRELESS_GET", "CLIENT_LIST_GET"]);
 }
 

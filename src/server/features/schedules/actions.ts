@@ -98,7 +98,8 @@ async function guestPlan(deps: RunDeps, enabled: boolean): Promise<Plan> {
     return { kind: "refuse", why: "The Deco did not report the Guest Network." };
   }
   if (bands.every((v) => v === enabled)) return { kind: "already" };
-  if (!enabled) return { kind: "send", send: () => saveGuest(deps, { enabled }) };
+  // Never put back: that could turn an open Guest Network on with nobody watching.
+  if (!enabled) return { kind: "send", send: () => saveGuest(deps, { enabled }, undefined, true) };
   const why = guestUnsafe(read);
   if (why) return { kind: "refuse", why };
   // The gate's own read, just before the send, must still hold what was judged safe.

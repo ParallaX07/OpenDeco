@@ -502,6 +502,37 @@ describe("main network switches after a write", () => {
     expect(reads).toBeGreaterThan(1);
   });
 
+  // Job 97 sent 2.4 GHz alone and only turned it on; both bands together only ever went off.
+  it("never undoes an IoT off with a body that was not tried", async () => {
+    let once = true;
+    const ctx = await mk({
+      after: (get) => {
+        if (once) get("WIRELESS_GET").band2_4.host.enable = true;
+        once = false;
+      },
+    });
+    ctx.deco.get("WIRELESS_GET").band2_4.iot.enable = true;
+    const job = await ctx.run("/api/wifi/iot", { enabled: false });
+    expect(job.state).toBe("failed");
+    expect(job.error).toMatch(/band2_4.*not put back.*nothing was re-sent/);
+    expect(policyRepo.stopped(t.db)?.reason).toMatch(/band2_4/);
+    expect(ctx.deco.sent).toHaveLength(1);
+  });
+
+  it("puts a guest change back when the body was tried", async () => {
+    let once = true;
+    const ctx = await mk({
+      after: (get) => {
+        if (once) get("WIRELESS_GET").band2_4.host.enable = true;
+        once = false;
+      },
+    });
+    const job = await ctx.run("/api/wifi/guest", { enabled: true });
+    expect(job.error).toMatch(/what this write set was put back/);
+    expect(ctx.deco.sent).toHaveLength(2);
+    expect(paramsOf(ctx).band2_4.guest).toEqual({ enable: false });
+  });
+
   it("says when what was sent back does not read as before", async () => {
     const ctx = await mk({
       after: (get) => {

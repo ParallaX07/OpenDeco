@@ -224,6 +224,8 @@ export type WriteSpec = {
   // why it failed, or null. For lists, where the router assigns ids and the
   // changed field has no stable path. A failure is handled like a mismatch.
   verify?: (current: unknown) => string | null;
+  // WIRELESS_SET: what it set is never put back, even when the main network's switches moved.
+  noPutBack?: boolean;
   // Appended to the error when this job ends failed (what state the Deco is in).
   failureNote?: string;
   // A further check on one fresh read, after the snapshots and before anything is sent: why
@@ -1033,7 +1035,20 @@ export function createGate(deps: GateDeps): Gate {
       .join("; ");
     stopWrites(job, why);
     if (!undo) return `${why}; nothing was re-sent`;
+    // The undo is a write too: the same state and shape checks as a forward one, on this read.
     const params = wirelessUndoParams(undo, before);
+    const state = checkWirelessState(params, now);
+    const weak = state.ok
+      ? state.shapes.filter((x) => WIRELESS_SHAPE_GRADES[x] !== "m4-verified")
+      : [];
+    const refused = !state.ok
+      ? state.why
+      : weak.length > 0 && !deps.allowUnverified
+        ? `shape ${weak.join(", ")} is below m4-verified`
+        : null;
+    if (refused) {
+      return `${why}; what this write set was not put back (${refused}); nothing was re-sent`;
+    }
     try {
       await send(job, { operation: "set", params }, true);
     } catch (err) {
@@ -1655,7 +1670,8 @@ export function createGate(deps: GateDeps): Gate {
         string,
         unknown
       >;
-      wifiSent.set(id, params);
+      // Without it hostSwitchesMoved sends nothing back.
+      if (!spec.noPutBack) wifiSent.set(id, params);
       const state = checkWirelessState(params, snapshot);
       if (!state.ok)
         return fail(job, `WIRELESS_SET refused against the Deco's state: ${state.why}`);

@@ -6,10 +6,11 @@ import { REBOOT_UNPROVEN } from "@shared/schemas/nodes";
 import { toast } from "sonner";
 
 // What each write is called on screen; registry names are internal.
-const WRITE_LABEL: Record<string, string> = {
+export const WRITE_LABEL: Record<string, string> = {
   AUTO_LED_SET: "LED",
   IPV6_SET: "IPv6 settings",
   IPV6_FIREWALL_LIST_ADD: "Add firewall rule",
+  IPV6_FIREWALL_LIST_MODIFY: "Edit firewall rule",
   IPV6_FIREWALL_LIST_REMOVE: "Remove firewall rule",
   WIRELESS_SET: "Wi-Fi settings",
   FAST_ROAMING_SET: "Fast Roaming",
@@ -25,6 +26,27 @@ const WRITE_LABEL: Record<string, string> = {
   DEVICE_LIST_REBOOT: "Reboot",
   REBOOT_SCHEDULE_SET: "Reboot Schedule",
   NETWORK_OPTIMIZATION_OPTIMIZE: "Network Optimization",
+  BANDWIDTH_SET: "QoS",
+  ECO_MODE_SETTINGS_SET: "ECO Mode",
+  CLIENT_ISOLATION_SET: "Device Isolation",
+  CLIENT_LIST_REMOVE: "Remove offline device",
+  IPV4_SET: "IPv4",
+  DHCP_SET: "DHCP Server",
+  LAN_IP_SET: "LAN IP",
+  UPNP_SET: "UPnP",
+  SIP_ALG_SET: "SIP ALG",
+  DDNS_SET: "DDNS",
+  PORT_FORWARDING_ADD: "Add port forwarding rule",
+  PORT_FORWARDING_MODIFY: "Edit port forwarding rule",
+  PORT_FORWARDING_DELETE: "Remove port forwarding rule",
+  ROUTE_STATIC_ADD: "Add static route",
+  ROUTE_STATIC_MODIFY: "Edit static route",
+  ROUTE_STATIC_REMOVE: "Remove static route",
+  MAC_CLONE_SET: "MAC Clone",
+  FIXED_WAN_PORT_SET: "WAN Port",
+  VLAN_SET: "IPTV/VLAN",
+  WPS_SET: "WPS",
+  MONTHLY_REPORT_MGR_SET: "Monthly Report",
 };
 
 export function jobText(job: JobView, secondsLeft: number | null): string {

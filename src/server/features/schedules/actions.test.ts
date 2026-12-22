@@ -91,3 +91,52 @@ describe("schedulable actions", () => {
     }
   });
 });
+
+describe("a scheduled guest-off", () => {
+  it.each([
+    ["the main network's switch moved", "band2_4.host.enable"],
+    ["the read-back did not match", "band5_1.guest.enable"],
+  ])("sends nothing back and stops writes when %s", async (_, moved) => {
+    const t = makeTempDb();
+    const restore = overrideLimits({
+      postWriteLockoutMs: 50,
+      lockNeverClosedCutoffMs: 5,
+      lockedPortProbeGapMs: 2,
+      minRequestGapMs: 0,
+      wifiReadbackSettleMs: 1,
+    });
+    cleanup = () => {
+      restore();
+      t.cleanup();
+    };
+    const [band, net] = moved.split(".") as [string, string];
+    const merge = WRITE_APPLIERS[0x4008]!;
+    const deco = testDeco(t.db, ["wifi"], {
+      ...WRITE_APPLIERS,
+      // Something besides the write moves once it is applied.
+      0x4008: {
+        ...merge,
+        apply: (cur: any, params: any) => {
+          const next = merge.apply(cur, params) as Record<string, any>;
+          next[band][net].enable = !next[band][net].enable;
+          return next;
+        },
+      },
+    });
+    const reads = createReads({ port: deco.port, session: { status: deco.status } });
+    const deps = { db: t.db, reads, gate: deco.gate };
+    const wireless = deco.get("WIRELESS_GET");
+    // An open Guest Network, on.
+    for (const b of ["band2_4", "band5_1"]) {
+      Object.assign(wireless[b].guest, { enable: true, encryption_mode: "none", password: "" });
+    }
+    const plan = await SCHEDULE_RUNNERS.guest_off(deps, {} as ScheduleRow);
+    if (plan.kind !== "send") throw new Error(plan.kind);
+    const started = await plan.send();
+    if (!started.ok) throw new Error(started.error);
+    expect((await started.finished)[0]!.state).toBe("failed");
+    await deco.gate.settled();
+    expect(deco.sent).toHaveLength(1);
+    expect(deco.gate.writesStopped()).toBeTruthy();
+  });
+});

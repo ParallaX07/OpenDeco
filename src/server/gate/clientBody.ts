@@ -228,6 +228,8 @@ export function checkClientState(
     if (changed.length > 1 || stale.length > changed.length) {
       return no(`the entry differs from the Deco's read (${stale.join(", ")})`);
     }
+    // A rename echoes the priority and its time too.
+    if (now.enable_priority === true) return no(PRIORITY_OFF_FIRST);
     return { ok: true, shape: changed[0] === "client_type" ? "type" : "rename" };
   }
   const shape = isLinkShape(cls.shapes[0]) ? "link" : cls.shapes[0]!;
