@@ -175,6 +175,8 @@ export const speedTestResultSchema = z.object({
   downloadMbps: z.number().nullable(),
   uploadMbps: z.number().nullable(),
   bytes: z.number().int(),
+  // 1 = the old single-connection method, 2 = parallel connections.
+  method: z.number().int(),
 });
 export type SpeedTestResult = z.infer<typeof speedTestResultSchema>;
 

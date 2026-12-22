@@ -193,27 +193,27 @@ const values = {
   liveDiagReadyPollMs: SECOND,
 
   // --- Speed Test (Cloudflare, from the panel host; diagnostics.md 4) ---
-  // User-triggered only. Caps per run: bytes moved (both directions), time per request, time per
-  // run. ceiling: 150 MB covers the planned steps with room for one extra 25 MB step per
-  // direction; a faster line would need a bigger cap before it shows its true speed.
-  speedTestMaxBytes: 150_000_000,
-  speedTestRequestTimeoutMs: 15 * SECOND,
-  speedTestRunTimeoutMs: 60 * SECOND,
+  // User-triggered only. Caps per run: bytes moved (both directions, enforced while streaming)
+  // and time. ceiling: 2 GB (user-approved) covers two 5 s directions up to about 1.6 Gb/s; a
+  // faster line stops at the cap and is measured over a shorter window.
+  speedTestMaxBytes: 2_000_000_000,
+  speedTestRunTimeoutMs: 30 * SECOND,
+  // Parallel HTTP/1.1 connections per direction, each looping requests of this size for this long.
+  speedTestConnections: 12,
+  speedTestRequestBytes: 25_000_000,
+  speedTestDirectionMs: 5 * SECOND,
+  // Ramp-up left out of the rate, and the least time after it that still gives a value.
+  speedTestWarmupMs: 2 * SECOND,
+  speedTestMinWindowMs: SECOND,
+  speedTestLatencySamples: 10,
+  speedTestLatencyTimeoutMs: 5 * SECOND,
+  // Latency percentile (the library's default: the median).
+  speedTestLatencyPercentile: 0.5,
   // At least this long between the end of one run and the start of the next (5 minutes).
   speedTestMinGapMs: 5 * MINUTE,
-  speedTestLatencySamples: 10,
-  // A step ends the direction's growth when its requests all finish under this (then the next
-  // size runs); requests shorter than speedTestIgnoreUnderMs are too short to time (the
-  // library ignores under 10 ms).
-  speedTestFastRequestMs: SECOND,
-  speedTestIgnoreUnderMs: 10,
-  // Percentiles of the library's defaults: latency 0.5 (median), bandwidth 0.9.
-  speedTestLatencyPercentile: 0.5,
-  speedTestBandwidthPercentile: 0.9,
-  // On HTTP 429 wait retry-after (this when missing) once per run; a longer ask than the
-  // max stops the run instead.
-  speedTestDefaultRetryAfterMs: 5 * SECOND,
-  speedTestMaxRetryAfterMs: 30 * SECOND,
+  // A 429 blocks runs for its retry-after: this when it names none, and never longer than the max.
+  speedTestDefaultRetryAfterMs: 60 * MINUTE,
+  speedTestMaxRetryAfterMs: DAY,
   speedTestRetentionMs: 180 * DAY,
   // How many past runs the API returns.
   speedTestListMax: 20,

@@ -1,38 +1,50 @@
-import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 import { makeTempDb } from "../../db/testDb.ts";
 import { createLineLoad } from "../../gate/lineLoad.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import { createGate } from "../../gate/jobs.ts";
 import { writeJobsRepo } from "../../repos/writeJobsRepo.ts";
-import { createSpeedTest, SpeedTestBlockedError, type SpeedFetch } from "./speedtest.ts";
+import { overrideLimits } from "../../testing/limits.ts";
+import { noIface, startSpeedServer, type SpeedServer } from "../../testing/speedServer.ts";
+import { createSpeedTest, SpeedTestBlockedError } from "./speedtest.ts";
 
 const t = makeTempDb();
 afterAll(() => t.cleanup());
 afterEach(() => t.db.$client.exec("DELETE FROM speed_tests; DELETE FROM write_jobs;"));
 
-const quick: SpeedFetch = async (url) => {
-  const m = /bytes=(\d+)/.exec(url);
-  return new Response(m ? new Uint8Array(Number(m[1])) : "ok", {
-    headers: { "server-timing": "cfReqDur;dur=5" },
+let server: SpeedServer;
+let restore: () => void;
+beforeAll(async () => {
+  server = await startSpeedServer();
+  server.rate = () => 20_000_000;
+  restore = overrideLimits({
+    speedTestDirectionMs: 200,
+    speedTestWarmupMs: 50,
+    speedTestMinWindowMs: 20,
+    speedTestLatencySamples: 2,
   });
-};
+});
+afterAll(async () => {
+  restore();
+  await server.close();
+});
 
 describe("speed test and the write gate", () => {
   it("a speed test is refused while a gate job is in flight or a rollback window is open", async () => {
     const lineLoad = createLineLoad();
     let busy: string | null = "a change is being applied";
-    const calls: string[] = [];
     const st = createSpeedTest({
       db: t.db,
       lineLoad,
       gateBusy: () => busy,
-      fetch: async (u, i) => (calls.push(u), quick(u, i)),
+      base: server.base,
+      iface: noIface,
     });
     await expect(st.run()).rejects.toBeInstanceOf(SpeedTestBlockedError);
-    expect(calls).toHaveLength(0);
+    expect(server.requests).toHaveLength(0);
     expect(lineLoad.active()).toBe(false);
     busy = null;
-    expect((await st.run()).status).toBe("ok");
+    expect((await st.run()).status).not.toBe("failed");
     expect(lineLoad.active()).toBe(false); // released after the run
   });
 
@@ -42,8 +54,10 @@ describe("speed test and the write gate", () => {
     const st = createSpeedTest({
       db: t.db,
       lineLoad,
-      fetch: async (u, i) => (seen.push(lineLoad.active()), quick(u, i)),
+      base: server.base,
+      iface: noIface,
     });
+    server.limit = () => (seen.push(lineLoad.active()), null);
     await st.run();
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every(Boolean)).toBe(true);

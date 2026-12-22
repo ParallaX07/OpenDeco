@@ -1,9 +1,11 @@
 import type { SpeedTestResult } from "@shared/schemas/diagnostics";
 import { Gauge } from "lucide-react";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
+import { formatClock } from "@/lib/format";
 import { formatDateTime } from "./DiagnosticsScreen";
 import { formatMbps, formatMs } from "./speedOnuFormat";
 import { notConfigured, useRunSpeedTest, useSpeedTests } from "./useSpeedOnu";
@@ -13,7 +15,7 @@ const RECENT = 5;
 const STATUS_NOTE: Record<SpeedTestResult["status"], string> = {
   ok: "",
   partial: "Ended early",
-  rate_limited: "Rate limited by Cloudflare",
+  rate_limited: "Rate limited",
   failed: "Failed",
 };
 
@@ -29,9 +31,19 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function SpeedTestCard() {
   const list = useSpeedTests();
   const run = useRunSpeedTest();
+  const next = list.data?.nextAllowedAt ?? null;
+  const waiting = next !== null && next > Date.now();
+  const { refetch } = list;
+  // Ask again when the wait is over, so the button comes back by itself.
+  useEffect(() => {
+    if (next === null) return;
+    const timer = setTimeout(() => void refetch(), Math.max(1_000, next - Date.now()));
+    return () => clearTimeout(timer);
+  }, [next, refetch]);
   if (list.error && notConfigured(list.error)) return null;
   const results = list.data?.results ?? [];
-  const latest = run.data ?? results[0] ?? null;
+  // Old-method numbers are never shown as the current result.
+  const latest = run.data ?? results.find((r) => r.method > 1) ?? null;
   const busy = run.isPending || list.data?.running === true;
   return (
     <section
@@ -44,13 +56,18 @@ export function SpeedTestCard() {
         Speed Test
       </h2>
       <p className="text-sm text-ink-muted">
-        Uses Cloudflare (speed.cloudflare.com); moves up to ~150 MB and takes up to a minute; not
-        TP-Link&apos;s test.
+        Uses Cloudflare (speed.cloudflare.com) over parallel connections; moves up to about 2 GB per
+        run and takes about 15 s; not TP-Link&apos;s test.
       </p>
-      <div className="flex items-center gap-3">
-        <Button size="lg" className="min-w-44" disabled={busy} onClick={() => run.mutate()}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <Button
+          size="lg"
+          className="min-w-44"
+          disabled={busy || waiting}
+          onClick={() => run.mutate()}
+        >
           {busy ? <Spinner data-icon="inline-start" /> : null}
-          {busy ? "Testing..." : "Run Speed Test"}
+          {busy ? "Testing..." : waiting ? `Ready at ${formatClock(next)}` : "Run Speed Test"}
         </Button>
         <p className="h-5 min-w-0 text-[13px] text-ink-muted" aria-live="polite">
           {latest ? `Last run ${formatDateTime(latest.finishedAt)}` : ""}
@@ -72,7 +89,7 @@ export function SpeedTestCard() {
           {latest.message ? `: ${latest.message}` : ""}
         </p>
       ) : null}
-      {results.length > 1 ? (
+      {results.length > (latest ? 1 : 0) ? (
         <div>
           <h3 className="pb-1 text-[13px] font-semibold text-ink-muted">Recent results</h3>
           <ul
@@ -86,6 +103,7 @@ export function SpeedTestCard() {
                   {r.status === "failed"
                     ? "Failed"
                     : `${formatMbps(r.downloadMbps)} down · ${formatMbps(r.uploadMbps)} up · ${formatMs(r.latencyMs)}`}
+                  {r.method === 1 ? <span className="text-ink-muted"> (old method)</span> : null}
                 </span>
               </li>
             ))}

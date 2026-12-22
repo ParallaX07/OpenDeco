@@ -201,6 +201,9 @@ export const speedTests = sqliteTable("speed_tests", {
   downloadMbps: real("download_mbps"),
   uploadMbps: real("upload_mbps"),
   bytes: integer("bytes").notNull(), // moved in both directions
+  // 1 = the old single-connection method (not valid on fast lines), 2 = parallel connections.
+  method: integer("method").notNull().default(1),
+  blockedUntil: integer("blocked_until"), // Cloudflare's retry-after, as an instant
 });
 
 // ONU login state: a single row (id = 1), like login_lock. Set by one rejected or unanswered
