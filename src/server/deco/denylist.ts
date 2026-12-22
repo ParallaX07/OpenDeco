@@ -146,6 +146,11 @@ export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
   // refused below m4-verified unless scripts/live/ passes allowUnverified. A LAN IP change is
   // refused unless this computer already holds an address in the new network.
   0x4214, 0x4212,
+  // DEVICE_LIST_REBOOT, amendment 2026-12-22: satellite only (the gate refuses the main Deco),
+  // word `reboot`, go-ahead every time. Still `inferred`, so only live scripts send it.
+  0x4016,
+  // REBOOT_SCHEDULE_SET, amendment 2026-12-22: word `reboot`, go-ahead every time. `inferred`.
+  0x42e1,
 ]);
 
 export class DeniedOpcodeError extends Error {

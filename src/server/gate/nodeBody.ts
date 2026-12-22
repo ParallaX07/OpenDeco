@@ -2,7 +2,7 @@
 // whole template; anything else is refused. Pure.
 
 import { sameValue } from "./verify.ts";
-import { LOCATION_PRESETS, CUSTOM_LOCATION } from "../../shared/schemas/nodes.ts";
+import { LOCATION_PRESETS } from "../../shared/schemas/nodes.ts";
 import type { Grade } from "../deco/registry.ts";
 
 type Obj = Record<string, unknown>;
@@ -12,10 +12,6 @@ const isId = (v: unknown) => typeof v === "string" && v !== "";
 
 export function nicknameProblem(params: unknown): string | null {
   if (!isObj(params) || !isId(params.device_id)) return "no device_id";
-  if (params.nickname === CUSTOM_LOCATION) {
-    if (keys(params) !== "custom_nickname,device_id,nickname") return "unknown keys";
-    return isId(params.custom_nickname) ? null : "no custom_nickname";
-  }
   if (keys(params) !== "device_id,nickname") return "a preset takes device_id and nickname only";
   return (LOCATION_PRESETS as readonly unknown[]).includes(params.nickname)
     ? null

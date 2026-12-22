@@ -17,6 +17,7 @@ import {
   rebootProblem,
   scheduleShape,
 } from "./nodeBody.ts";
+import { ENABLED_GUARDED } from "../deco/denylist.ts";
 import { GateRefusedError } from "./policy.ts";
 
 const AREAS = ["led", "nodes", "reboot", "reboot-schedule"];
@@ -116,10 +117,8 @@ const refusal = (run: () => unknown) => {
 describe("node bodies", () => {
   it("accepts only the app's shapes", () => {
     expect(nicknameProblem({ device_id: "a", nickname: "office" })).toBeNull();
-    expect(nicknameProblem({ device_id: "a", nickname: "custom", custom_nickname: "WHg=" })).toBe(
-      null,
-    );
     for (const bad of [
+      { device_id: "a", nickname: "custom", custom_nickname: "WHg=" },
       { device_id: "a", nickname: "garage" },
       { device_id: "a", nickname: "custom" },
       { device_id: "a", nickname: "office", custom_nickname: "WHg=" },
@@ -188,6 +187,14 @@ describe("gate refusals", () => {
     ).toBe("bad_spec");
     expect(refusal(() => enabled.gate.submit(rebootSpec([])))).toBe("bad_spec");
     expect([...panel.sent, ...live.sent, ...enabled.sent]).toEqual([]);
+  });
+
+  // The tier is open (amendment 2026-12-22), the grade is not: the panel is still refused.
+  it("refuses the enabled but unverified writes from the panel with the real tier", () => {
+    const panel = scripted({ enabledGuarded: ENABLED_GUARDED, allowUnverified: false });
+    expect(ENABLED_GUARDED.has(0x4016) && ENABLED_GUARDED.has(0x42e1)).toBe(true);
+    expect(refusal(() => panel.gate.submit(rebootSpec([SATELLITE])))).toBe("unverified");
+    expect(panel.sent).toEqual([]);
   });
 
   it("refuses to reboot a Deco that is not connected", async () => {

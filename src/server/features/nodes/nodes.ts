@@ -8,7 +8,6 @@ import {
 } from "../../../shared/schemas/deviceList.ts";
 import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
 import {
-  CUSTOM_LOCATION,
   LED_MODES,
   LED_MODE_LABELS,
   MAIN_REBOOT_REASON,
@@ -23,9 +22,7 @@ import {
   type ScheduleFields,
   type ScheduleSaveRequest,
 } from "../../../shared/schemas/nodes.ts";
-import { ENABLED_GUARDED } from "../../deco/denylist.ts";
 import type { WriteBody } from "../../deco/port.ts";
-import { getEntry } from "../../deco/registry.ts";
 import { ledUnverifiedKeys, nicknameProblem } from "../../gate/nodeBody.ts";
 import { nodeName } from "../decode.ts";
 import { refuse, type Started } from "../ipv6/ipv6.ts";
@@ -34,14 +31,6 @@ import { readMeta, type Reads } from "../reads.ts";
 
 export type { Deps };
 
-// Reboot and Reboot Schedule are also in the guarded tier (the gate decides; this is for the
-// screen).
-function guardedState(write: "DEVICE_LIST_REBOOT" | "REBOOT_SCHEDULE_SET") {
-  const state = writeState(write);
-  return state.ok && !ENABLED_GUARDED.has(getEntry(write)!.opcode)
-    ? { ok: false, reason: "This write is not enabled yet (guarded, needs an amendment)" }
-    : state;
-}
 type Node = DeviceListResult["device_list"][number];
 
 const nodesOf = (value: unknown) => deviceListResultSchema.parse(value).device_list;
@@ -73,7 +62,7 @@ export async function loadNodes(reads: Reads): Promise<NodesView> {
     ...readMeta([r]),
     nodes,
     writable: writeState("NICKNAME_SET"),
-    reboot: guardedState("DEVICE_LIST_REBOOT"),
+    reboot: writeState("DEVICE_LIST_REBOOT"),
   };
 }
 
@@ -86,11 +75,8 @@ export const nicknameBody = (params: Record<string, string>): WriteBody => ({
 function nicknameRestore(id: string, snapshot: unknown): WriteBody {
   const node = nodesOf(snapshot).find((n) => n.device_id === id);
   if (!node?.nickname) throw new Error("the node is not in the snapshot");
-  return nicknameBody({
-    device_id: id,
-    nickname: node.nickname,
-    ...(node.nickname === CUSTOM_LOCATION && { custom_nickname: node.custom_nickname ?? "" }),
-  });
+  // A custom name is not a body the gate sends, so such a node is refused before any write.
+  return nicknameBody({ device_id: id, nickname: node.nickname });
 }
 
 // `writeBack` is for the live script: it sends the current name again (no route passes it).
@@ -103,20 +89,10 @@ export async function saveLocation(
   if (off) return off;
   const node = (await freshNodes(deps.reads)).find((n) => n.device_id === req.id);
   if (!node?.nickname) return refuse("invalid", "That Deco is not in the list.", "not_found");
-  const custom =
-    req.location === CUSTOM_LOCATION ? Buffer.from(req.name, "utf8").toString("base64") : null;
-  if (
-    !opts.writeBack &&
-    node.nickname === req.location &&
-    (custom === null || node.custom_nickname === custom)
-  ) {
+  if (!opts.writeBack && node.nickname === req.location) {
     return refuse("invalid", "The location is already set to that.", "unchanged");
   }
-  const body = nicknameBody({
-    device_id: req.id,
-    nickname: req.location,
-    ...(custom !== null && { custom_nickname: custom }),
-  });
+  const body = nicknameBody({ device_id: req.id, nickname: req.location });
   // The undo must be a body the gate would send, or a failed change could not be put back.
   let undoProblem: string | null;
   try {
@@ -132,7 +108,6 @@ export async function saveLocation(
     );
   }
   const at = (key: string) => `device_list.[device_id=${req.id}].${key}`;
-  const paths = [at("nickname"), ...(custom !== null ? [at("custom_nickname")] : [])];
   return start(
     deps,
     {
@@ -140,13 +115,8 @@ export async function saveLocation(
       write: "NICKNAME_SET",
       read: "DEVICE_LIST_GET",
       body,
-      paths,
-      expected: {
-        [at("nickname")]: req.location,
-        ...(custom !== null && { [at("custom_nickname")]: custom }),
-      },
-      // A first custom name adds `custom_nickname`, which a preset read lacks.
-      allowNewKeys: true,
+      paths: [at("nickname")],
+      expected: { [at("nickname")]: req.location },
       expectedPaths: { read: "DEVICE_LIST_GET", values: { [at("nickname")]: node.nickname } },
       restore: (snap) => nicknameRestore(req.id, snap),
     },
@@ -275,7 +245,7 @@ export async function loadSchedule(reads: Reads): Promise<RebootScheduleView> {
   return {
     ...readMeta([r]),
     ...scheduleOf(r.value),
-    writable: guardedState("REBOOT_SCHEDULE_SET"),
+    writable: writeState("REBOOT_SCHEDULE_SET"),
   };
 }
 

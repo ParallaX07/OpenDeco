@@ -5,7 +5,8 @@ import { writableSchema } from "./nat.ts";
 // Deco nodes: Location, reboot, Reboot Schedule (docs/protocol/nodes.md) and LED Control
 // (docs/protocol/led.md). Router times are minutes after midnight in the router's own zone.
 
-// The app's presets the panel offers. Not offered: garden, garage, front_door, back_yard (the
+// The app's presets the panel offers, and the only locations it sends (decided 2026-12-22: no custom
+// names; one set in the Deco app is still shown). Not offered: garden, garage, front_door, back_yard (the
 // app only sends those plain on some components; not tested on the M4).
 export const LOCATION_PRESETS = [
   "bedroom",
@@ -19,17 +20,6 @@ export const LOCATION_PRESETS = [
   "family_room",
   "study_room",
 ] as const;
-export const CUSTOM_LOCATION = "custom";
-export const CUSTOM_LOCATION_MAX = 64; // characters, not bytes (the app's limit)
-
-export const customNameSchema = z
-  .string()
-  .trim()
-  .min(1, "Type a name")
-  .refine((v) => Array.from(v).length <= CUSTOM_LOCATION_MAX, "Use 64 characters or fewer")
-  // eslint-disable-next-line no-control-regex -- refusing them is the point
-  .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), "Use printable characters only");
-
 // "master_bedroom" -> "Master Bedroom".
 export const locationLabel = (key: string): string =>
   key
@@ -37,26 +27,13 @@ export const locationLabel = (key: string): string =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 
-// The Location form; `name` counts only for "custom".
-export const locationFormSchema = z
-  .object({ location: z.enum([...LOCATION_PRESETS, CUSTOM_LOCATION]), name: z.string() })
-  .superRefine((v, ctx) => {
-    if (v.location !== CUSTOM_LOCATION) return;
-    const r = customNameSchema.safeParse(v.name);
-    if (!r.success) {
-      ctx.addIssue({ code: "custom", path: ["name"], message: r.error.issues[0]!.message });
-    }
-  });
+export const locationFormSchema = z.object({ location: z.enum(LOCATION_PRESETS) });
 export type LocationForm = z.infer<typeof locationFormSchema>;
 
-export const locationRequestSchema = z.discriminatedUnion("location", [
-  z.object({ id: z.string().min(1), location: z.enum(LOCATION_PRESETS) }),
-  z.object({
-    id: z.string().min(1),
-    location: z.literal(CUSTOM_LOCATION),
-    name: customNameSchema,
-  }),
-]);
+export const locationRequestSchema = z.object({
+  id: z.string().min(1),
+  location: z.enum(LOCATION_PRESETS),
+});
 export type LocationRequest = z.infer<typeof locationRequestSchema>;
 
 export const REBOOT_CONFIRM = "reboot";

@@ -245,7 +245,7 @@ export class DecoSession {
     if (entry.params ? !params : variant !== 0)
       throw new SessionRefusedError("not_in_registry", `${entry.name} has no body ${variant}`);
     const body = params && { config_version: Date.now(), params };
-    return this.#send(opcode, body, false, opts, entry.timeout && limits[entry.timeout]);
+    return this.#send(opcode, body, false, opts);
   }
 
   // A write of a registry opcode, with the write gate's ticket. Refused while
@@ -281,7 +281,6 @@ export class DecoSession {
     body: Record<string, unknown> | undefined,
     isWrite: boolean,
     opts: LinkOptions,
-    timeoutMs?: number,
   ): Promise<TmpReply> {
     return this.#serial(async () => {
       if (opts.existingLinkOnly && (!this.#link || this.#link.failure)) {
@@ -295,7 +294,7 @@ export class DecoSession {
             `the session is read-only: ${this.#readOnlyReason}`,
           );
         }
-        const reply = await link.request(opcode, body, ...(timeoutMs ? [timeoutMs] : []));
+        const reply = await link.request(opcode, body);
         this.#backoffMs = 0;
         return reply;
       } catch (err) {

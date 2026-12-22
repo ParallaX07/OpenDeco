@@ -76,8 +76,7 @@ afterEach(() => {
   t.cleanup();
 });
 
-// "prod" is what the app builds; "open" lets unverified and guarded writes through, like a
-// live script with the guarded tier enabled would.
+// "prod" is what the app builds; "open" lets unverified writes through, like a live script.
 async function mk(opts: { gate?: "prod" | "open"; initial?: Record<string, unknown> } = {}) {
   const deco = memoryDeco(opts.initial);
   const session = stubSession();
@@ -89,7 +88,6 @@ async function mk(opts: { gate?: "prod" | "open"; initial?: Record<string, unkno
     session: { status: () => session.status() as never, probeReachable: async () => true },
     lockout: createLockout(),
     enabledAreas: ["led", "nodes", "reboot", "reboot-schedule"],
-    enabledGuarded: open ? new Set([0x4016, 0x42e1]) : undefined,
     allowUnverified: open,
   });
   const app = createApp(await panelEnv(), {
@@ -180,21 +178,19 @@ describe("what the panel may send", () => {
 });
 
 describe("with the grades and the guarded tier open", () => {
-  it("sends a preset without custom_nickname, a typed name in base64", async () => {
+  it("sends a preset without custom_nickname, and refuses a typed name", async () => {
     const { api, deco } = await mk();
     expect(
       (await done(await post(api, "/api/nodes/location", { id: SATELLITE, location: "office" })))
         .error,
     ).toBeNull();
-    await done(
-      await post(api, "/api/nodes/location", { id: SATELLITE, location: "custom", name: "Loft" }),
-    );
+    const custom = { id: SATELLITE, location: "custom", name: "Loft" };
+    expect((await post(api, "/api/nodes/location", custom)).status).toBe(400);
     expect(deco.sent.map((s) => s.body.params)).toEqual([
       { device_id: SATELLITE, nickname: "office" },
-      { device_id: SATELLITE, nickname: "custom", custom_nickname: "TG9mdA==" },
     ]);
     const nodes = await json(api, "/api/nodes");
-    expect(nodes.nodes[1]).toMatchObject({ name: "Loft", location: "custom" });
+    expect(nodes.nodes[1]).toMatchObject({ location: "office" });
   });
 
   it("refuses a preset the protocol notes do not prove, and an unknown Deco", async () => {
@@ -205,6 +201,17 @@ describe("with the grades and the guarded tier open", () => {
     expect(
       (await post(api, "/api/nodes/location", { id: "nope", location: "office" })).status,
     ).toBe(404);
+    expect(deco.sent).toEqual([]);
+  });
+
+  it("shows a name set in the Deco app and never changes it", async () => {
+    const list = structuredClone(fixtures.reads.get(0x400f)) as any;
+    Object.assign(list.device_list[1], { nickname: "custom", custom_nickname: "TG9mdA==" });
+    const { api, deco } = await mk({ initial: { DEVICE_LIST_GET: list } });
+    expect((await json(api, "/api/nodes")).nodes[1]).toMatchObject({ name: "Loft" });
+    const res = await post(api, "/api/nodes/location", { id: SATELLITE, location: "office" });
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toMatch(/put the current location back/);
     expect(deco.sent).toEqual([]);
   });
 

@@ -1,7 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  CUSTOM_LOCATION,
-  CUSTOM_LOCATION_MAX,
   LOCATION_PRESETS,
   locationFormSchema,
   locationLabel,
@@ -12,8 +10,6 @@ import {
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { OptionPicker } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, InfoRow } from "@/features/ipv6/rows";
 import { Shell } from "@/features/wan/AdvancedScreens";
@@ -26,20 +22,13 @@ const OPTIONS = locationFormSchema.shape.location.options.map((v) => ({
   label: locationLabel(v),
 }));
 
-const formValues = (node: NodeDetail): LocationForm => {
-  const preset = LOCATION_PRESETS.find((p) => p === node.location);
-  // A location the panel does not offer shows as a custom name.
-  return preset ? { location: preset, name: "" } : { location: CUSTOM_LOCATION, name: node.name };
-};
-
 function LocationCard({ node, writesOn }: { node: NodeDetail; writesOn: boolean }) {
   const save = useSaveLocation();
   const [picking, setPicking] = useState(false);
-  const values = useMemo(
-    () => formValues(node),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only these fields shape the form
-    [node.location, node.name],
-  );
+  // A name set in the Deco app (or a location not offered) is shown but never changed here: the
+  // panel could not send it back.
+  const preset = LOCATION_PRESETS.find((p) => p === node.location);
+  const values = useMemo(() => ({ location: preset ?? LOCATION_PRESETS[0] }), [preset]);
   const f = useForm<LocationForm>({
     resolver: zodResolver(locationFormSchema),
     values,
@@ -51,42 +40,28 @@ function LocationCard({ node, writesOn }: { node: NodeDetail; writesOn: boolean 
       className="flex flex-col gap-3"
       noValidate
       onSubmit={f.handleSubmit((v) => {
-        save.mutate(
-          v.location === CUSTOM_LOCATION
-            ? { id: node.id, location: v.location, name: v.name }
-            : { id: node.id, location: v.location },
-          { onSuccess: () => f.reset(v) },
-        );
+        save.mutate({ id: node.id, ...v }, { onSuccess: () => f.reset(v) });
       }, toastFirstFieldError)}
     >
       <Card>
         <ChoiceRow
           label="Location"
-          value={locationLabel(location)}
-          disabled={!writesOn}
+          value={preset ? locationLabel(location) : node.name}
+          disabled={!writesOn || !preset}
           onClick={() => setPicking(true)}
         />
-        {location === CUSTOM_LOCATION && (
-          <FieldGroup className="gap-3 px-4 py-3">
-            <Field>
-              <FieldLabel htmlFor="location-name">Name</FieldLabel>
-              <Input
-                id="location-name"
-                className="h-11"
-                autoComplete="off"
-                maxLength={CUSTOM_LOCATION_MAX}
-                disabled={!writesOn}
-                {...f.register("name")}
-              />
-            </Field>
-          </FieldGroup>
-        )}
       </Card>
+      {!preset && (
+        <p className="px-1 text-[13px] text-ink-muted">
+          This location was set in the Deco app and the panel could not put it back. Change it
+          there.
+        </p>
+      )}
       <Button
         type="submit"
         size="pill"
         className="w-full disabled:bg-surface-2 disabled:text-ink-muted disabled:opacity-100"
-        disabled={!writesOn || !f.formState.isDirty || save.isPending}
+        disabled={!writesOn || !preset || !f.formState.isDirty || save.isPending}
       >
         Save
       </Button>

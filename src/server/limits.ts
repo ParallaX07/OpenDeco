@@ -252,8 +252,6 @@ const values = {
   // One TMP request, including every PULL chunk. 15 s (the spike's value) is
   // generous for a LAN read; the app itself waits 30 s.
   requestTimeoutMs: 15 * SECOND,
-  // SECURITY_RULE_LIST_GET only: the app waits 60 s for it (the app).
-  securityRuleListTimeoutMs: 60 * SECOND,
   // ceiling: refuse a reply that claims to be larger than this (Atlantis uses
   // 8 MiB). The biggest M4 read we know of is a few hundred KB.
   maxReplyBytes: 8 * 1024 * 1024,

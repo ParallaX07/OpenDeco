@@ -15,7 +15,8 @@
 //                                DEVICE_LIST_REBOOT with the satellite's id only (guarded). The
 //                                main Deco and the whole network are never rebooted here.
 //
-// The guarded writes stay refused until the guarded tier in src/server/gate/policy.ts lists them.
+// Both guarded writes are enabled (ENABLED_GUARDED, amendment 2026-12-22) and still `inferred`, so
+// only this script sends them.
 // Safety: every write goes through the write gate (snapshot, send, read back or watch, audit). A
 // change refuses when the Deco differs from the value docs/capabilities.md last recorded: the
 // user may have changed it, so ask why first. One login attempt, never retried; a run that ends
@@ -25,7 +26,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  CUSTOM_LOCATION,
   LOCATION_PRESETS,
   REBOOT_CONFIRM,
   REBOOT_UNPROVEN,
@@ -43,7 +43,6 @@ import {
   type SessionDeps,
 } from "../../src/server/deco/session.ts";
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
-import { decodeText } from "../../src/server/features/decode.ts";
 import type { Started } from "../../src/server/features/ipv6/ipv6.ts";
 import {
   loadNodes,
@@ -241,13 +240,6 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
     const sats = view.nodes.filter((n) => n.role === "satellite");
     return sats.length === 1 ? sats[0] : undefined;
   };
-  // The raw custom name, for a location of "custom".
-  const customName = async (id: string) => {
-    const value = (await reads.get("DEVICE_LIST_GET")).value as {
-      device_list: { device_id?: string; custom_nickname?: string }[];
-    };
-    return decodeText(value.device_list.find((n) => n.device_id === id)?.custom_nickname);
-  };
 
   try {
     let started: Started;
@@ -312,9 +304,7 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
           };
         } else {
           const before = sat.location;
-          const name = before === CUSTOM_LOCATION ? await customName(sat.id) : "";
           let target = before;
-          let targetName = name;
           print(`The satellite's location is ${before} now.`);
           if (step === "location-change") {
             const recorded = recordedLocation(caps());
@@ -333,20 +323,15 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
               );
             }
             target = String(changed!.before);
-            targetName = typeof changed!.beforeName === "string" ? changed!.beforeName : "";
           }
-          const request = locationRequestSchema.safeParse({
-            id: sat.id,
-            location: target,
-            name: targetName,
-          });
+          // Presets only: a location set to a custom name in the Deco app is never changed here.
+          const request = locationRequestSchema.safeParse({ id: sat.id, location: target });
           if (!request.success) {
             return nothingSent(
-              `the location ${target} is not one the panel can send (${LOCATION_PRESETS.join(", ")} or a custom name)`,
+              `the location ${target} is not one the panel can send (${LOCATION_PRESETS.join(", ")})`,
             );
           }
           summary.before = before;
-          summary.beforeName = name;
           summary.set = target;
           started = await saveLocation(svc, request.data, {
             writeBack: step === "location-writeback",

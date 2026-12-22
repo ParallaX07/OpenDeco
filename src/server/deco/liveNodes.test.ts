@@ -128,7 +128,8 @@ describe("live:nodes", () => {
   it("refuses the guarded steps without the word or while the tier is not enabled", async () => {
     for (const step of ["schedule-writeback", "reboot-satellite"]) {
       expect((await run({ step, enabledGuarded: GUARDED })).exitCode).toBe(2);
-      expect((await run({ step, confirm: "reboot" })).exitCode).toBe(2);
+      const off = { step, confirm: "reboot", enabledGuarded: new Set<number>() };
+      expect((await run(off)).exitCode).toBe(2);
     }
     expect(fake.stats.logins).toBe(0);
   });

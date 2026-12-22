@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 async function at(path: string) {
   const root = createRootRoute({ component: BottomTabs });
-  const paths = ["/", "/clients", "/security", "/more", "/more/about"];
+  const paths = ["/", "/clients", "/more", "/more/about"];
   const routes = paths.map((p) => createRoute({ getParentRoute: () => root, path: p }));
   const router = createRouter({
     routeTree: root.addChildren(routes),

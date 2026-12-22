@@ -81,9 +81,11 @@ describe("registry", () => {
     expect(rows).toHaveLength(66);
     const registered = new Map(REGISTRY.map((e) => [e.opcode, e]));
     const missing = rows.filter((op) => !registered.has(op));
-    // the three the denylist's opcode-table rule refuses: not in deco-opcodes.json
-    expect(missing.sort((a, b) => a - b)).toEqual([0x4061, 0x4063, 0x4240]);
-    for (const op of missing) expect(denyReason(op)).toMatch(/opcode table/);
+    // two antivirus category reads left out on purpose (no security screen, user 2026-12-22); the
+    // other three the denylist's opcode-table rule refuses: not in deco-opcodes.json
+    expect(missing.sort((a, b) => a - b)).toEqual([0x4061, 0x4063, 0x4201, 0x4202, 0x4240]);
+    for (const op of missing.filter((op) => op !== 0x4201 && op !== 0x4202))
+      expect(denyReason(op)).toMatch(/opcode table/);
     for (const op of rows.filter((o) => registered.has(o))) {
       expect(registered.get(op)).toMatchObject({ kind: "read", grade: "m4-read", guarded: false });
     }

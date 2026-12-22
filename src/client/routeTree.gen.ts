@@ -13,7 +13,6 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppClientsRouteImport } from './routes/_app.clients'
-import { Route as AppSecurityRouteImport } from './routes/_app.security'
 import { Route as AppMoreIndexRouteImport } from './routes/_app.more.index'
 import { Route as AppMoreItemRouteImport } from './routes/_app.more.$item'
 import { Route as AppMoreAboutRouteImport } from './routes/_app.more.about'
@@ -60,11 +59,6 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppClientsRoute = AppClientsRouteImport.update({
   id: '/clients',
   path: '/clients',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppSecurityRoute = AppSecurityRouteImport.update({
-  id: '/security',
-  path: '/security',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMoreIndexRoute = AppMoreIndexRouteImport.update({
@@ -216,7 +210,6 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
   '/clients': typeof AppClientsRoute
-  '/security': typeof AppSecurityRoute
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
   '/more/address-reservation': typeof AppMoreAddressReservationRoute
@@ -249,7 +242,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/clients': typeof AppClientsRoute
-  '/security': typeof AppSecurityRoute
   '/': typeof AppIndexRoute
   '/more/$item': typeof AppMoreItemRoute
   '/more/about': typeof AppMoreAboutRoute
@@ -285,7 +277,6 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/clients': typeof AppClientsRoute
-  '/_app/security': typeof AppSecurityRoute
   '/_app/': typeof AppIndexRoute
   '/_app/more/$item': typeof AppMoreItemRoute
   '/_app/more/about': typeof AppMoreAboutRoute
@@ -322,7 +313,6 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/clients'
-    | '/security'
     | '/more/$item'
     | '/more/about'
     | '/more/address-reservation'
@@ -355,7 +345,6 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/clients'
-    | '/security'
     | '/'
     | '/more/$item'
     | '/more/about'
@@ -390,7 +379,6 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/_app/clients'
-    | '/_app/security'
     | '/_app/'
     | '/_app/more/$item'
     | '/_app/more/about'
@@ -455,13 +443,6 @@ declare module '@tanstack/react-router' {
       path: '/clients'
       fullPath: '/clients'
       preLoaderRoute: typeof AppClientsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/security': {
-      id: '/_app/security'
-      path: '/security'
-      fullPath: '/security'
-      preLoaderRoute: typeof AppSecurityRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/more/': {
@@ -665,7 +646,6 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppClientsRoute: typeof AppClientsRoute
-  AppSecurityRoute: typeof AppSecurityRoute
   AppIndexRoute: typeof AppIndexRoute
   AppMoreItemRoute: typeof AppMoreItemRoute
   AppMoreAboutRoute: typeof AppMoreAboutRoute
@@ -699,7 +679,6 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppClientsRoute: AppClientsRoute,
-  AppSecurityRoute: AppSecurityRoute,
   AppIndexRoute: AppIndexRoute,
   AppMoreItemRoute: AppMoreItemRoute,
   AppMoreAboutRoute: AppMoreAboutRoute,

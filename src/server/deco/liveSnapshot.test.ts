@@ -88,13 +88,7 @@ describe("live:snapshot (against the fake Deco)", () => {
   });
 
   it("leaves the on-demand reads out unless --only names them", async () => {
-    const skipped = [
-      "MONTHLY_REPORT_GET",
-      "MONTHLY_REPORT_MGR_GET",
-      "SECURITY_CATEGORY_LIST_GET",
-      "SECURITY_RULE_LIST_GET",
-      "VPN_SERVER_GET",
-    ];
+    const skipped = ["MONTHLY_REPORT_GET", "MONTHLY_REPORT_MGR_GET", "VPN_SERVER_GET"];
     expect(REGISTRY.filter((e) => e.onDemand).map((e) => e.name)).toEqual(skipped);
     const all = await run();
     for (const name of skipped) expect(all.summary!.entries[name]).toBeUndefined();

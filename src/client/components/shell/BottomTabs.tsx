@@ -5,7 +5,7 @@ export function BottomTabs() {
   return (
     <nav
       aria-label="Sections"
-      className="grid grid-cols-4 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="grid grid-cols-3 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
     >
       {sections.map(({ to, label, icon: Icon }) => (
         <Link

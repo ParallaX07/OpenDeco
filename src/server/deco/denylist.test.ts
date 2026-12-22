@@ -54,7 +54,7 @@ describe("denylist", () => {
     expect(new Set(opcodesIn(guardedText))).toEqual(new Set(GUARDED.keys()));
     // IPV6_SET (2026-12-08), WIRELESS_SET (2026-12-09), IPV4_SET (2026-12-19),
     // DHCP_SET and LAN_IP_SET (2026-12-21)
-    expect([...ENABLED_GUARDED]).toEqual([0x4007, 0x4008, 0x4005, 0x4214, 0x4212]);
+    expect([...ENABLED_GUARDED]).toEqual([0x4007, 0x4008, 0x4005, 0x4214, 0x4212, 0x4016, 0x42e1]);
   });
 
   it("ENABLED_GUARDED cannot be changed at runtime", () => {
