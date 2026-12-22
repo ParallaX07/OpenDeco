@@ -34,6 +34,7 @@ import { usePost, useSetPriority } from "../clients/useClientActions";
 import { useSpeedTests } from "../diagnostics/useSpeedOnu";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "../wifi/NotVerified";
+import { SpeedTestFill } from "./SpeedFill";
 import { EditPanel } from "../wifi/parts";
 import { useJobActive } from "../wifi/useWifi";
 
@@ -93,6 +94,14 @@ function BandwidthEdit(p: { bandwidth: Bandwidth; onSubmit: (v: BandwidthForm) =
       <FieldGroup className="gap-3">
         {number("downMbps", "Download bandwidth (Mbps)")}
         {number("upMbps", "Upload bandwidth (Mbps)")}
+        <SpeedTestFill
+          max={p.bandwidth}
+          onFill={(values) => {
+            for (const [name, value] of Object.entries(values)) {
+              f.setValue(name as keyof BandwidthForm, value);
+            }
+          }}
+        />
         <DialogFooter>
           <Button type="submit" size="pill" className="w-full sm:w-auto">
             Save

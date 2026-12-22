@@ -17,3 +17,7 @@ export const DONE_LINGER_MS = 6_000;
 // limits.fastPollMs (30 s), the same constant: faster polling just re-reads
 // the cached value.
 export const NETWORK_POLL_MS = FAST_POLL_MS;
+
+// QoS "Use speed test": a result this old or newer is used instead of running another one.
+// ceiling: 15 minutes; a line's speed varies over the day.
+export const SPEED_TEST_RECENT_MS = 15 * 60_000;
