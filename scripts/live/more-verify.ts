@@ -434,13 +434,12 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
       const [job] = await started.finished;
       let state: string = job!.state;
       print(`job ${job!.id}: ${state}${job!.error ? ` - ${job!.error}` : ""}`);
-      let typed = "";
       if (area === "qos" && job!.state === "done") {
         const d = await keepOrRevert({
           db: deps.db,
           gate,
           jobId: job!.id,
-          ask: async (q, signal) => (typed = await ask(q, signal)),
+          ask,
           ...(step === "qos-off" && {
             noAnswer: "no answer keeps QoS off and stops writes (revert turns it back on)",
           }),
@@ -451,7 +450,7 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
         if (d.reverted || d.state === "reverted" || d.state === "expired") state = "reverted";
         if (d.problem) stop(d.problem);
         // The user's own setting: anything but Keep or a typed Revert is looked at first.
-        else if (watchedOwn && d.state !== "kept" && !/^\s*revert\s*$/i.test(typed)) {
+        else if (watchedOwn && d.state !== "kept" && d.reason !== "user") {
           stop("the change was not kept: check QoS in the Deco app");
         }
       }
