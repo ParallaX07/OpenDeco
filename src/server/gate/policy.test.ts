@@ -8,8 +8,9 @@ import { createGate, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
 import { GateRefusedError } from "./policy.ts";
 
-let cleanup: (() => void) | undefined;
-afterEach(() => cleanup?.());
+// Every one: a test may build several gates.
+const cleanups: (() => void)[] = [];
+afterEach(() => cleanups.splice(0).forEach((c) => c()));
 
 // A port that fails the test if anything reaches it.
 const touched: string[] = [];
@@ -26,7 +27,7 @@ function gateWith(
   } = {},
 ) {
   const t = makeTempDb();
-  cleanup = () => t.cleanup();
+  cleanups.push(() => t.cleanup());
   touched.length = 0;
   const gate = createGate({
     db: t.db,
