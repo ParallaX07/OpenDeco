@@ -1,3 +1,4 @@
+import { FormFooter } from "@/components/FormFooter";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   FIREWALL_PROTOCOLS,
@@ -9,18 +10,10 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { useIsDesktop } from "@/hooks/useIsDesktop";
+import { FormDialog } from "@/features/clients/dialogs";
 import { toastFirstFieldError } from "@/lib/forms";
 
 const EMPTY = { ip: "", port: undefined as unknown as number, protocol: "tcp", name: "" } as const;
@@ -93,11 +86,11 @@ function RuleForm({ onSubmit }: { onSubmit: (rule: FirewallRule) => void }) {
           The rule opens this port on that device to the internet over IPv6.
         </p>
       </FieldGroup>
-      <DialogFooter>
+      <FormFooter>
         <Button type="submit" size="pill" className="w-full sm:w-auto">
           Continue
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }
@@ -109,7 +102,6 @@ export function AddRuleFlow(p: {
   pending: boolean;
   onConfirm: (rule: FirewallRule, confirm: string) => void;
 }) {
-  const desktop = useIsDesktop();
   const [rule, setRule] = useState<FirewallRule | null>(null);
   const close = () => {
     setRule(null);
@@ -117,23 +109,13 @@ export function AddRuleFlow(p: {
   };
   return (
     <>
-      {desktop ? (
-        <Dialog open={p.open && !rule} onOpenChange={(o) => !o && close()}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add a firewall rule</DialogTitle>
-            </DialogHeader>
-            <RuleForm onSubmit={setRule} />
-          </DialogContent>
-        </Dialog>
-      ) : (
-        <Sheet open={p.open && !rule} onOpenChange={(o) => !o && close()}>
-          <SheetContent>
-            <SheetTitle>Add a firewall rule</SheetTitle>
-            <RuleForm onSubmit={setRule} />
-          </SheetContent>
-        </Sheet>
-      )}
+      <FormDialog
+        open={p.open && !rule}
+        onOpenChange={(o) => !o && close()}
+        title="Add a firewall rule"
+      >
+        <RuleForm onSubmit={setRule} />
+      </FormDialog>
       <TypedConfirmDialog
         open={rule !== null}
         onOpenChange={(o) => !o && close()}

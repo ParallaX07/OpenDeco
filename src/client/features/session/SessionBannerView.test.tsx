@@ -139,12 +139,12 @@ describe("SessionBannerView", () => {
     expect(heights).toEqual([true, true, true]);
   });
 
-  it("lists every notice in the detail overlay when expanded", () => {
+  it("lists every notice in the detail overlay when expanded", async () => {
     setup({
       expanded: true,
       status: makeStatus({ deco: { readOnly: true, readOnlyReason: "firmware changed" } }),
     });
-    const detail = screen.getByTestId("session-banner-detail");
+    const detail = await screen.findByTestId("session-banner-detail");
     expect(detail.textContent).toContain("Read-only: firmware changed");
     expect(detail.textContent).toContain("Connected");
   });
@@ -158,14 +158,14 @@ describe("SessionBannerView", () => {
     expect(onAction).toHaveBeenCalledWith("release", "state");
   });
 
-  it("the detail overlay carries each notice's own action", () => {
+  it("the detail overlay carries each notice's own action", async () => {
     const { onAction } = setup({
       expanded: true,
       status: makeStatus({
         writesStopped: { reason: "verify failed", jobId: 3, at: 1 },
       }),
     });
-    const detail = screen.getByTestId("session-banner-detail");
+    const detail = await screen.findByTestId("session-banner-detail");
     // Banner: Clear (top notice). Overlay: Release for the connected state.
     fireEvent.click(
       Array.from(detail.querySelectorAll("button")).find(

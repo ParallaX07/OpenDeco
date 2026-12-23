@@ -1,51 +1,16 @@
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useIsDesktop } from "@/hooks/useIsDesktop";
+// The dialog containers. Their chunk (Base UI dialog and sheet) loads apart from
+// the screens that use them; see lib/lazy.
+import { lazyDialog } from "@/lib/lazy";
 
-// A form container: a bottom/side sheet on phones, a dialog from lg up.
-export function FormDialog(p: {
+export type FormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
   children: React.ReactNode;
-}) {
-  const desktop = useIsDesktop();
-  return desktop ? (
-    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{p.title}</DialogTitle>
-          {p.description ? <DialogDescription>{p.description}</DialogDescription> : null}
-        </DialogHeader>
-        {p.children}
-      </DialogContent>
-    </Dialog>
-  ) : (
-    <Sheet open={p.open} onOpenChange={p.onOpenChange}>
-      <SheetContent>
-        <SheetTitle>{p.title}</SheetTitle>
-        {p.description ? (
-          <SheetDescription className="text-[13px] text-ink-muted">
-            {p.description}
-          </SheetDescription>
-        ) : null}
-        {p.children}
-      </SheetContent>
-    </Sheet>
-  );
-}
+};
 
-// A plain yes/no confirmation (the typed word is for disruptive writes only).
-export function ConfirmDialog(p: {
+export type ConfirmDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -54,28 +19,14 @@ export function ConfirmDialog(p: {
   danger?: boolean;
   pending?: boolean;
   onConfirm: () => void;
-}) {
-  return (
-    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{p.title}</DialogTitle>
-          <DialogDescription render={<div />}>{p.description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="secondary" size="pill" onClick={() => p.onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            size="pill"
-            className={p.danger ? "bg-danger text-brand-fg hover:bg-danger/90" : undefined}
-            disabled={p.pending}
-            onClick={p.onConfirm}
-          >
-            {p.confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+};
+
+// A form container: a bottom/side sheet on phones, a dialog from lg up.
+export const FormDialog = lazyDialog<FormDialogProps>(() =>
+  import("./dialogsContent").then((m) => m.FormDialogContent),
+);
+
+// A plain yes/no confirmation (the typed word is for disruptive writes only).
+export const ConfirmDialog = lazyDialog<ConfirmDialogProps>(() =>
+  import("./dialogsContent").then((m) => m.ConfirmDialogContent),
+);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ClientDetailView } from "@shared/schemas/clients";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
 import { ClientActionsView, type ClientActionHandlers } from "./ClientActions";
@@ -105,11 +105,8 @@ describe("ClientActionsView", () => {
     view(detail(), on);
     fireEvent.click(btn(/^Block$/));
     expect(on.block).not.toHaveBeenCalled();
-    fireEvent.click(
-      await screen
-        .findByRole("button", { name: "Block", description: undefined })
-        .then(() => screen.getAllByRole("button", { name: "Block" }).at(-1)!),
-    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Block" }));
     expect(on.block).toHaveBeenCalledOnce();
   });
 

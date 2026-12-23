@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CLEAR_WRITES_CONFIRM } from "@shared/schemas/status";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { TypedConfirmDialog } from "./TypedConfirmDialog";
+import { TypedConfirmDialogContent as TypedConfirmDialog } from "./TypedConfirmDialogContent";
 
 afterEach(cleanup);
 

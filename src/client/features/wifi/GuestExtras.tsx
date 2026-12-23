@@ -11,19 +11,12 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { toastFirstFieldError } from "@/lib/forms";
 import { Card, ChoiceRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
+import { ConfirmDialog } from "../clients/dialogs";
 import { EditPanel } from "./parts";
 import { useSaveGuestLimit, useSaveLocalAccess } from "./useWifi";
 
@@ -145,31 +138,22 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
       {!guestOn && view.verified.guestAccess && view.guest.accessDiffers && (
         <p className="px-1 text-[13px] text-ink-muted">{GUEST_ACCESS_DIFFERS_REASON}.</p>
       )}
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Allow Local Access?</DialogTitle>
-            <DialogDescription>
-              Every guest will be able to reach your home network, including the Deco and the
-              computer this panel runs on.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button size="pill" variant="secondary" onClick={() => setAsking(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="pill"
-              onClick={() => {
-                setAsking(false);
-                access.mutate({ localAccess: true, acknowledged: true });
-              }}
-            >
-              Allow
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Allow Local Access?"
+        description={
+          <p>
+            Every guest will be able to reach your home network, including the Deco and the computer
+            this panel runs on.
+          </p>
+        }
+        confirmLabel="Allow"
+        onConfirm={() => {
+          setAsking(false);
+          access.mutate({ localAccess: true, acknowledged: true });
+        }}
+      />
       {limit && (
         <EditPanel open={editing} onOpenChange={setEditing} title="Bandwidth Limit">
           <LimitForm

@@ -12,7 +12,7 @@ import {
 } from "@shared/schemas/schedules";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -178,7 +178,7 @@ export function ScheduleForm(p: {
           ? " This schedule is off and saving keeps it off; its switch in the list turns it on."
           : ""}
       </p>
-      <DialogFooter>
+      <FormFooter>
         {p.onDelete ? (
           <Button
             type="button"
@@ -193,7 +193,7 @@ export function ScheduleForm(p: {
         <Button type="submit" size="pill" disabled={p.pending || !areaOn}>
           Save
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }

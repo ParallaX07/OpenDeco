@@ -1,10 +1,18 @@
 import type { Status } from "@shared/schemas/status";
+import { lazy, Suspense, useState } from "react";
 import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "cn";
+import { NoticeTrigger } from "./NoticeTrigger";
+import { preloadOnInput } from "@/lib/lazy";
 import { buildNotices, type Notice, type NoticeAction, type NoticeSeverity } from "./notices";
+
+// The popover (and its positioning library) loads when first opened; the same
+// button stands in until then.
+const loadPopover = () => import("./NoticePopover");
+const NoticePopover = lazy(loadPopover);
+preloadOnInput(loadPopover);
 
 // One line, fixed height: nothing below it moves when the state changes.
 export const BANNER_HEIGHT = "h-12";
@@ -39,6 +47,9 @@ export type SessionBannerViewProps = {
 };
 
 export function SessionBannerView(p: SessionBannerViewProps) {
+  // Stays mounted once opened, so closing behaves as usual.
+  const [opened, setOpened] = useState(p.expanded);
+  if (p.expanded && !opened) setOpened(true);
   const frame = cn("relative flex items-center gap-2 rounded-xl bg-surface px-3", BANNER_HEIGHT);
 
   if (!p.status) {
@@ -89,46 +100,54 @@ export function SessionBannerView(p: SessionBannerViewProps) {
   return (
     <div data-testid="session-banner" className={frame} role="status">
       <Icon className={cn("size-5 shrink-0", cls)} aria-hidden />
-      <Popover open={p.expanded} onOpenChange={(o) => o !== p.expanded && p.onToggleExpanded()}>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
+      {opened ? (
+        <Suspense
+          fallback={
+            <NoticeTrigger
               title={primary.text}
-              className="min-h-11 min-w-0 flex-1 justify-start truncate text-left font-normal"
+              extra={extra}
+              aria-haspopup="dialog"
+              aria-expanded={p.expanded}
+              onClick={p.onToggleExpanded}
             />
           }
         >
-          {primary.text}
-          {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          sideOffset={8}
-          data-testid="session-banner-detail"
-          className="w-[min(40rem,calc(100vw-2rem))] gap-0 rounded-2xl border border-line bg-surface p-3 shadow-lg"
-        >
-          <ul className="flex flex-col gap-3">
-            {notices.map((n) => {
-              const I = ICON[n.severity];
-              return (
-                <li key={n.key} className="flex items-start gap-2 text-sm">
-                  <I.Icon className={cn("mt-0.5 size-4 shrink-0", I.cls)} aria-hidden />
-                  <span className="min-w-0 break-words">
-                    {n.text}
-                    {n.detail && (
-                      <span className="block text-[13px] text-ink-muted">{n.detail}</span>
-                    )}
-                  </span>
-                  {n.action && n !== actionNotice ? (
-                    <span className="ml-auto">{actionButton(n, false)}</span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </PopoverContent>
-      </Popover>
+          <NoticePopover
+            open={p.expanded}
+            onToggle={p.onToggleExpanded}
+            title={primary.text}
+            extra={extra}
+          >
+            <ul className="flex flex-col gap-3">
+              {notices.map((n) => {
+                const I = ICON[n.severity];
+                return (
+                  <li key={n.key} className="flex items-start gap-2 text-sm">
+                    <I.Icon className={cn("mt-0.5 size-4 shrink-0", I.cls)} aria-hidden />
+                    <span className="min-w-0 break-words">
+                      {n.text}
+                      {n.detail && (
+                        <span className="block text-[13px] text-ink-muted">{n.detail}</span>
+                      )}
+                    </span>
+                    {n.action && n !== actionNotice ? (
+                      <span className="ml-auto">{actionButton(n, false)}</span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </NoticePopover>
+        </Suspense>
+      ) : (
+        <NoticeTrigger
+          title={primary.text}
+          extra={extra}
+          aria-haspopup="dialog"
+          aria-expanded={p.expanded}
+          onClick={p.onToggleExpanded}
+        />
+      )}
       {actionNotice && actionButton(actionNotice, true)}
     </div>
   );

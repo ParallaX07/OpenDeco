@@ -5,10 +5,8 @@ import {
   FieldLabel,
   FieldTitle,
 } from "@/components/ui/field";
+import { FormDialog } from "@/features/clients/dialogs";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { useIsDesktop } from "@/hooks/useIsDesktop";
 
 export type Option<T extends string> = {
   value: T;
@@ -62,33 +60,17 @@ export function OptionPicker<T extends string>(p: {
   value: T;
   onSelect: (v: T) => void;
 }) {
-  const desktop = useIsDesktop();
-  const list = (
-    <RadioList
-      options={p.options}
-      value={p.value}
-      label={p.title}
-      onSelect={(v) => {
-        p.onSelect(v);
-        p.onOpenChange(false);
-      }}
-    />
-  );
-  return desktop ? (
-    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{p.title}</DialogTitle>
-        </DialogHeader>
-        {list}
-      </DialogContent>
-    </Dialog>
-  ) : (
-    <Sheet open={p.open} onOpenChange={p.onOpenChange}>
-      <SheetContent>
-        <SheetTitle>{p.title}</SheetTitle>
-        {list}
-      </SheetContent>
-    </Sheet>
+  return (
+    <FormDialog open={p.open} onOpenChange={p.onOpenChange} title={p.title}>
+      <RadioList
+        options={p.options}
+        value={p.value}
+        label={p.title}
+        onSelect={(v) => {
+          p.onSelect(v);
+          p.onOpenChange(false);
+        }}
+      />
+    </FormDialog>
   );
 }

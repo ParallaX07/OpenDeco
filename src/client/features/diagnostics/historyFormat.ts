@@ -1,4 +1,5 @@
-import type { HistoryOutage, HistoryStat } from "@shared/schemas/diagnostics";
+import type { HistoryOutage, HistoryStat, HistoryTarget } from "@shared/schemas/diagnostics";
+import { formatClock, formatDate } from "@/lib/format";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -52,3 +53,14 @@ export function gapBands(gaps: { from: number; to: number }[], from: number, to:
     to,
   );
 }
+
+export const TARGET_LABEL: Record<HistoryTarget, string> = {
+  deco: "Deco",
+  gateway: "ISP gateway",
+  dns: "DNS",
+  v4: "Internet (IPv4)",
+  v6: "Internet (IPv6)",
+};
+
+// "21 Dec 2026, 14:05", in the browser's time zone.
+export const formatDateTime = (ms: number) => `${formatDate(ms)}, ${formatClock(ms)}`;

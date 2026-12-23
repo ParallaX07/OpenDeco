@@ -20,7 +20,7 @@ import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
@@ -102,11 +102,11 @@ function BandwidthEdit(p: { bandwidth: Bandwidth; onSubmit: (v: BandwidthForm) =
             }
           }}
         />
-        <DialogFooter>
+        <FormFooter>
           <Button type="submit" size="pill" className="w-full sm:w-auto">
             Save
           </Button>
-        </DialogFooter>
+        </FormFooter>
       </FieldGroup>
     </form>
   );

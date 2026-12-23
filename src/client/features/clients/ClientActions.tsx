@@ -13,7 +13,7 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
@@ -65,11 +65,11 @@ function RenameForm(p: { current: string; onSubmit: (name: string) => void }) {
         <FieldLabel htmlFor="rename-name">Name on the Deco</FieldLabel>
         <Input id="rename-name" className="h-11" autoComplete="off" {...f.register("name")} />
       </Field>
-      <DialogFooter>
+      <FormFooter>
         <Button type="submit" size="pill" className="w-full sm:w-auto">
           Rename
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }

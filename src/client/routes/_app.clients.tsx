@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Ban, ListChecks } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { z } from "zod";
 import { TabTitle } from "@/components/PageHeader";
 import { Freshness } from "@/components/Freshness";
@@ -9,14 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BulkBar } from "@/features/clients/BulkBar";
-import { ClientDetail } from "@/features/clients/ClientDetail";
 import { ClientList } from "@/features/clients/ClientList";
 import { ClearAll, IsolationCard } from "@/features/clients/IsolationCard";
 import { useClients } from "@/hooks/useNetwork";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
+import { BulkBar, ClientDetail, ClientSheet } from "@/features/clients/lazyParts";
 
 // ?mac= selects a client, so the detail is linkable and survives a reload.
 export const Route = createFileRoute("/_app/clients")({
@@ -96,10 +94,12 @@ function Clients() {
                 picking={picked ? { picked, toggle } : undefined}
               />
               {picked ? (
-                <BulkBar
-                  picked={data.clients.filter((c) => picked.has(c.mac))}
-                  onDone={() => setPicked(null)}
-                />
+                <Suspense fallback={null}>
+                  <BulkBar
+                    picked={data.clients.filter((c) => picked.has(c.mac))}
+                    onDone={() => setPicked(null)}
+                  />
+                </Suspense>
               ) : (
                 <IsolationCard />
               )}
@@ -112,7 +112,9 @@ function Clients() {
           <Card role="complementary" aria-label="Client detail" className="min-h-80">
             <CardContent>
               {selected ? (
-                <ClientDetail key={selected.mac} client={selected} />
+                <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+                  <ClientDetail key={selected.mac} client={selected} />
+                </Suspense>
               ) : (
                 <Empty className="py-10">
                   <EmptyDescription className="text-ink-muted">
@@ -123,12 +125,11 @@ function Clients() {
             </CardContent>
           </Card>
         ) : (
-          <Sheet open={selected !== undefined} onOpenChange={(open) => !open && close()}>
-            <SheetContent>
-              <SheetTitle className="sr-only">Client detail</SheetTitle>
-              {selected ? <ClientDetail key={selected.mac} client={selected} /> : null}
-            </SheetContent>
-          </Sheet>
+          <ClientSheet
+            open={selected !== undefined}
+            onOpenChange={(open) => !open && close()}
+            client={selected}
+          />
         )}
       </div>
     </div>

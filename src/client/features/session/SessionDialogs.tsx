@@ -2,8 +2,13 @@ import { ACCEPT_HOST_KEY_CONFIRM, CLEAR_WRITES_CONFIRM } from "@shared/schemas/s
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { useSessionActions } from "@/hooks/useSessionActions";
 import { useStatus } from "@/hooks/useStatus";
+import { lazyDialog } from "@/lib/lazy";
 import { useUiStore } from "@/stores/ui";
-import { UnlockLoginDialog } from "./UnlockLoginDialog";
+import type { UnlockLoginDialogProps } from "./UnlockLoginDialog";
+
+const UnlockLoginDialog = lazyDialog<UnlockLoginDialogProps>(() =>
+  import("./UnlockLoginDialog").then((m) => m.UnlockLoginDialog),
+);
 
 // The three dialogs the banner opens. Mounted once in the app frame.
 export function SessionDialogs() {

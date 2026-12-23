@@ -11,7 +11,7 @@ import { useForm, type FieldErrors } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useWritesOn } from "@/hooks/useWritesOn";
@@ -83,11 +83,11 @@ export function RenameRows(p: {
           </Field>
         ))}
       </Rows>
-      <DialogFooter>
+      <FormFooter>
         <Button type="submit" size="pill" className="w-full sm:w-auto">
           Rename
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }
@@ -125,11 +125,11 @@ export function ReserveRows(p: {
           </Field>
         ))}
       </Rows>
-      <DialogFooter>
+      <FormFooter>
         <Button type="submit" size="pill" className="w-full sm:w-auto">
           Reserve {p.clients.length}
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }

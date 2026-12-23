@@ -1,5 +1,6 @@
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
+import { FAST_POLL_MS } from "@shared/cadence";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
@@ -13,7 +14,10 @@ initTheme();
 
 // Failed actions become toasts (a 429 says when to retry). A mutation that
 // shows its own error sets meta.handled.
+// staleTime: a screen change within one fast poll shows what is cached instead of
+// asking again. Refetch intervals and invalidations are not affected by it.
 const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: FAST_POLL_MS } },
   mutationCache: new MutationCache({
     onError: (err, _vars, _ctx, mutation) => {
       if (mutation.meta?.handled) return;
@@ -25,7 +29,10 @@ const queryClient = new QueryClient({
   }),
 });
 
-const router = createRouter({ routeTree, context: { queryClient } });
+// Hovering, focusing or touching a link fetches its chunks. No route has a data
+// loader, so a preload never reaches the Deco (/_app only asks the panel who is
+// signed in).
+const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: "intent" });
 
 // A 401 from any call: forget cached data and go to /login.
 setUnauthorizedHandler(() => {

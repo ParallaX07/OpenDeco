@@ -24,7 +24,7 @@ import { Controller, useForm } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { OptionPicker, RadioList } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, SwitchRow } from "@/features/ipv6/rows";
@@ -139,7 +139,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
           </div>
         )}
       />
-      <DialogFooter>
+      <FormFooter>
         <Button
           type="submit"
           size="pill"
@@ -148,7 +148,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
         >
           Save
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }

@@ -11,7 +11,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { DialogFooter } from "@/components/ui/dialog";
+import { FormFooter } from "@/components/FormFooter";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -110,11 +110,11 @@ function RuleForm(p: {
           </FieldDescription>
         </Field>
       </FieldGroup>
-      <DialogFooter>
+      <FormFooter>
         <Button type="submit" size="pill" className="w-full sm:w-auto" disabled={p.pending}>
           {r ? "Save" : "Add"}
         </Button>
-      </DialogFooter>
+      </FormFooter>
     </form>
   );
 }

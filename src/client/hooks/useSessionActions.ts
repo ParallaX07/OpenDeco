@@ -20,6 +20,8 @@ export function useSessionActions() {
   const refresh = (message: string) => () => {
     toast.success(message);
     // The data views may have been served stale while the session was unusable.
+    // Everything else is only marked stale, so its next screen asks again.
+    void qc.invalidateQueries({ refetchType: "none" });
     return Promise.all(SESSION_REFRESH_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
   };
   const post = (path: string, body?: unknown) => api(path, okSchema, { method: "POST", body });

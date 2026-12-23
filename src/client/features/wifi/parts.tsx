@@ -1,42 +1,16 @@
 import { Eye, EyeOff } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
+import { lazy, Suspense } from "react";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Item, ItemActions, ItemTitle } from "@/components/ui/item";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { wifiQrString } from "@/lib/wifi";
+import { FormDialog } from "../clients/dialogs";
 import { useWifiPasswords } from "./useWifi";
 
 // A bottom sheet on phones, a dialog from lg up.
-export function EditPanel(p: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  children: React.ReactNode;
-}) {
-  const desktop = useIsDesktop();
-  return desktop ? (
-    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{p.title}</DialogTitle>
-        </DialogHeader>
-        {p.children}
-      </DialogContent>
-    </Dialog>
-  ) : (
-    <Sheet open={p.open} onOpenChange={p.onOpenChange}>
-      <SheetContent>
-        <SheetTitle>{p.title}</SheetTitle>
-        {p.children}
-      </SheetContent>
-    </Sheet>
-  );
-}
+export const EditPanel = FormDialog;
 
 // Segmented single-choice control (shadcn ToggleGroup) for short option lists.
 export function Segmented<T extends string | number>(p: {
@@ -109,6 +83,9 @@ export function PasswordRow(p: {
 }
 
 const QR_SIZE = 176;
+const qrSkeleton = <Skeleton className="rounded-xl" style={{ width: QR_SIZE, height: QR_SIZE }} />;
+const loadQr = () => import("qrcode.react").then((m) => ({ default: m.QRCodeSVG }));
+const QRCodeSVG = lazy(loadQr);
 
 function QrPreview(p: { ssid: string; password?: string; hidden: boolean }) {
   // The password only comes from the server when the user did not just type one.
@@ -118,16 +95,18 @@ function QrPreview(p: { ssid: string; password?: string; hidden: boolean }) {
   return (
     <div className="flex flex-col items-center gap-2">
       {ready ? (
-        <QRCodeSVG
-          value={wifiQrString({ ssid: p.ssid, password, hidden: p.hidden })}
-          size={QR_SIZE}
-          marginSize={2}
-          level="M"
-          title="Wi-Fi QR code"
-          className="rounded-xl [&>path:first-child]:fill-qr-bg [&>path:last-child]:fill-qr-fg"
-        />
+        <Suspense fallback={qrSkeleton}>
+          <QRCodeSVG
+            value={wifiQrString({ ssid: p.ssid, password, hidden: p.hidden })}
+            size={QR_SIZE}
+            marginSize={2}
+            level="M"
+            title="Wi-Fi QR code"
+            className="rounded-xl [&>path:first-child]:fill-qr-bg [&>path:last-child]:fill-qr-fg"
+          />
+        </Suspense>
       ) : (
-        <Skeleton className="rounded-xl" style={{ width: QR_SIZE, height: QR_SIZE }} />
+        qrSkeleton
       )}
       <p className="text-center text-[13px] text-ink-muted">
         {ready || !pw.isError
