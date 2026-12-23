@@ -397,6 +397,13 @@ const values = {
   // month of samples (43k) is cleared in under a minute.
   retentionBatchRows: 1000,
   retentionBatchGapMs: SECOND,
+  // --- Backups (backup.ts) ---
+  // Nightly, at this local time of the server's TZ.
+  backupHour: 3,
+  backupMinute: 30,
+  // Newest files kept of each kind (.sqlite and .json). ceiling: two weeks of nights, each
+  // copy as big as the database; raise it if a mistake can go unnoticed for longer.
+  backupKeep: 14,
   // --- Panel schedules (features/schedules) ---
   // How often the runner looks for due schedules. A run starts at most this late.
   scheduleTickMs: 15 * SECOND,

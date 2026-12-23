@@ -1,0 +1,117 @@
+// Nightly copies of the database and, beside each, the newest stored router reads as JSON:
+// a reference for putting settings back by hand. Nothing here is ever sent to the router.
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import type { Db } from "./db/client.ts";
+import { limits } from "./limits.ts";
+import { log } from "./log.ts";
+import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+// Local date of the server's TZ.
+const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const KINDS = [/^deco-panel-\d{4}-\d{2}-\d{2}\.sqlite$/, /^snapshot-\d{4}-\d{2}-\d{2}\.json$/];
+
+const sqliteFile = (dir: string, now: Date) => join(dir, `deco-panel-${day(now)}.sqlite`);
+
+function snapshotJson(db: Db, now: Date): string {
+  const reads = snapshotsRepo.latestPerRead(db);
+  const newest = reads.reduce<(typeof reads)[number] | undefined>(
+    (a, b) => (a && a.readAt >= b.readAt ? a : b),
+    undefined,
+  );
+  return JSON.stringify(
+    {
+      exportedAt: now.toISOString(),
+      firmware: newest?.firmware ?? null,
+      note: "reference only; never sent to the router",
+      reads: reads.map(({ name, opcode, readAt, firmware, json }) => ({
+        name,
+        opcode,
+        readAt: new Date(readAt).toISOString(),
+        firmware,
+        result: json,
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+// Keeps the newest backupKeep of each kind. Other files in the folder are left alone.
+function prune(dir: string): void {
+  const names = readdirSync(dir);
+  for (const kind of KINDS) {
+    // The date in the name sorts as text.
+    const old = names.filter((n) => kind.test(n)).sort();
+    for (const name of old.slice(0, -limits.backupKeep)) rmSync(join(dir, name));
+  }
+}
+
+// Never throws: a failed backup is logged and the next night tries again.
+export async function runBackup(db: Db, dir: string, now = new Date()): Promise<void> {
+  const json = join(dir, `snapshot-${day(now)}.json`);
+  const sqlite = sqliteFile(dir, now);
+  // Written beside the target and renamed, so a file with a final name is always whole.
+  const jsonTmp = `${json}.tmp`;
+  const sqliteTmp = `${sqlite}.tmp`;
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    for (const tmp of [jsonTmp, sqliteTmp]) rmSync(tmp, { force: true });
+    writeFileSync(jsonTmp, snapshotJson(db, now), { mode: 0o600 });
+    renameSync(jsonTmp, json);
+    // The .sqlite goes last: its presence is what says today's backup is done.
+    await db.$client.backup(sqliteTmp);
+    chmodSync(sqliteTmp, 0o600);
+    renameSync(sqliteTmp, sqlite);
+    prune(dir);
+    log.info("backup written", sqlite);
+  } catch (err) {
+    log.error("backup failed", err);
+    for (const tmp of [jsonTmp, sqliteTmp]) rmSync(tmp, { force: true, recursive: true });
+  }
+}
+
+// The next backupHour:backupMinute after `now`, on the local clock. Worked out from the
+// calendar each time, so a DST change does not shift it.
+export function nextBackupAt(now: Date): Date {
+  const at = (days: number) =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + days,
+      limits.backupHour,
+      limits.backupMinute,
+    );
+  const today = at(0);
+  return today > now ? today : at(1);
+}
+
+// Backs up now if today's copy is missing, then every night. Returns the stop function.
+export function startBackups(db: Db, dir: string, clock = () => new Date()): () => void {
+  let timer: NodeJS.Timeout;
+  const schedule = () => {
+    const now = clock();
+    timer = setTimeout(
+      () => {
+        void runBackup(db, dir, clock());
+        schedule();
+      },
+      nextBackupAt(now).getTime() - now.getTime(),
+    );
+    timer.unref();
+  };
+  if (!existsSync(sqliteFile(dir, clock()))) void runBackup(db, dir, clock());
+  schedule();
+  return () => clearTimeout(timer);
+}

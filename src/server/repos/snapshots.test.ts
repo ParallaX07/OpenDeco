@@ -22,6 +22,25 @@ describe("snapshotsRepo", () => {
     expect(JSON.stringify(raw)).not.toContain("pw-secret-1");
   });
 
+  it("returns the newest snapshot of every read, by name", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const row = (opcode: number, name: string, readAt: number) => ({
+      opcode,
+      name,
+      json: { readAt },
+      readAt,
+      firmware: null,
+    });
+    snapshotsRepo.insert(t.db, row(2, "B_GET", 30));
+    snapshotsRepo.insert(t.db, row(2, "B_GET", 20));
+    snapshotsRepo.insert(t.db, row(1, "A_GET", 10));
+    expect(snapshotsRepo.latestPerRead(t.db).map((r) => [r.name, r.readAt])).toEqual([
+      ["A_GET", 10],
+      ["B_GET", 30],
+    ]);
+  });
+
   it("stores a read as JSON and returns the newest per opcode", () => {
     const t = makeTempDb();
     cleanup = () => t.cleanup();

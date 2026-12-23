@@ -65,6 +65,16 @@ export const snapshotsRepo = {
       .find((row) => keep(row.json));
   },
 
+  // The newest snapshot of every read ever stored, by name.
+  latestPerRead(db: Db): SnapshotRow[] {
+    return db
+      .selectDistinct({ opcode: snapshots.opcode })
+      .from(snapshots)
+      .all()
+      .map(({ opcode }) => snapshotsRepo.latest(db, opcode)!)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+
   list(db: Db, opcode: number): SnapshotRow[] {
     return db
       .select()
