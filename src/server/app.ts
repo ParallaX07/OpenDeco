@@ -1,11 +1,12 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
+import { compress } from "hono/compress";
 import { auditListSchema, jobViewSchema, revertRequestSchema } from "../shared/schemas/jobs.ts";
 import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
-import { createReads, type Reads, type ReadsPort } from "./features/reads.ts";
+import { createReads, unsettledWrites, type Reads, type ReadsPort } from "./features/reads.ts";
 import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
@@ -84,6 +85,15 @@ export type AppOptions = {
 export function createApp(env: Env, options: AppOptions = {}) {
   const app = new Hono();
 
+  // API replies only when large; the web app's files are compressed where they are served.
+  // compress() judges size by Content-Length, which c.json() does not set, so it is set here.
+  app.use("/api/*", compress({ threshold: limits.apiCompressMinBytes }), async (c, next) => {
+    await next();
+    const body = await c.res.arrayBuffer();
+    c.res = new Response(body, c.res);
+    c.res.headers.set("Content-Length", String(body.byteLength));
+  });
+
   // The API is live data: never let a browser or proxy reuse an answer.
   app.use("/api/*", async (c, next) => {
     await next();
@@ -113,7 +123,12 @@ export function createApp(env: Env, options: AppOptions = {}) {
   if (db && options.port && options.session) {
     const reads =
       options.reads ??
-      createReads({ port: options.port as ReadsPort, session: options.session, now });
+      createReads({
+        port: options.port as ReadsPort,
+        session: options.session,
+        now,
+        unsettled: unsettledWrites(db),
+      });
     // The ARP lookup only pairs with the real socket address; injected ones are fakes.
     const neighbourMac = options.neighbourMac ?? (options.requestIp ? undefined : arpNeighbourMac);
     mountReadRoutes(app, reads, db, options.hostIdentity, options.requestIp, neighbourMac);
@@ -290,7 +305,21 @@ export function createApp(env: Env, options: AppOptions = {}) {
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
   if (options.clientDir) {
-    app.use("*", serveStatic({ root: options.clientDir }));
+    // Files under /assets/ are named by their content. index.html names them, so it is
+    // checked every time, also when it answers for a missing asset.
+    app.use("*", async (c, next) => {
+      await next();
+      if (!c.res.ok) return;
+      if (c.res.headers.get("Content-Type")?.startsWith("text/html")) {
+        c.header("Cache-Control", "no-cache");
+      } else if (c.req.path.startsWith("/assets/")) {
+        c.header("Cache-Control", "public, max-age=31536000, immutable");
+      }
+    });
+    app.use("*", compress());
+    // build:server leaves a .gz beside each script and stylesheet; anything without one is
+    // gzipped on the way out.
+    app.use("*", serveStatic({ root: options.clientDir, precompressed: true }));
     // SPA fallback: any other GET gets the app shell, the router takes over.
     app.get("*", serveStatic({ root: options.clientDir, path: "index.html" }));
   }

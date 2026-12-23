@@ -12,7 +12,7 @@ import {
   jobStartedSchema,
 } from "../../../shared/schemas/ipv6.ts";
 import type { Gate } from "../../gate/jobs.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import { addRule, loadFirewall, loadIpv6, removeRule, saveSettings, type Started } from "./ipv6.ts";
 
 export function mountIpv6Routes(
@@ -51,10 +51,14 @@ export function mountIpv6Routes(
   }
 
   app.get("/api/ipv6", (c) =>
-    respond(c, async () => c.json(ipv6ViewSchema.parse(await loadIpv6(deps.reads, deps.lastOn)))),
+    respond(c, async () =>
+      c.json(ipv6ViewSchema.parse(await loadIpv6(forScreen(deps.reads), deps.lastOn))),
+    ),
   );
   app.get("/api/ipv6/firewall", (c) =>
-    respond(c, async () => c.json(firewallViewSchema.parse(await loadFirewall(deps.reads)))),
+    respond(c, async () =>
+      c.json(firewallViewSchema.parse(await loadFirewall(forScreen(deps.reads)))),
+    ),
   );
   app.post("/api/ipv6/settings", (c) =>
     post(c, ipv6SaveRequestSchema, (req) => saveSettings(deps, req)),

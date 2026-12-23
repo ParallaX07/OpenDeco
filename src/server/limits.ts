@@ -32,6 +32,12 @@ const values = {
   // requests meanwhile get the last cached value (stale) or a 503.
   // ceiling: 10 s, shorter than the fast loop so a blip heals within one poll.
   readFailureBackoffMs: 10 * SECOND,
+  // A screen request may be answered with an expired read (marked stale) while it is read
+  // again, up to this long after it was read; older ones wait for the Deco.
+  // ceiling: 10 min, two slow windows: long enough to cover a short pause, short enough that
+  // what is shown (with its time) is still roughly the network. Never applies to writes,
+  // and not while one is unsettled.
+  staleServeMaxMs: 10 * MINUTE,
   // A feature read slower than this (queue wait + login + reply) is logged with
   // its time, to find what makes a screen slow. Logging only, no behaviour.
   slowReadLogMs: 1 * SECOND,
@@ -109,6 +115,10 @@ const values = {
   // Rows `GET /api/audit` returns at most (newest first).
   // ceiling: one screen of history; page by `before` id if more is needed.
   auditListMax: 100,
+  // Smallest /api reply that is gzipped (bytes). ceiling: 4 KB, a few packets on a LAN. Each
+  // compression allocates a zlib stream: compressing every reply took idle RSS after a load
+  // test from 140 to 160 MB (budget 150). Revisit if larger lists become common enough to move it again.
+  apiCompressMinBytes: 4 * 1024,
   // Longest error text kept on a job row. ceiling: 500 chars bounds the row and
   // the API view; raise it if real router errors are cut off.
   jobErrorMaxChars: 500,
@@ -369,6 +379,11 @@ const values = {
   writeJobRetentionMs: 90 * DAY,
   // How often the retention sweep runs (also once at start).
   retentionSweepMs: 6 * 60 * MINUTE,
+  // Most rows one sweep deletes per table, and the pause before the next batch when more are
+  // left. SQLite runs on the server's only thread. ceiling: 1000 rows is a few ms; a full
+  // month of samples (43k) is cleared in under a minute.
+  retentionBatchRows: 1000,
+  retentionBatchGapMs: SECOND,
   // --- Panel schedules (features/schedules) ---
   // How often the runner looks for due schedules. A run starts at most this late.
   scheduleTickMs: 15 * SECOND,

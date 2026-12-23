@@ -7,13 +7,17 @@ import {
   optimizeRequestSchema,
   scanResponseSchema,
 } from "../../../shared/schemas/optimization.ts";
-import { ReadsUnavailableError, unavailableBody } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody } from "../reads.ts";
 import { loadOptimization, optimize, scan, type Deps } from "./optimization.ts";
 
 export function mountOptimizationRoutes(app: Hono, deps: Deps): void {
   app.get("/api/optimization", async (c) => {
     try {
-      return c.json(optimizationViewSchema.parse(await loadOptimization(deps)));
+      return c.json(
+        optimizationViewSchema.parse(
+          await loadOptimization({ ...deps, reads: forScreen(deps.reads) }),
+        ),
+      );
     } catch (err) {
       if (err instanceof ReadsUnavailableError) return c.json(unavailableBody(err), 503);
       throw err;

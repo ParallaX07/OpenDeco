@@ -8,7 +8,7 @@ import { withReadCache } from "./deco/cachedPort.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { createRouter, type Router } from "./deco/router.ts";
 import type { Env } from "./env.ts";
-import { createReads, type Reads } from "./features/reads.ts";
+import { createReads, unsettledWrites, type Reads } from "./features/reads.ts";
 import {
   runConnectivityCheck,
   type DiagnosticsProbe,
@@ -121,7 +121,12 @@ export async function createWiring(env: Env, db: Db): Promise<Wiring> {
   });
   // A restart mid-job finishes at the verify step before anything new is written.
   void gate.resume().catch((err) => log.error("resuming write jobs failed", err));
-  const reads = createReads({ port, session: router.session, now: Date.now });
+  const reads = createReads({
+    port,
+    session: router.session,
+    now: Date.now,
+    unsettled: unsettledWrites(db, () => lockout.locked() || gate.holdsReads() || gate.undoing()),
+  });
   // Start the ICMP self-test now so the first run does not wait for it.
   void probe.icmpMode();
   const targets = {

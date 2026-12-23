@@ -8,7 +8,7 @@ import { jobStartedSchema } from "../../../shared/schemas/ipv6.ts";
 import { macCloneSaveRequestSchema, macCloneViewSchema } from "../../../shared/schemas/macClone.ts";
 import { wanPortSaveRequestSchema, wanPortViewSchema } from "../../../shared/schemas/wanPort.ts";
 import type { Gate } from "../../gate/jobs.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import {
   loadIptv,
   loadMacClone,
@@ -30,16 +30,20 @@ export function mountWanRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate,
   }
 
   app.get("/api/ipv4", (c) =>
-    respond(c, async () => c.json(ipv4ViewSchema.parse(await loadIpv4(deps.reads)))),
+    respond(c, async () => c.json(ipv4ViewSchema.parse(await loadIpv4(forScreen(deps.reads))))),
   );
   app.get("/api/mac-clone", (c) =>
-    respond(c, async () => c.json(macCloneViewSchema.parse(await loadMacClone(deps.reads)))),
+    respond(c, async () =>
+      c.json(macCloneViewSchema.parse(await loadMacClone(forScreen(deps.reads)))),
+    ),
   );
   app.get("/api/wan-port", (c) =>
-    respond(c, async () => c.json(wanPortViewSchema.parse(await loadWanPort(deps.reads)))),
+    respond(c, async () =>
+      c.json(wanPortViewSchema.parse(await loadWanPort(forScreen(deps.reads)))),
+    ),
   );
   app.get("/api/iptv", (c) =>
-    respond(c, async () => c.json(iptvViewSchema.parse(await loadIptv(deps.reads)))),
+    respond(c, async () => c.json(iptvViewSchema.parse(await loadIptv(forScreen(deps.reads))))),
   );
   const post = <T>(
     path: string,

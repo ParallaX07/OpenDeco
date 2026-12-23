@@ -18,7 +18,7 @@ import { loadLinkChoices, readIsolationSwitch } from "./clients/settings.ts";
 import { detailExtras } from "./clients/views.ts";
 import { loadClients } from "./clients/clients.ts";
 import { loadOverview } from "./overview/overview.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "./reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "./reads.ts";
 
 // The LAN address the request came from. Never from a header (spoofable).
 export function requestIp(c: Context): string | undefined {
@@ -38,6 +38,8 @@ export function mountReadRoutes(
   ipOf: (c: Context) => string | undefined = requestIp,
   macOf: NeighbourMac = () => undefined,
 ): void {
+  // Everything mounted here is a screen's GET.
+  const screen = forScreen(reads);
   async function respond(c: Context, build: () => Promise<unknown>) {
     try {
       return c.json(await build());
@@ -48,7 +50,7 @@ export function mountReadRoutes(
   }
 
   app.get("/api/overview", (c) =>
-    respond(c, async () => overviewViewSchema.parse(await loadOverview(reads))),
+    respond(c, async () => overviewViewSchema.parse(await loadOverview(screen))),
   );
 
   const withMe = (c: Context, clients: ClientView[]) => {
@@ -62,7 +64,7 @@ export function mountReadRoutes(
 
   app.get("/api/clients", (c) =>
     respond(c, async () => {
-      const { clients, readAt, stale } = await loadClients(reads);
+      const { clients, readAt, stale } = await loadClients(screen);
       return clientsViewSchema.parse({ readAt, stale, clients: withMe(c, clients) });
     }),
   );
@@ -70,15 +72,15 @@ export function mountReadRoutes(
   app.get("/api/clients/:mac", async (c) => {
     const mac = c.req.param("mac").toLowerCase();
     try {
-      const { clients, readAt, stale } = await loadClients(reads);
+      const { clients, readAt, stale } = await loadClients(screen);
       const client = withMe(c, clients).find((x) => x.mac.toLowerCase() === mac);
       if (!client) return c.json({ error: "not found" }, 404);
       const ip = ipOf(c);
-      const ctx = await loadContext(reads, {
-        requesterIp: ip,
-        requesterMac: ip ? macOf(ip) : undefined,
-        host: host(),
-      });
+      const ctx = await loadContext(
+        screen,
+        { requesterIp: ip, requesterMac: ip ? macOf(ip) : undefined, host: host() },
+        ["CLIENT_LEASE_GET"],
+      );
       return c.json(
         clientDetailViewSchema.parse({
           readAt: Math.min(readAt, ctx.meta.readAt),
@@ -88,8 +90,8 @@ export function mountReadRoutes(
             db,
             ctx,
             client,
-            await loadLinkChoices(reads),
-            await readIsolationSwitch(reads),
+            await loadLinkChoices(screen),
+            await readIsolationSwitch(screen),
           ),
         }),
       );

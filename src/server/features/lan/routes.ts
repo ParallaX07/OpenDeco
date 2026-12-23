@@ -29,7 +29,7 @@ import { localHostNets } from "../../hostNets.ts";
 import type { HostNet } from "../../gate/lanBody.ts";
 import type { HostSource } from "../clients/guard.ts";
 import type { Started } from "../ipv6/ipv6.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import {
   addPortForward,
   editPortForward,
@@ -95,7 +95,9 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
     });
 
   app.get("/api/port-forwarding", (c) =>
-    respond(c, async () => c.json(portForwardingViewSchema.parse(await loadPortForwarding(reads)))),
+    respond(c, async () =>
+      c.json(portForwardingViewSchema.parse(await loadPortForwarding(forScreen(reads)))),
+    ),
   );
   post("/api/port-forwarding", pfAddRequestSchema, (req) => addPortForward(pf, req));
   post("/api/port-forwarding/edit", pfEditRequestSchema, (req) => editPortForward(pf, req));
@@ -103,7 +105,9 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
 
   for (const kind of ["upnp", "sip-alg"] as const) {
     app.get(`/api/${kind}`, (c) =>
-      respond(c, async () => c.json(switchViewSchema.parse(await loadSwitch(reads, kind)))),
+      respond(c, async () =>
+        c.json(switchViewSchema.parse(await loadSwitch(forScreen(reads), kind))),
+      ),
     );
     post(`/api/${kind}/save`, switchSaveRequestSchema, (req) =>
       saveSwitch(plain, kind, req.enable),
@@ -111,12 +115,14 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
   }
 
   app.get("/api/ddns", (c) =>
-    respond(c, async () => c.json(ddnsViewSchema.parse(await loadDdns(reads)))),
+    respond(c, async () => c.json(ddnsViewSchema.parse(await loadDdns(forScreen(reads))))),
   );
   post("/api/ddns/off", ddnsOffRequestSchema, () => turnDdnsOff(plain));
 
   app.get("/api/static-routes", (c) =>
-    respond(c, async () => c.json(staticRoutesViewSchema.parse(await loadStaticRoutes(reads)))),
+    respond(c, async () =>
+      c.json(staticRoutesViewSchema.parse(await loadStaticRoutes(forScreen(reads)))),
+    ),
   );
   post("/api/static-routes", routeAddRequestSchema, (req) => addStaticRoute(rt, req));
   post("/api/static-routes/edit", routeEditRequestSchema, (req) => editStaticRoute(rt, req));
@@ -126,11 +132,15 @@ export function mountLanRoutes(app: Hono, deps: LanRouteDeps): void {
 
   // LAN IP and DHCP Server: guarded, watched writes (DHCP_SET m4-verified, jobs 77-80; LAN_IP_SET inferred, job 81 write-back only).
   app.get("/api/dhcp", (c) =>
-    respond(c, async () => c.json(dhcpViewSchema.parse(await loadDhcp(reads, hostNets)))),
+    respond(c, async () =>
+      c.json(dhcpViewSchema.parse(await loadDhcp(forScreen(reads), hostNets))),
+    ),
   );
   post("/api/dhcp/save", dhcpSaveRequestSchema, (req) => saveDhcp({ ...plain, hostNets }, req));
   app.get("/api/lan-ip", (c) =>
-    respond(c, async () => c.json(lanIpViewSchema.parse(await loadLanIp(reads, hostNets)))),
+    respond(c, async () =>
+      c.json(lanIpViewSchema.parse(await loadLanIp(forScreen(reads), hostNets))),
+    ),
   );
   post("/api/lan-ip/save", lanIpSaveRequestSchema, (req) => saveLanIp({ ...plain, hostNets }, req));
 }

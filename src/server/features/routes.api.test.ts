@@ -174,8 +174,8 @@ describe("read coalescing", () => {
     await api("/api/overview");
     await api("/api/clients/MAC-00000012");
     expect([...counts.values()].every((n) => n === 1)).toBe(true);
-    // overview and client reads, plus the detail's blocked, reservation, LAN, DHCP, lease, QoS and Wi-Fi reads, and the Device Isolation switch.
-    expect(total()).toBe(14);
+    // overview and client reads, plus the detail's blocked, reservation, LAN, DHCP, QoS and Wi-Fi reads, and the Device Isolation switch (no lease read: only a new reservation needs it).
+    expect(total()).toBe(13);
 
     // Past the fast window the fast reads refresh once; the slow IPV4_GET does not.
     advance(limits.fastPollMs + 1);
@@ -188,6 +188,52 @@ describe("read coalescing", () => {
     await api("/api/overview");
     expect(counts.get("IPV4_GET")).toBe(2);
   });
+  it("answers an expired screen at once, marked stale, and refreshes it once", async () => {
+    const { api, counts, advance } = await mk();
+    const view = async () => overviewViewSchema.parse(await (await api("/api/overview")).json());
+    const first = await view();
+    advance(limits.fastPollMs + 1);
+    const old = await Promise.all([view(), view(), view()]);
+    expect(old.map((v) => [v.stale, v.readAt])).toEqual(Array(3).fill([true, first.readAt]));
+    expect(counts.get("CLIENT_LIST_GET")).toBe(2);
+    expect((await view()).stale).toBe(false);
+    expect(counts.get("CLIENT_LIST_GET")).toBe(2);
+  });
+
+  it("each screen reads only what it shows", async () => {
+    for (const [path, reads] of [
+      ["/api/blocked", ["BLOCKED_LIST_GET"]],
+      [
+        "/api/reservations",
+        [
+          "CLIENT_LIST_GET",
+          "DEVICE_LIST_GET",
+          "DHCP_GET",
+          "IPV4_GET",
+          "IP_RESERVATION_LIST_GET",
+          "LAN_IP_GET",
+        ],
+      ],
+      [
+        "/api/client-isolation",
+        [
+          "BLOCKED_LIST_GET",
+          "CLIENT_ISOLATION_GET",
+          "CLIENT_LIST_GET",
+          "DEVICE_LIST_GET",
+          "DHCP_GET",
+          "IPV4_GET",
+          "IP_RESERVATION_LIST_GET",
+          "LAN_IP_GET",
+        ],
+      ],
+    ] as const) {
+      const { api, counts } = await mk();
+      expect((await api(path)).status).toBe(200);
+      expect([...counts.keys()].toSorted()).toEqual(reads);
+    }
+  });
+
   it("app instances built per request (the dev server) share one read cache", async () => {
     const env = await panelEnv();
     const c = countingPort();

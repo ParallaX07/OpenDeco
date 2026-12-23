@@ -9,10 +9,12 @@ import { speedTestsRepo } from "./speedTestsRepo.ts";
 export const retentionRepo = {
   // Deletes snapshots, events and finished write jobs (with their audit rows)
   // older than their retention, and expired panel login sessions. Jobs still in flight are never touched.
-  // `now` is epoch ms.
+  // At most `batch` rows per table (speed tests and schedule runs are tiny and go at once);
+  // `more` says a table may have rows left. `now` is epoch ms.
   sweep(
     db: Db,
     now: number,
+    batch: number = limits.retentionBatchRows,
   ): {
     snapshots: number;
     events: number;
@@ -21,15 +23,34 @@ export const retentionRepo = {
     diagSamples: number;
     speedTests: number;
     scheduleRuns: number;
+    more: boolean;
   } {
     const s = db
       .delete(snapshots)
-      .where(lt(snapshots.readAt, now - limits.snapshotRetentionMs))
-      .run();
+      .where(
+        inArray(
+          snapshots.id,
+          db
+            .select({ id: snapshots.id })
+            .from(snapshots)
+            .where(lt(snapshots.readAt, now - limits.snapshotRetentionMs))
+            .limit(batch),
+        ),
+      )
+      .run().changes;
     const e = db
       .delete(events)
-      .where(lt(events.at, now - limits.eventRetentionMs))
-      .run();
+      .where(
+        inArray(
+          events.id,
+          db
+            .select({ id: events.id })
+            .from(events)
+            .where(lt(events.at, now - limits.eventRetentionMs))
+            .limit(batch),
+        ),
+      )
+      .run().changes;
     const old = db
       .select({ id: writeJobs.id })
       .from(writeJobs)
@@ -39,24 +60,38 @@ export const retentionRepo = {
           lt(writeJobs.updatedAt, now - limits.writeJobRetentionMs),
         ),
       )
+      .limit(batch)
       .all()
       .map((r) => r.id);
     if (old.length > 0) {
       db.delete(auditLog).where(inArray(auditLog.jobId, old)).run();
       db.delete(writeJobs).where(inArray(writeJobs.id, old)).run();
     }
-    const samples = diagSamplesRepo.deleteBefore(db, now - limits.diagHistoryRetentionMs);
+    const samples = diagSamplesRepo.deleteBefore(db, now - limits.diagHistoryRetentionMs, batch);
     const speed = speedTestsRepo.deleteBefore(db, now - limits.speedTestRetentionMs);
     const runs = schedulesRepo.deleteRunsBefore(db, now - limits.scheduleRunRetentionMs);
-    const expired = db.delete(sessions).where(lt(sessions.expiresAt, now)).run().changes;
+    const expired = db
+      .delete(sessions)
+      .where(
+        inArray(
+          sessions.id,
+          db
+            .select({ id: sessions.id })
+            .from(sessions)
+            .where(lt(sessions.expiresAt, now))
+            .limit(batch),
+        ),
+      )
+      .run().changes;
     return {
-      snapshots: s.changes,
-      events: e.changes,
+      snapshots: s,
+      events: e,
       writeJobs: old.length,
       sessions: expired,
       diagSamples: samples,
       speedTests: speed,
       scheduleRuns: runs,
+      more: [s, e, old.length, samples, expired].some((n) => n >= batch),
     };
   },
 };

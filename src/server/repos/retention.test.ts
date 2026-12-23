@@ -38,6 +38,7 @@ describe("retentionRepo.sweep", () => {
       diagSamples: 0,
       speedTests: 0,
       scheduleRuns: 0,
+      more: false,
     });
     expect(db.select().from(snapshots).all()).toHaveLength(2);
     expect(db.select().from(events).all()).toHaveLength(2);
@@ -49,7 +50,32 @@ describe("retentionRepo.sweep", () => {
       diagSamples: 0,
       speedTests: 0,
       scheduleRuns: 0,
+      more: false,
     });
+  });
+
+  it("deletes a backlog one batch at a time and says when rows are left", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const { db } = t;
+    const now = 1_800_000_000_000;
+    const at = now - limits.eventRetentionMs - 1;
+    db.insert(events)
+      .values([0, 1, 2].map((i) => ({ kind: "client_join", subject: "h", at: at - i })))
+      .run();
+    expect(retentionRepo.sweep(db, now, 2)).toMatchObject({ events: 2, more: true });
+    expect(retentionRepo.sweep(db, now, 2)).toMatchObject({ events: 1, more: false });
+  });
+
+  it("finds pending rollbacks by index, not by scanning the jobs", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const plan = t.db.$client
+      .prepare("EXPLAIN QUERY PLAN SELECT id FROM write_jobs WHERE rollback_state = ?")
+      .all("pending")
+      .map((r) => (r as { detail: string }).detail)
+      .join();
+    expect(plan).toContain("write_jobs_rollback_state_idx");
   });
 
   it("removes old finished write jobs with their audit rows, never jobs in flight", () => {

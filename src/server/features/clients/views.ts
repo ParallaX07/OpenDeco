@@ -26,13 +26,15 @@ export function detailExtras(
   const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
   const blocked = findBlocked(ctx, client.mac) !== undefined;
   const reservation = findReservation(ctx, client.mac);
+  const meta = deviceMetaRepo.get(db, client.mac) ?? null;
+  const isProtected = meta?.protected === true;
   const refusal = blocked
     ? { reason: "already_blocked" as const, message: "That device is already blocked." }
     : blockGuard(
         {
           mac: client.mac,
           ip: client.online ? client.ip : null,
-          protected: deviceMetaRepo.isProtected(db, client.mac),
+          protected: isProtected,
         },
         ctx.guard,
       );
@@ -49,7 +51,7 @@ export function detailExtras(
       qosReady: ctx.qosReady,
       ...priorityState(ctx, raw),
     },
-    meta: deviceMetaRepo.get(db, client.mac) ?? null,
+    meta,
     canBlock: refusal === null,
     blockRefusal: refusal,
     canAddReservation:
@@ -57,12 +59,19 @@ export function detailExtras(
     canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
     settings: clientSettings(ctx, client.mac, links, {
       on: isolationOn,
-      protected: deviceMetaRepo.isProtected(db, client.mac),
+      protected: isProtected,
     }),
   };
 }
 
-export function blockedView(db: Db, ctx: ClientsContext): BlockedView {
+export function blockedView(
+  db: Db,
+  ctx: Pick<ClientsContext, "meta" | "blocked" | "blockedMax">,
+): BlockedView {
+  const metas = deviceMetaRepo.getMany(
+    db,
+    ctx.blocked.map((b) => b.mac),
+  );
   return {
     ...ctx.meta,
     maxCount: ctx.blockedMax,
@@ -70,7 +79,7 @@ export function blockedView(db: Db, ctx: ClientsContext): BlockedView {
       mac: b.mac,
       name: decodeText(b.name) || b.mac,
       type: mapClientType(b.client_type),
-      meta: deviceMetaRepo.get(db, b.mac) ?? null,
+      meta: metas.get(b.mac) ?? null,
     })),
   };
 }

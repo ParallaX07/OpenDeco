@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { writeJobs, type WriteJobState } from "../db/schema.ts";
 
@@ -139,6 +139,19 @@ export const writeJobsRepo = {
         .where(eq(writeJobs.rollbackState, "pending"))
         .limit(1)
         .all().length > 0
+    );
+  },
+
+  // Whether any job was made or moved at or after `at` (epoch ms).
+  // ceiling: a scan; the table holds one row per write by hand. Index updated_at if that grows.
+  changedSince(db: Db, at: number): boolean {
+    return (
+      db
+        .select({ id: writeJobs.id })
+        .from(writeJobs)
+        .where(gte(writeJobs.updatedAt, at))
+        .limit(1)
+        .get() !== undefined
     );
   },
 

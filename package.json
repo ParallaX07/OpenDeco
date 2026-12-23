@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true});require('node:fs').cpSync('src/server/features/clients/oui.txt','dist/server/oui.txt')\"",
+    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true});require('node:fs').cpSync('src/server/features/clients/oui.txt','dist/server/oui.txt');const a='dist/client/assets',f=require('node:fs');if(f.existsSync(a))for(const n of f.readdirSync(a))if(/\\\\.(js|css)$/.test(n))f.writeFileSync(a+'/'+n+'.gz',require('node:zlib').gzipSync(f.readFileSync(a+'/'+n),{level:9}))\"",
     "start": "node dist/server/index.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",

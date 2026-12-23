@@ -35,6 +35,8 @@ function sweep(): void {
       `diagSamples=${removed.diagSamples}`,
       `sessions=${removed.sessions}`,
     );
+    // A backlog is cleared a batch at a time, with requests served in between.
+    if (removed.more) setTimeout(sweep, limits.retentionBatchGapMs).unref();
   } catch (err) {
     log.error("retention sweep failed", err);
   }

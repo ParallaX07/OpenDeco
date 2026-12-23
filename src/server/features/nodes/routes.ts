@@ -14,7 +14,7 @@ import {
   scheduleSaveRequestSchema,
 } from "../../../shared/schemas/nodes.ts";
 import type { Started } from "../ipv6/ipv6.ts";
-import { ReadsUnavailableError, unavailableBody } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody } from "../reads.ts";
 import {
   loadLed,
   loadNodes,
@@ -63,11 +63,11 @@ export function mountNodeRoutes(app: Hono, deps: Deps): void {
       });
     });
 
-  get("/api/nodes", nodesViewSchema, () => loadNodes(reads));
+  get("/api/nodes", nodesViewSchema, () => loadNodes(forScreen(reads)));
   post("/api/nodes/location", locationRequestSchema, (req) => saveLocation(deps, req));
   post("/api/nodes/reboot", rebootRequestSchema, (req) => rebootNodes(deps, req));
-  get("/api/led", ledViewSchema, () => loadLed(reads));
+  get("/api/led", ledViewSchema, () => loadLed(forScreen(reads)));
   post("/api/led/save", ledSaveRequestSchema, (req) => saveLed(deps, req.mode));
-  get("/api/reboot-schedule", rebootScheduleViewSchema, () => loadSchedule(reads));
+  get("/api/reboot-schedule", rebootScheduleViewSchema, () => loadSchedule(forScreen(reads)));
   post("/api/reboot-schedule/save", scheduleSaveRequestSchema, (req) => saveSchedule(deps, req));
 }

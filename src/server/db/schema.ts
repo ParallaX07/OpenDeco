@@ -124,6 +124,7 @@ export const writeJobs = sqliteTable(
   (t) => [
     index("write_jobs_state_idx").on(t.state),
     index("write_jobs_created_at_idx").on(t.createdAt),
+    index("write_jobs_rollback_state_idx").on(t.rollbackState),
   ],
 );
 

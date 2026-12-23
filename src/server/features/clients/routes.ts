@@ -26,7 +26,7 @@ import type { Db } from "../../db/client.ts";
 import type { Gate } from "../../gate/jobs.ts";
 import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import type { Started } from "../ipv6/ipv6.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import { limits } from "../../limits.ts";
 import {
   addReservation,
@@ -40,7 +40,7 @@ import {
   type ActionDeps,
   type Who,
 } from "./actions.ts";
-import { loadContext } from "./context.ts";
+import { loadBlocked, loadContext } from "./context.ts";
 import { currentBatch, dismissBatch, startBatch, stopBatch } from "./bulk.ts";
 import {
   clearOfflineClients,
@@ -75,6 +75,8 @@ const MAC_PARAM = /^[A-Za-z0-9:.-]{1,32}$/;
 export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
   const { reads, db } = deps;
   const now = deps.now ?? Date.now;
+  // For the GET views only: the writes below take `reads`.
+  const screen = forScreen(reads);
   const host = deps.host ?? localHostIdentity;
   const who = (c: Context): Who => {
     const requesterIp = deps.requestIp(c);
@@ -117,22 +119,28 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
   }
 
   app.get("/api/blocked", (c) =>
-    respond(c, async () => {
-      const ctx = await loadContext(reads, { ...who(c), host: host() });
-      return c.json(blockedViewSchema.parse(blockedView(db, ctx)));
-    }),
+    respond(c, async () =>
+      c.json(blockedViewSchema.parse(blockedView(db, await loadBlocked(screen)))),
+    ),
   );
   app.get("/api/reservations", (c) =>
     respond(c, async () => {
-      const ctx = await loadContext(reads, { ...who(c), host: host() });
+      const ctx = await loadContext(screen, { ...who(c), host: host() }, [
+        "BLOCKED_LIST_GET",
+        "BANDWIDTH_GET",
+        "CLIENT_LEASE_GET",
+      ]);
       return c.json(reservationViewSchema.parse(reservationView(ctx)));
     }),
   );
 
   app.get("/api/client-isolation", (c) =>
     respond(c, async () => {
-      const ctx = await loadContext(reads, { ...who(c), host: host() });
-      return c.json(clientIsolationViewSchema.parse(await loadIsolation(reads, ctx)));
+      const ctx = await loadContext(screen, { ...who(c), host: host() }, [
+        "BANDWIDTH_GET",
+        "CLIENT_LEASE_GET",
+      ]);
+      return c.json(clientIsolationViewSchema.parse(await loadIsolation(screen, ctx)));
     }),
   );
 

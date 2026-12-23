@@ -43,23 +43,30 @@ const identity = (macs: (string | undefined)[], ips: (string | undefined)[]): Id
   ips: new Set(ips.filter((i): i is string => !!i)),
 });
 
+// Reads a view may leave out. None of them feeds the guard; a skipped one comes back empty.
+// A write path takes everything.
+export type SkippableRead = "BLOCKED_LIST_GET" | "BANDWIDTH_GET" | "CLIENT_LEASE_GET";
+
 export async function loadContext(
   reads: Reads,
   who: { requesterIp: string | undefined; requesterMac?: string; host: Identity },
+  skip: readonly SkippableRead[] = [],
 ): Promise<ClientsContext> {
+  const unless = (name: SkippableRead, read: () => Promise<ReadResult | null>) =>
+    skip.includes(name) ? null : read();
   const [list, blocked, resv, devices, ipv4, lan, dhcp, bw, lease] = await Promise.all([
     reads.get("CLIENT_LIST_GET"),
-    reads.get("BLOCKED_LIST_GET"),
+    unless("BLOCKED_LIST_GET", () => reads.get("BLOCKED_LIST_GET")),
     reads.get("IP_RESERVATION_LIST_GET"),
     reads.get("DEVICE_LIST_GET"),
     tryGet(reads, "IPV4_GET"),
     tryGet(reads, "LAN_IP_GET"),
     tryGet(reads, "DHCP_GET"),
-    tryGet(reads, "BANDWIDTH_GET"),
-    tryGet(reads, "CLIENT_LEASE_GET"),
+    unless("BANDWIDTH_GET", () => tryGet(reads, "BANDWIDTH_GET")),
+    unless("CLIENT_LEASE_GET", () => tryGet(reads, "CLIENT_LEASE_GET")),
   ]);
   const clientRead = clientListResultSchema.parse(list.value);
-  const blockedRead = blockedListResultSchema.parse(blocked.value);
+  const blockedRead = blocked ? blockedListResultSchema.parse(blocked.value) : undefined;
   const resvRead = reservationListResultSchema.parse(resv.value);
   const nodes = deviceListResultSchema.parse(devices.value).device_list;
   const lanIp = lan ? lanIpResultSchema.safeParse(lan.value) : undefined;
@@ -88,8 +95,8 @@ export async function loadContext(
   return {
     clients: clientRead.client_list,
     priorityCountMax: clientRead.priority_count_max ?? null,
-    blocked: blockedRead.client_list,
-    blockedMax: blockedRead.max_count ?? null,
+    blocked: blockedRead?.client_list ?? [],
+    blockedMax: blockedRead?.max_count ?? null,
     reservations: resvRead.reservation_list,
     reservationsMax: resvRead.reservation_list_max_count ?? null,
     lan: lanIp?.success ? lanIp.data.lan_ip : null,
@@ -113,7 +120,7 @@ export async function loadContext(
     },
     meta: readMeta([
       list,
-      blocked,
+      ...maybe(blocked),
       resv,
       devices,
       ...maybe(ipv4),
@@ -125,6 +132,17 @@ export async function loadContext(
       typeof qos?.has_set_bandwidth === "boolean"
         ? qos.has_set_bandwidth && qos.enable === true
         : null,
+  };
+}
+
+// The Block List screen needs its own read only.
+export async function loadBlocked(reads: Reads) {
+  const read = await reads.get("BLOCKED_LIST_GET");
+  const blocked = blockedListResultSchema.parse(read.value);
+  return {
+    blocked: blocked.client_list,
+    blockedMax: blocked.max_count ?? null,
+    meta: readMeta([read]),
   };
 }
 

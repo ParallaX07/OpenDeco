@@ -5,14 +5,39 @@
 // answer is the cached value with its read time and a `stale` flag. It still
 // reads through the lockout-aware cached port, and never reads while the
 // session is unusable (released for the app, the app holds it, login locked...).
+//
+// Stale-while-revalidate, only for a call that asks for it (`allowStale`, the screen GETs):
+// an expired answer goes out at once, marked stale, and one refresh is started behind it.
+// Only such a call starts it, so the Deco sees the same reads as if it had waited. Never
+// while a write is unsettled, and never for anything read before the last one.
 
+import type { Db } from "../db/client.ts";
 import type { RouterPort } from "../deco/port.ts";
 import type { SessionState, SessionStatus } from "../deco/session.ts";
 import { SessionUnavailableError } from "../deco/session.ts";
 import { limits } from "../limits.ts";
 import { log } from "../log.ts";
+import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 
 export type ReadResult = { value: unknown; readAt: number; stale: boolean };
+
+export type ReadOpts = {
+  // A cached answer read before this time is not enough, ask the Deco again (the session's
+  // request gap and the failure backoff still apply).
+  since?: number;
+  // Never log in for this read; with no live link it answers from the cache (or fails).
+  existingLinkOnly?: boolean;
+  // An expired answer will do while it is read again. Screen views only.
+  allowStale?: boolean;
+};
+
+// True when a value read at `readAt` must not be served stale: a write job is running or
+// waiting for Keep Changes, one was submitted or moved since that read (another process's
+// too), or `busy` (the post-write lockout, a watch).
+export const unsettledWrites =
+  (db: Db, busy: () => boolean = () => false) =>
+  (readAt: number): boolean =>
+    busy() || writeJobsRepo.anyActive(db) || writeJobsRepo.changedSince(db, readAt);
 
 // Nothing cached and nothing readable now. Carries the session state for the 503.
 export class ReadsUnavailableError extends Error {
@@ -44,10 +69,7 @@ export type ReadsPort = RouterPort & {
 };
 
 export type Reads = {
-  // `since`: a cached answer read before this time is not enough, ask the Deco again (the
-  // session's request gap and the failure backoff still apply). `existingLinkOnly`: never log in
-  // for this read; with no live link it answers from the cache (or fails).
-  get(name: string, opts?: { since?: number; existingLinkOnly?: boolean }): Promise<ReadResult>;
+  get(name: string, opts?: ReadOpts): Promise<ReadResult>;
   // The last cached answer and its age, with no router read at all (null: none yet).
   peek(name: string): ReadResult | null;
   // Drops cached answers (after a write), so the next get() reads the Deco.
@@ -58,6 +80,8 @@ export function createReads(deps: {
   port: ReadsPort;
   session: { status(): SessionStatus };
   now?: () => number;
+  // unsettledWrites(). Without it nothing is ever served stale.
+  unsettled?: (readAt: number) => boolean;
 }): Reads {
   const { port, session } = deps;
   const now = deps.now ?? Date.now;
@@ -67,6 +91,9 @@ export function createReads(deps: {
   // Bumped by invalidate(): a read that started before it must not be cached.
   const generation = new Map<string, number>();
   const genOf = (name: string) => generation.get(name) ?? 0;
+  // Any invalidate means something was (about to be) changed: nothing read before it is
+  // served stale, whether or not its own name was listed.
+  let invalidatedAt = -Infinity;
 
   const fallback = (name: string, state: SessionState, retryAt: number | null): ReadResult => {
     const e = entries.get(name);
@@ -118,6 +145,7 @@ export function createReads(deps: {
 
   return {
     invalidate(...names) {
+      invalidatedAt = now();
       for (const n of names) {
         entries.delete(n);
         failedAt.delete(n);
@@ -131,7 +159,7 @@ export function createReads(deps: {
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       return { value: e.value, readAt: e.readAt, stale: now() - e.readAt >= ttl };
     },
-    async get(name, { since = 0, existingLinkOnly = false } = {}) {
+    async get(name, { since = 0, existingLinkOnly = false, allowStale = false } = {}) {
       const t = now();
       const e = entries.get(name);
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
@@ -143,8 +171,18 @@ export function createReads(deps: {
       if (!READABLE.has(st.state) && !queue) return fallback(name, st.state, st.retryAt);
       if (e && t - e.readAt < ttl && e.readAt >= since)
         return { value: e.value, readAt: e.readAt, stale: false };
+      const usable =
+        allowStale &&
+        !existingLinkOnly &&
+        e !== undefined &&
+        e.readAt >= since &&
+        e.readAt > invalidatedAt &&
+        t - e.readAt < limits.staleServeMaxMs &&
+        deps.unsettled?.(e.readAt) === false
+          ? { value: e.value, readAt: e.readAt, stale: true }
+          : null;
       const pending = inflight.get(name);
-      if (pending) return pending;
+      if (pending) return usable ?? pending;
       const failed = failedAt.get(name);
       if (failed !== undefined && t - failed < limits.readFailureBackoffMs) {
         return fallback(name, st.state, st.retryAt);
@@ -152,7 +190,10 @@ export function createReads(deps: {
       const p = fetchOne(name, existingLinkOnly);
       // Not shared: a reader that may log in must not fail with one that may not.
       if (!existingLinkOnly) inflight.set(name, p);
-      return p;
+      if (!usable) return p;
+      // It rejects only if the entry was dropped meanwhile, and then nobody is waiting.
+      p.catch(() => {});
+      return usable;
     },
   };
 }
@@ -177,11 +218,17 @@ export function readMeta(results: readonly (ReadResult | null)[]): {
   };
 }
 
+// The reads a screen's view loader takes: each may be answered stale. Never for a write path.
+export const forScreen = (reads: Reads): Reads => ({
+  ...reads,
+  get: (name, opts) => reads.get(name, { ...opts, allowStale: true }),
+});
+
 // Optional reads: a failure becomes null instead of failing the view.
 export async function tryGet(
   reads: Reads,
   name: string,
-  opts?: { since?: number; existingLinkOnly?: boolean },
+  opts?: ReadOpts,
 ): Promise<ReadResult | null> {
   try {
     return await reads.get(name, opts);

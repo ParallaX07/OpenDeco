@@ -21,7 +21,7 @@ import {
 } from "../../../shared/schemas/wifi.ts";
 import type { Gate } from "../../gate/jobs.ts";
 import type { Started } from "../ipv6/ipv6.ts";
-import { ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
+import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import {
   loadPasswords,
   loadWifi,
@@ -67,7 +67,7 @@ export function mountWifiRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate
   }
 
   app.get("/api/wifi", (c) =>
-    respond(c, async () => c.json(wifiViewSchema.parse(await loadWifi(deps.reads)))),
+    respond(c, async () => c.json(wifiViewSchema.parse(await loadWifi(forScreen(deps.reads))))),
   );
   app.get("/api/wifi/passwords", (c) =>
     respond(c, async () => c.json(wifiPasswordsSchema.parse(await loadPasswords(deps.reads)))),
@@ -91,11 +91,11 @@ export function mountWifiRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate
   );
   app.post("/api/wifi/iot", (c) => post(c, iotRequestSchema, (r) => saveIot(deps, r)));
   app.get("/api/wifi/eco", (c) =>
-    respond(c, async () => c.json(ecoViewSchema.parse(await loadEco(deps.reads)))),
+    respond(c, async () => c.json(ecoViewSchema.parse(await loadEco(forScreen(deps.reads))))),
   );
   app.post("/api/wifi/eco", (c) => post(c, ecoRequestSchema, (r) => saveEco(deps, r)));
   app.get("/api/wifi/wps", (c) =>
-    respond(c, async () => c.json(wpsViewSchema.parse(await loadWps(deps.reads)))),
+    respond(c, async () => c.json(wpsViewSchema.parse(await loadWps(forScreen(deps.reads))))),
   );
   app.post("/api/wifi/wps", (c) => post(c, wpsRequestSchema, (r) => saveWps(deps, r)));
 }

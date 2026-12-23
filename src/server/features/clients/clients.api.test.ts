@@ -776,8 +776,8 @@ describe("audit fixes", () => {
 
   it("reads the host's addresses on every request", async () => {
     const { api, hostReads } = await mk();
-    await api("/api/blocked");
-    await api("/api/blocked");
+    await api("/api/reservations");
+    await api("/api/reservations");
     expect(hostReads()).toBeGreaterThanOrEqual(2);
   });
 

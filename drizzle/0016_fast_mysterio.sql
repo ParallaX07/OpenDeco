@@ -1,0 +1,1 @@
+CREATE INDEX `write_jobs_rollback_state_idx` ON `write_jobs` (`rollback_state`);

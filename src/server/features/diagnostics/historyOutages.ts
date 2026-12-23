@@ -125,9 +125,18 @@ export function deriveOutages(
   return { outages, gaps };
 }
 
-const mean = (xs: (number | null)[]): number | null => {
-  const v = xs.filter((x): x is number => x !== null);
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+// A plain loop: a month of samples is averaged twice per column on the server's only thread.
+const mean = (rows: readonly DiagSample[], key: keyof DiagSample): number | null => {
+  let sum = 0;
+  let n = 0;
+  for (const r of rows) {
+    const x = r[key] as number | null;
+    if (x !== null) {
+      sum += x;
+      n++;
+    }
+  }
+  return n ? sum / n : null;
 };
 const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
 
@@ -142,8 +151,8 @@ const col = {
 const statOf = (rows: readonly DiagSample[], t: HistoryTarget): HistoryStat => {
   const [ms, loss] = col[t];
   return {
-    ms: round1(mean(rows.map((r) => r[ms] as number | null))),
-    lossPct: round1(mean(rows.map((r) => r[loss] as number | null))),
+    ms: round1(mean(rows, ms)),
+    lossPct: round1(mean(rows, loss)),
   };
 };
 
