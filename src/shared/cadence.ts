@@ -146,3 +146,10 @@ export const LAN_AUTO_REVERT_NOTE = `The Deco can take up to ${LAN_LATE_APPLY_WA
 export const ipv6AutoRevertNote = (ownAccount = false): string =>
   autoRevertNote(ownAccount ? ROLLBACK_TIMING : IPV6_ROLLBACK_TIMING);
 export const IPV6_AUTO_REVERT_NOTE = ipv6AutoRevertNote();
+
+// ceiling: the server answers an expired read with the old value and refreshes behind it, so
+// the client asks once more this long after. 3 s covers the 2 s Overview cycle measured on
+// the fake; raise it if live refreshes take longer and the stale label keeps showing.
+export const STALE_REFETCH_MS = 3000;
+// How long the stale label waits for that follow-up's reply.
+export const STALE_LABEL_GRACE_MS = STALE_REFETCH_MS + 1000;

@@ -1,4 +1,4 @@
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { FAST_POLL_MS } from "@shared/cadence";
 import { StrictMode } from "react";
@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { formatClock } from "@/lib/format";
+import { revalidateStale } from "@/lib/revalidateStale";
 import { initTheme } from "@/stores/ui";
 import "./index.css";
 import { routeTree } from "./routeTree.gen";
@@ -16,7 +17,8 @@ initTheme();
 // shows its own error sets meta.handled.
 // staleTime: a screen change within one fast poll shows what is cached instead of
 // asking again. Refetch intervals and invalidations are not affected by it.
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onSuccess: revalidateStale(() => queryClient) }),
   defaultOptions: { queries: { staleTime: FAST_POLL_MS } },
   mutationCache: new MutationCache({
     onError: (err, _vars, _ctx, mutation) => {
