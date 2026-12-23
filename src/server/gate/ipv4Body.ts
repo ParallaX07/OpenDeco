@@ -57,7 +57,8 @@ export const IPV4_SHAPE_GRADES: Readonly<Record<Ipv4Shape, Grade>> = {
 // A body alone cannot show whether its MTU differs from the Deco's (a PPPoE body always
 // carries mtu_size), so the body-only checks (policy, port) leave `mtu` out of the
 // grade check and checkIpv4State, which holds the fresh read, adds it back only when
-// the value really changes. Every write goes through that state check.
+// the value really changes. The port refuses an IPV4_SET the state check did not mark
+// (stateMark.ts).
 export const weakIpv4Shapes = (shapes: readonly Ipv4Shape[]): Ipv4Shape[] =>
   shapes.filter((x) => x !== "mtu" && IPV4_SHAPE_GRADES[x] !== "m4-verified");
 

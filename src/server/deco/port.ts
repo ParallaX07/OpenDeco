@@ -13,6 +13,7 @@ import { ipv6ApkProblem } from "../gate/ipv6Body.ts";
 import { classifyDhcpParams, classifyLanIpParams } from "../gate/lanBody.ts";
 import { isDdnsOffParams } from "../gate/policy.ts";
 import { weakShapeProblem } from "../gate/shapeGrades.ts";
+import { isStateChecked } from "../gate/stateMark.ts";
 import { ENABLED_GUARDED, isGuardedOpcode } from "./denylist.ts";
 import { getEntry, type RegistryEntry } from "./registry.ts";
 import type { DecoSession, LinkOptions, ReadOptions } from "./session.ts";
@@ -25,7 +26,8 @@ export type PortRefusal =
   | "wrong_area"
   | "unverified"
   | "guarded"
-  | "bad_body";
+  | "bad_body"
+  | "no_state_check";
 
 // The port refused to send. Nothing reached the router.
 export class PortRefusedError extends Error {
@@ -137,6 +139,12 @@ export function createLivePort(
       }
       if (entry.noBody && (body.operation !== "" || Object.keys(body.params).length > 0)) {
         throw new PortRefusedError("bad_body", `${name} takes no body`);
+      }
+      // IPV4_SET: only the params the gate checked against the Deco's fresh read
+      // (checkIpv4State), whatever the caller allows: a changed MTU or connection type
+      // does not show in the body.
+      if (entry.opcode === getEntry("IPV4_SET")?.opcode && !isStateChecked(opts.ticket, params)) {
+        throw new PortRefusedError("no_state_check", `${name} skipped the gate's state check`);
       }
       const reply = await session.write(entry.opcode, body, opts.ticket, {
         existingLinkOnly: opts.existingLinkOnly,

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { ENABLED_GUARDED, GUARDED } from "./denylist.ts";
 import { createLivePort, PortRefusedError, type WriteBody } from "./port.ts";
 import { mintGateTicket, type GateTicket } from "./ticket.ts";
+import { markStateChecked } from "../gate/stateMark.ts";
 import { REGISTRY } from "./registry.ts";
 
 const BODY: WriteBody = { operation: "write", params: { enable: false } };
@@ -170,12 +171,15 @@ describe("per-shape grades at the port", () => {
     const s = fakeSession();
     const port = createLivePort(s, new Set([0x4005]));
     expect(REGISTRY.find((e) => e.name === "IPV4_SET")!.grade).toBe("m4-verified");
+    // As the gate sends it: a fresh ticket marked with the state-checked params.
+    const checkedFor = (params: unknown) => {
+      const ticket = mintGateTicket({ area: "wan", jobId: 1 });
+      markStateChecked(ticket, params);
+      return ticket;
+    };
     const t = mintGateTicket({ area: "wan", jobId: 1 });
-    await port.write(
-      "IPV4_SET",
-      { operation: "set", params: { wan: { enable_ping: true } } },
-      { ticket: t },
-    );
+    const ping: WriteBody = { operation: "set", params: { wan: { enable_ping: true } } };
+    await port.write("IPV4_SET", ping, { ticket: checkedFor(ping.params) });
     expect(s.write).toHaveBeenCalledTimes(1);
     const weak: WriteBody[] = [
       {
@@ -205,24 +209,39 @@ describe("per-shape grades at the port", () => {
     }
     expect(s.write).toHaveBeenCalledTimes(1);
     // PPPoE with Manual DNS is verified (jobs 55-57): the port sends it.
-    await port.write(
-      "IPV4_SET",
-      {
-        operation: "set",
-        params: {
-          wan: {
-            dial_type: "pppoe",
-            enable_auto_dns: false,
-            mtu_size: 1480,
-            ip_info: { dns1: "1.1.1.1" },
-          },
+    const pppoe: WriteBody = {
+      operation: "set",
+      params: {
+        wan: {
+          dial_type: "pppoe",
+          enable_auto_dns: false,
+          mtu_size: 1480,
+          ip_info: { dns1: "1.1.1.1" },
         },
       },
-      { ticket: t },
-    );
+    };
+    await port.write("IPV4_SET", pppoe, { ticket: checkedFor(pppoe.params) });
     expect(s.write).toHaveBeenCalledTimes(2);
-    await port.write("IPV4_SET", weak[0]!, { ticket: t, allowUnverified: true });
+    await port.write("IPV4_SET", weak[0]!, {
+      ticket: checkedFor(weak[0]!.params),
+      allowUnverified: true,
+    });
     expect(s.write).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses IPV4_SET without the state check's mark, or with one for another body", async () => {
+    const s = fakeSession();
+    const port = createLivePort(s, new Set([0x4005]));
+    const body: WriteBody = { operation: "set", params: { wan: { enable_ping: true } } };
+    const other = mintGateTicket({ area: "wan", jobId: 1 });
+    markStateChecked(other, { wan: { enable_ping: false } });
+    for (const t of [mintGateTicket({ area: "wan", jobId: 1 }), other]) {
+      for (const allowUnverified of [false, true]) {
+        const e = await refusal(port.write("IPV4_SET", body, { ticket: t, allowUnverified }));
+        expect(e.reason).toBe("no_state_check");
+      }
+    }
+    expect(s.write).not.toHaveBeenCalled();
   });
 });
 

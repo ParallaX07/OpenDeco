@@ -81,6 +81,11 @@ describe("router access is confined", () => {
     expect(callers).toEqual([]);
   });
 
+  it("nothing outside gate/ marks a ticket as state-checked", () => {
+    const callers = where(/\bmarkStateChecked\b/).filter((p) => !p.startsWith("server/gate/"));
+    expect(callers).toEqual([]);
+  });
+
   it("only tdp.ts, transport.ts and the fake Deco use sockets or SSH", () => {
     expect(where(/from\s+["'](ssh2|node:dgram|node:net)["']/)).toEqual([
       "server/deco/fake/index.ts",

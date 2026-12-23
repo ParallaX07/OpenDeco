@@ -67,6 +67,7 @@ import { GateRefusedError, checkPolicy, policyRepo, type WritesStopped } from ".
 import { buildRestoreBody, isEnvelope } from "./restore.ts";
 import { stripPasswords, stripSnapshotSecrets } from "./snapshotSecrets.ts";
 import { IPV4_SHAPE_GRADES, checkIpv4State, ipv4SkipsPrecondition } from "./ipv4Body.ts";
+import { markStateChecked } from "./stateMark.ts";
 import { IPV6_NO_AUTO_ON, ipv6RestoreSetsOn, ipv6RevertTurnsOn } from "./ipv6Body.ts";
 import { checkWanPortState } from "./wanAdvancedBody.ts";
 import { clientListResultSchema, lanIpResultSchema } from "../../shared/schemas/routerReads.ts";
@@ -447,6 +448,8 @@ export function createGate(deps: GateDeps): Gate {
   // guest or IoT change back). Memory only, like sendBodies.
   const wifiSecrets = new Map<number, Record<string, unknown>>();
   const wifiSent = new Map<number, Record<string, unknown>>();
+  // IPV4_SET: the params that passed checkIpv4State, marked on the ticket send() mints.
+  const ipv4Checked = new Map<number, unknown>();
   // Set by drain(): only internal (undo) jobs are accepted from then on.
   let draining = false;
   // Undo jobs queued and not finished: no other write is sent before them.
@@ -903,6 +906,7 @@ export function createGate(deps: GateDeps): Gate {
     write = job.name,
   ): Promise<boolean> {
     const ticket = mintGateTicket({ area: job.area, jobId: job.id });
+    if (ipv4Checked.has(job.id)) markStateChecked(ticket, ipv4Checked.get(job.id));
     const wasLocked = lockout.locked();
     lockout.start();
     try {
@@ -1729,6 +1733,7 @@ export function createGate(deps: GateDeps): Gate {
       if (weak.length > 0 && !deps.allowUnverified) {
         return fail(job, `IPV4_SET shape ${weak.join(", ")} is below m4-verified`);
       }
+      ipv4Checked.set(job.id, (JSON.parse(job.requestJson) as WriteBody).params);
       // A re-dial must leave the PPPoE account as it was: remember a hash of it
       // (memory only) for the check after the write.
       const wan = (snapshot as { wan?: { dial_type?: string } } | undefined)?.wan;
@@ -2223,6 +2228,7 @@ export function createGate(deps: GateDeps): Gate {
       optimizeSeconds.delete(id);
       // A refused or failed job never keeps a PPPoE password in memory.
       sendBodies.delete(id);
+      ipv4Checked.delete(id);
       wifiSecrets.delete(id);
       wifiSent.delete(id);
     }
