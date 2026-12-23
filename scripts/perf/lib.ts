@@ -29,7 +29,10 @@ export const percentile = (xs: number[], p: number) =>
 export type Panel = { base: string; cookie: string; child: ChildProcess; stop(): Promise<void> };
 
 // The production build (`vp build && vp run build:server`) on a fake Deco, logged in.
-export async function startPanel(port = 47799): Promise<Panel> {
+export async function startPanel(
+  port = 47799,
+  extraEnv: Record<string, string> = {},
+): Promise<Panel> {
   const server = join(ROOT, "dist/server/index.mjs");
   if (!existsSync(server) || !existsSync(join(ROOT, "dist/client/index.html"))) {
     throw new Error("build first: vp build && vp run build:server");
@@ -49,6 +52,7 @@ export async function startPanel(port = 47799): Promise<Panel> {
       CLIENT_DIR: join(ROOT, "dist/client"),
       MIGRATIONS_DIR: join(ROOT, "drizzle"),
       PANEL_PASSWORD_HASH: await hashPassword(password),
+      ...extraEnv,
     },
     stdio: ["ignore", "ignore", "inherit"],
   });
