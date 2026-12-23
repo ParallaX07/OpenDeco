@@ -56,6 +56,7 @@ const writable = z.object({ ok: z.boolean(), reason: z.string().nullable() });
 export const qosViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   // null: the Deco did not answer the bandwidth read in the shape we know.
   bandwidth: z
     .object({

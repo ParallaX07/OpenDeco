@@ -74,7 +74,11 @@ export function Ipv6Screen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="IPv6" backTo="/more/internet-connection" />
-      <Freshness readAt={view?.readAt} stale={view?.stale || ipv6.isError} />
+      <Freshness
+        readAt={view?.readAt}
+        stale={view?.stale || ipv6.isError}
+        refreshing={view?.refreshing && !ipv6.isError}
+      />
       <div className="flex flex-col gap-3">
         <InternetTabs active="ipv6" />
         {ipv6.isPending ? (

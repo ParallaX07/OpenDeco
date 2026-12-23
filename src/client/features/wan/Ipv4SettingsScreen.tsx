@@ -243,7 +243,11 @@ export function Ipv4SettingsScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Internet Settings" backTo="/more/internet-ipv4" />
-      <Freshness readAt={view?.readAt} stale={view?.stale || q.isError} />
+      <Freshness
+        readAt={view?.readAt}
+        stale={view?.stale || q.isError}
+        refreshing={view?.refreshing && !q.isError}
+      />
       <div className="flex flex-col gap-3">
         {q.isPending ? (
           <Skeleton className="h-40 w-full rounded-2xl" />

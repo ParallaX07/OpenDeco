@@ -45,6 +45,7 @@ export const reportSettingRequestSchema = z.object({ enable: z.boolean() });
 export const reportViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   setting: z.object({
     // null: the Deco did not answer.
     enabled: z.boolean().nullable(),

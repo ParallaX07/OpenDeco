@@ -52,6 +52,7 @@ const writableSchema = z.object({ ok: z.boolean(), reason: z.string().nullable()
 export const optimizationViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   scannable: writableSchema,
   writable: writableSchema,
   bands: z.array(bandChannelSchema),

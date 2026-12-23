@@ -40,6 +40,7 @@ export { jobStartedSchema };
 export const iptvViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   iptvEnabled: z.boolean().nullable(),
   mode: z.string().nullable(),
   vlanId: z.string().nullable(),

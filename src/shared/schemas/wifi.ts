@@ -82,6 +82,7 @@ export const scheduleReadSchema = z.looseObject({
 export const wifiViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   main: z.object({
     ssid: z.string().nullable(),
     security: z.string().nullable(),
@@ -261,6 +262,7 @@ export const scheduleRequestSchema = z
 export const ecoViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   eco: z
     .object({
       enabled: z.boolean(),
@@ -289,6 +291,7 @@ export const ecoRequestSchema = z
 export const wpsViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   devices: z.array(
     z.object({
       id: z.string(),

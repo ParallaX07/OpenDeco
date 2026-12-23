@@ -5,7 +5,8 @@ import { withReadCache } from "../deco/cachedPort.ts";
 import type { RouterPort } from "../deco/port.ts";
 import { SessionUnavailableError } from "../deco/session.ts";
 import { limits } from "../limits.ts";
-import { createReads, forScreen, unsettledWrites } from "./reads.ts";
+import { STALE_REFETCH_MS } from "../../shared/cadence.ts";
+import { createReads, forScreen, readMeta, unsettledWrites } from "./reads.ts";
 
 const session = { status: () => ({ state: "connected", retryAt: null }) as never };
 
@@ -255,5 +256,59 @@ describe("stale-while-revalidate", () => {
       return t.calls();
     };
     expect(await count(true)).toBe(await count(false));
+  });
+});
+
+describe("a read that keeps failing behind a stale answer", () => {
+  // One good read, then every port call fails at once; fake clock.
+  async function failing() {
+    let t = 0;
+    let calls = 0;
+    const port: RouterPort = {
+      read: async () => {
+        if (++calls > 1) throw new Error("link dropped");
+        return "v";
+      },
+      write: async () => undefined,
+    };
+    const reads = createReads({ port, session, now: () => t, unsettled: () => false });
+    await reads.get("CLIENT_LIST_GET");
+    const poll = async (at: number) => {
+      t = at;
+      const got = await forScreen(reads).get("CLIENT_LIST_GET");
+      await Promise.resolve(); // let the refresh behind it fail
+      await Promise.resolve();
+      return got;
+    };
+    return { poll, calls: () => calls };
+  }
+
+  it("says nothing is refreshing 15 s after the failure, and starts no new read", async () => {
+    const f = await failing();
+    expect((await f.poll(limits.fastPollMs)).refreshing).toBe(true);
+    const followUp = await f.poll(limits.fastPollMs + STALE_REFETCH_MS);
+    expect(followUp).toMatchObject({ value: "v", stale: true });
+    // revalidateStale schedules on `refreshing` only.
+    expect(followUp.refreshing).toBeUndefined();
+    expect(f.calls()).toBe(2);
+  });
+
+  it("is tried once per poll, follow-ups included", async () => {
+    const f = await failing();
+    const polls = 10;
+    for (let i = 1; i <= polls; i++) {
+      const got = await f.poll(i * limits.fastPollMs);
+      if (got.refreshing) await f.poll(i * limits.fastPollMs + STALE_REFETCH_MS);
+    }
+    expect(f.calls()).toBe(1 + polls);
+    expect(limits.staleRetryAfterFailureMs).toBeGreaterThan(STALE_REFETCH_MS);
+    expect(limits.staleRetryAfterFailureMs).toBeLessThan(limits.fastPollMs);
+    expect(limits.staleRetryAfterFailureMs).toBeGreaterThanOrEqual(limits.readFailureBackoffMs);
+  });
+
+  it("is refreshing for a set only when every stale part is", () => {
+    const a = { readAt: 1, stale: true, refreshing: true };
+    expect(readMeta([a, { readAt: 2, stale: false }]).refreshing).toBe(true);
+    expect(readMeta([a, { readAt: 2, stale: true }]).refreshing).toBeUndefined();
   });
 });

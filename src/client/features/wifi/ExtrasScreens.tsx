@@ -20,7 +20,11 @@ function ToggleScreen(p: {
   return (
     <div className="max-w-160">
       <SubPageBar title={p.title} backTo="/more/advanced" />
-      <Freshness readAt={wifi.data?.readAt} stale={wifi.data?.stale || wifi.isError} />
+      <Freshness
+        readAt={wifi.data?.readAt}
+        stale={wifi.data?.stale || wifi.isError}
+        refreshing={wifi.data?.refreshing && !wifi.isError}
+      />
       <div className="flex flex-col gap-3">
         {wifi.isPending ? (
           <Skeleton className="h-16 w-full rounded-2xl" />

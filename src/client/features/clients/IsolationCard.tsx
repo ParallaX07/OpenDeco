@@ -138,7 +138,11 @@ export function IsolationCard() {
   return (
     <div className="flex flex-col gap-2">
       <WritesOffNote area="clients" show={!writesOn} />
-      <Freshness readAt={data?.readAt} stale={data?.stale || isError} />
+      <Freshness
+        readAt={data?.readAt}
+        stale={data?.stale || isError}
+        refreshing={data?.refreshing && !isError}
+      />
       {isPending ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : data ? (

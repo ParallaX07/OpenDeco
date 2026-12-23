@@ -65,7 +65,11 @@ export function EcoScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="ECO Mode" />
-      <Freshness readAt={view?.readAt} stale={view?.stale || eco.isError} />
+      <Freshness
+        readAt={view?.readAt}
+        stale={view?.stale || eco.isError}
+        refreshing={view?.refreshing && !eco.isError}
+      />
       <div className="flex flex-col gap-3">
         {eco.isPending || wifi.isPending ? (
           <div className="flex flex-col gap-3" aria-busy="true">

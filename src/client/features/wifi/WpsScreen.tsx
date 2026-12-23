@@ -101,7 +101,11 @@ export function WpsScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="WPS" />
-      <Freshness readAt={view?.readAt} stale={view?.stale || wps.isError} />
+      <Freshness
+        readAt={view?.readAt}
+        stale={view?.stale || wps.isError}
+        refreshing={view?.refreshing && !wps.isError}
+      />
       <div className="flex flex-col gap-3">
         {wps.isPending ? (
           <Skeleton className="h-36 w-full rounded-2xl" />

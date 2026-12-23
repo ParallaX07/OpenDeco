@@ -41,7 +41,7 @@ import { sameValue } from "../../gate/verify.ts";
 import { decodeText, nodeName } from "../decode.ts";
 import type { Started } from "../ipv6/ipv6.ts";
 import { writeState } from "../lan/common.ts";
-import { tryGet, type Reads } from "../reads.ts";
+import { readMeta, tryGet, type Reads } from "../reads.ts";
 import { deviceMetaRepo } from "../../repos/deviceMetaRepo.ts";
 import {
   entryAt,
@@ -614,8 +614,7 @@ export async function loadIsolation(
   const removal = removeState("many");
   const count = removable(ctx).length;
   return {
-    readAt: Math.min(ctx.meta.readAt, r.readAt),
-    stale: ctx.meta.stale || r.stale,
+    ...readMeta([ctx.meta, r]),
     enabled: enable,
     devices: flagged(ctx.clients).map((c) => ({
       mac: c.mac,

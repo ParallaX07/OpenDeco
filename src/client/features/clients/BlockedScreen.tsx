@@ -92,7 +92,11 @@ export function BlockedScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Block List" />
-      <Freshness readAt={q.data?.readAt} stale={q.data?.stale || q.isError} />
+      <Freshness
+        readAt={q.data?.readAt}
+        stale={q.data?.stale || q.isError}
+        refreshing={q.data?.refreshing && !q.isError}
+      />
       {q.isPending ? (
         <ItemGroup
           className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"

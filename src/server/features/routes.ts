@@ -18,7 +18,13 @@ import { loadLinkChoices, readIsolationSwitch } from "./clients/settings.ts";
 import { detailExtras } from "./clients/views.ts";
 import { loadClients } from "./clients/clients.ts";
 import { loadOverview } from "./overview/overview.ts";
-import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "./reads.ts";
+import {
+  forScreen,
+  readMeta,
+  ReadsUnavailableError,
+  unavailableBody,
+  type Reads,
+} from "./reads.ts";
 
 // The LAN address the request came from. Never from a header (spoofable).
 export function requestIp(c: Context): string | undefined {
@@ -64,15 +70,15 @@ export function mountReadRoutes(
 
   app.get("/api/clients", (c) =>
     respond(c, async () => {
-      const { clients, readAt, stale } = await loadClients(screen);
-      return clientsViewSchema.parse({ readAt, stale, clients: withMe(c, clients) });
+      const { clients, ...meta } = await loadClients(screen);
+      return clientsViewSchema.parse({ ...meta, clients: withMe(c, clients) });
     }),
   );
 
   app.get("/api/clients/:mac", async (c) => {
     const mac = c.req.param("mac").toLowerCase();
     try {
-      const { clients, readAt, stale } = await loadClients(screen);
+      const { clients, ...listMeta } = await loadClients(screen);
       const client = withMe(c, clients).find((x) => x.mac.toLowerCase() === mac);
       if (!client) return c.json({ error: "not found" }, 404);
       const ip = ipOf(c);
@@ -83,8 +89,7 @@ export function mountReadRoutes(
       );
       return c.json(
         clientDetailViewSchema.parse({
-          readAt: Math.min(readAt, ctx.meta.readAt),
-          stale: stale || ctx.meta.stale,
+          ...readMeta([listMeta, ctx.meta]),
           client,
           ...detailExtras(
             db,

@@ -163,6 +163,7 @@ export const ipv4SettingsSchema = ipv4SettingsShape.superRefine((v, ctx) => {
 export const ipv4ViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   // Whether the server would send an IPv4 write now, and why not: unverified and
   // not-enabled shapes are refused, whatever the form says.
   // Per screen, because the grade is per body shape (Ignore Ping is verified, the form is not).

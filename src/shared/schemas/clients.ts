@@ -42,7 +42,12 @@ export type ClientView = z.infer<typeof clientViewSchema>;
 
 // Every read-backed view carries when its oldest read was made and whether any
 // of it is the last known value rather than a fresh read.
-export const readMetaSchema = z.object({ readAt: z.number().int(), stale: z.boolean() });
+export const readMetaSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  // The server is reading it again right now; absent otherwise.
+  refreshing: z.boolean().optional(),
+});
 
 export const clientsViewSchema = readMetaSchema.extend({
   clients: z.array(clientViewSchema),
@@ -177,6 +182,7 @@ export type ClientSettings = z.infer<typeof clientSettingsSchema>;
 export const clientIsolationViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   enabled: z.boolean(),
   devices: z.array(
     z.object({

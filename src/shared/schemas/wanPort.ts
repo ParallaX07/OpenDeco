@@ -50,6 +50,7 @@ export const INTERNET_BACKUP_WARNING =
 export const wanPortViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   // "auto" while the Deco picks the WAN port itself.
   mode: z.string().nullable(),
   fixedPort: z.number().nullable(),

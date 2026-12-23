@@ -150,7 +150,11 @@ export function IotScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="IoT Network" />
-      <Freshness readAt={view?.readAt} stale={view?.stale || wifi.isError} />
+      <Freshness
+        readAt={view?.readAt}
+        stale={view?.stale || wifi.isError}
+        refreshing={view?.refreshing && !wifi.isError}
+      />
       <div className="flex flex-col gap-3">
         {wifi.isPending ? (
           <div className="flex flex-col gap-3" aria-busy="true">

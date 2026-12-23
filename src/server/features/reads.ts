@@ -19,7 +19,13 @@ import { limits } from "../limits.ts";
 import { log } from "../log.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 
-export type ReadResult = { value: unknown; readAt: number; stale: boolean };
+export type ReadMeta = {
+  readAt: number;
+  stale: boolean;
+  // Set only when a refresh of the stale value is under way: asking again shortly is worthwhile.
+  refreshing?: boolean;
+};
+export type ReadResult = ReadMeta & { value: unknown };
 
 export type ReadOpts = {
   // A cached answer read before this time is not enough, ask the Deco again (the session's
@@ -182,9 +188,12 @@ export function createReads(deps: {
           ? { value: e.value, readAt: e.readAt, stale: true }
           : null;
       const pending = inflight.get(name);
-      if (pending) return usable ?? pending;
+      if (pending) return usable ? { ...usable, refreshing: true } : pending;
       const failed = failedAt.get(name);
-      if (failed !== undefined && t - failed < limits.readFailureBackoffMs) {
+      // A caller with an answer in hand waits longer, so the client's follow-up GET after a
+      // failed refresh is not a second attempt before the next poll.
+      const backoff = usable ? limits.staleRetryAfterFailureMs : limits.readFailureBackoffMs;
+      if (failed !== undefined && t - failed < backoff) {
         return fallback(name, st.state, st.retryAt);
       }
       const p = fetchOne(name, existingLinkOnly);
@@ -193,7 +202,7 @@ export function createReads(deps: {
       if (!usable) return p;
       // It rejects only if the entry was dropped meanwhile, and then nobody is waiting.
       p.catch(() => {});
-      return usable;
+      return { ...usable, refreshing: true };
     },
   };
 }
@@ -206,15 +215,16 @@ export function unavailableBody(err: ReadsUnavailableError) {
   };
 }
 
-// Oldest read time and whether any read was stale, over a set of results.
-export function readMeta(results: readonly (ReadResult | null)[]): {
-  readAt: number;
-  stale: boolean;
-} {
-  const got = results.filter((r): r is ReadResult => r !== null);
+// Oldest read time and whether any read was stale, over a set of results (or metas).
+// `refreshing` only when every stale one is being read again: one that failed must not be
+// tried again by the follow-up.
+export function readMeta(results: readonly (ReadMeta | null)[]): ReadMeta {
+  const got = results.filter((r): r is ReadMeta => r !== null);
+  const old = got.filter((r) => r.stale);
   return {
     readAt: Math.min(...got.map((r) => r.readAt)),
-    stale: got.some((r) => r.stale),
+    stale: old.length > 0,
+    ...(old.length > 0 && old.every((r) => r.refreshing) ? { refreshing: true } : {}),
   };
 }
 

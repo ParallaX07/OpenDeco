@@ -138,7 +138,11 @@ export function ReservationsScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Address Reservation" backTo="/more/advanced" />
-      <Freshness readAt={q.data?.readAt} stale={q.data?.stale || q.isError} />
+      <Freshness
+        readAt={q.data?.readAt}
+        stale={q.data?.stale || q.isError}
+        refreshing={q.data?.refreshing && !q.isError}
+      />
       {q.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-4 w-32" />

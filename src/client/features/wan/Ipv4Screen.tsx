@@ -107,7 +107,11 @@ export function Ipv4Screen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Internet Connection" backTo="/more/internet-connection" />
-      <Freshness readAt={q.data?.readAt} stale={q.data?.stale || q.isError} />
+      <Freshness
+        readAt={q.data?.readAt}
+        stale={q.data?.stale || q.isError}
+        refreshing={q.data?.refreshing && !q.isError}
+      />
       <div className="flex flex-col gap-3">
         <InternetTabs active="ipv4" />
         {q.isPending ? (

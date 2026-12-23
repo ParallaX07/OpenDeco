@@ -67,6 +67,7 @@ export { jobStartedSchema };
 export const macCloneViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   enabled: z.boolean(),
   // Only when the Deco reports them while on.
   cloneMode: z.string().nullable(),

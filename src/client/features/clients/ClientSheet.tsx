@@ -11,6 +11,7 @@ export type ClientSheetProps = {
   // The list's read behind `client`.
   readAt?: number;
   stale?: boolean;
+  refreshing?: boolean;
 };
 
 export function ClientSheet(p: ClientSheetProps) {
@@ -18,7 +19,7 @@ export function ClientSheet(p: ClientSheetProps) {
     <Sheet open={p.open} onOpenChange={p.onOpenChange}>
       <SheetContent>
         <SheetTitle className="sr-only">Client detail</SheetTitle>
-        <Freshness readAt={p.readAt} stale={p.stale} />
+        <Freshness readAt={p.readAt} stale={p.stale} refreshing={p.refreshing} />
         {p.client ? <ClientDetail key={p.client.mac} client={p.client} /> : null}
       </SheetContent>
     </Sheet>

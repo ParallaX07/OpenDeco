@@ -145,6 +145,7 @@ export const ipv6SettingsSchema = ipv6SettingsShape.superRefine((v, ctx) => {
 export const ipv6ViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   enabled: z.boolean(),
   status: z.object({
     connectionType: z.string().nullable(),
@@ -322,6 +323,7 @@ export type FirewallRule = z.infer<typeof firewallRuleSchema>;
 export const firewallViewSchema = z.object({
   readAt: z.number().int(),
   stale: z.boolean(),
+  refreshing: z.boolean().optional(),
   // Add and remove are refused while IPv6 is off (docs/protocol/ipv6.md).
   ipv6Enabled: z.boolean(),
   limit: z.number().int().nullable(),

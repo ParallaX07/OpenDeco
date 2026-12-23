@@ -14,7 +14,7 @@ import {
   lanIpResultSchema,
   reservationListResultSchema,
 } from "../../../shared/schemas/routerReads.ts";
-import { readMeta, tryGet, type ReadResult, type Reads } from "../reads.ts";
+import { readMeta, tryGet, type ReadMeta, type ReadResult, type Reads } from "../reads.ts";
 import { hostIsOnLan, type GuardContext, type Identity } from "./guard.ts";
 
 export type ClientEntry = ReturnType<typeof clientListResultSchema.parse>["client_list"][number];
@@ -33,7 +33,7 @@ export type ClientsContext = {
   pool: { start: string; end: string } | null;
   leases: Reservation[] | null;
   guard: GuardContext;
-  meta: { readAt: number; stale: boolean };
+  meta: ReadMeta;
   // Priority prerequisite (QoS on with a bandwidth set); null when BANDWIDTH_GET could not be read.
   qosReady: boolean | null;
 };

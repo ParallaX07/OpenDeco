@@ -80,7 +80,11 @@ function Clients() {
           <Ban aria-hidden />
         </Button>
       </div>
-      <Freshness readAt={data?.readAt} stale={data?.stale || !!error} />
+      <Freshness
+        readAt={data?.readAt}
+        stale={data?.stale || !!error}
+        refreshing={data?.refreshing && !error}
+      />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="min-w-0">
           {isPending ? (
@@ -131,6 +135,7 @@ function Clients() {
             client={selected}
             readAt={data?.readAt}
             stale={data?.stale || !!error}
+            refreshing={data?.refreshing && !error}
           />
         )}
       </div>

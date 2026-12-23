@@ -32,6 +32,9 @@ const values = {
   // requests meanwhile get the last cached value (stale) or a 503.
   // ceiling: 10 s, shorter than the fast loop so a blip heals within one poll.
   readFailureBackoffMs: 10 * SECOND,
+  // The same, when there is an expired answer to serve meanwhile. Longer than the client's
+  // follow-up (STALE_REFETCH_MS), shorter than a poll, so a failing read is tried once a poll.
+  staleRetryAfterFailureMs: 20 * SECOND,
   // A screen request may be answered with an expired read (marked stale) while it is read
   // again, up to this long after it was read; older ones wait for the Deco.
   // ceiling: 10 min, two slow windows: long enough to cover a short pause, short enough that

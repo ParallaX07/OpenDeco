@@ -54,7 +54,12 @@ export function Shell(p: {
   q: {
     isPending: boolean;
     error: unknown;
-    data?: { readAt: number; stale: boolean; writable: { ok: boolean; reason: string | null } };
+    data?: {
+      readAt: number;
+      stale: boolean;
+      refreshing?: boolean;
+      writable: { ok: boolean; reason: string | null };
+    };
   };
   children: (writesOn: boolean) => React.ReactNode;
 }) {
@@ -64,7 +69,11 @@ export function Shell(p: {
   return (
     <div className="max-w-160">
       <SubPageBar title={p.title} backTo={p.backTo ?? "/more/advanced"} />
-      <Freshness readAt={d?.readAt} stale={d?.stale || !!p.q.error} />
+      <Freshness
+        readAt={d?.readAt}
+        stale={d?.stale || !!p.q.error}
+        refreshing={d?.refreshing && !p.q.error}
+      />
       <div className="flex flex-col gap-3">
         {p.q.isPending ? (
           <Skeleton className="h-40 w-full rounded-2xl" />
