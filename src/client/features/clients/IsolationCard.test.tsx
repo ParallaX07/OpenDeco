@@ -20,8 +20,8 @@ const view: ClientIsolationView = {
   devices: [{ mac: "AA-BB-CC-00-00-10", name: "Printer", online: true }],
   writable: OK,
   off: OK,
-  clearAll: { count: 2, writable: OK },
 };
+const clearAll = { count: 2, writable: OK };
 
 describe("Device Isolation card", () => {
   it("says what isolating does and asks before turning it on", async () => {
@@ -91,7 +91,7 @@ describe("Device Isolation card", () => {
 describe("Clear All", () => {
   it("needs the typed word", async () => {
     const onClear = vi.fn();
-    render(<ClearAllView clearAll={view.clearAll} writesOn pending={false} onClear={onClear} />);
+    render(<ClearAllView clearAll={clearAll} writesOn pending={false} onClear={onClear} />);
     fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
     const word = await screen.findByLabelText(/to confirm/);
     const confirm = () =>

@@ -8,6 +8,8 @@ import {
   enableReadSchema,
   scheduleReadSchema,
   wirelessReadSchema,
+  type WifiScheduleView,
+  type WifiSwitchView,
   type WifiView,
   type WirelessRead,
   type enabledRequestSchema,
@@ -31,7 +33,7 @@ import {
 import { WIFI_SCHEDULE_SHAPE_GRADES } from "../../gate/wifiScheduleBody.ts";
 import { decodeText } from "../decode.ts";
 import { fromGate, refuse, type Started } from "../ipv6/ipv6.ts";
-import { readMeta, tryGet, type Reads } from "../reads.ts";
+import { readMeta, ReadsUnavailableError, type Reads } from "../reads.ts";
 import {
   buildGuestBody,
   buildGuestLimitBody,
@@ -68,24 +70,14 @@ function iotView(read: WirelessRead): WifiView["iot"] {
 }
 
 export async function loadWifi(reads: Reads): Promise<WifiView> {
-  const [w, roam, beam, sched] = await Promise.all([
-    reads.get("WIRELESS_GET"),
-    tryGet(reads, "FAST_ROAMING_GET"),
-    tryGet(reads, "BEAMFORMING_GET"),
-    tryGet(reads, "WIFI_SCHEDULE_SETTINGS_GET"),
-  ]);
+  const w = await reads.get("WIRELESS_GET");
   const read = wirelessReadSchema.parse(w.value);
   // No password is read here at all: the view cannot leak one.
   const host = read.band5_1?.host ?? read.band2_4?.host;
   const guests = WIFI_BANDS.map((b) => read[b]?.guest);
   const guest = guests.find((g) => g) ?? undefined;
-  const enable = (r: typeof roam) => {
-    const p = enableReadSchema.safeParse(r?.value);
-    return p.success ? p.data.enable : null;
-  };
-  const s = scheduleReadSchema.safeParse(sched?.value);
   return {
-    ...readMeta([w, roam, beam, sched]),
+    ...readMeta([w]),
     main: {
       ssid: host?.ssid === undefined ? null : decodeText(host.ssid),
       security: host?.encryption_mode ?? null,
@@ -114,11 +106,35 @@ export async function loadWifi(reads: Reads): Promise<WifiView> {
       guestAccess: verified("guest-access"),
       guestLimit: verified("guest-limit"),
       iot: verified("iot"),
-      scheduleOff: WIFI_SCHEDULE_SHAPE_GRADES["turn-off"] === "m4-verified",
-      scheduleOn: WIFI_SCHEDULE_SHAPE_GRADES.on === "m4-verified",
     },
-    fastRoaming: enable(roam),
-    beamforming: enable(beam),
+  };
+}
+
+// A read this firmware doesn't have is "not reported"; any other failure is Unavailable.
+async function getIfPresent(reads: Reads, name: string) {
+  try {
+    const r = await reads.get(name);
+    return { value: r.value, meta: readMeta([r]) };
+  } catch (err) {
+    if (!(err instanceof ReadsUnavailableError && err.absent)) throw err;
+    return { value: null, meta: { readAt: Date.now(), stale: false } };
+  }
+}
+
+export async function loadSwitchView(
+  reads: Reads,
+  name: "FAST_ROAMING_GET" | "BEAMFORMING_GET",
+): Promise<WifiSwitchView> {
+  const r = await getIfPresent(reads, name);
+  const p = enableReadSchema.safeParse(r.value);
+  return { ...r.meta, enabled: p.success ? p.data.enable : null };
+}
+
+export async function loadScheduleView(reads: Reads): Promise<WifiScheduleView> {
+  const r = await getIfPresent(reads, "WIFI_SCHEDULE_SETTINGS_GET");
+  const s = scheduleReadSchema.safeParse(r.value);
+  return {
+    ...r.meta,
     schedule: s.success
       ? {
           enabled: s.data.enable,
@@ -127,6 +143,10 @@ export async function loadWifi(reads: Reads): Promise<WifiView> {
           keep24GhzOn: s.data.enable_band2_4,
         }
       : null,
+    verified: {
+      scheduleOff: WIFI_SCHEDULE_SHAPE_GRADES["turn-off"] === "m4-verified",
+      scheduleOn: WIFI_SCHEDULE_SHAPE_GRADES.on === "m4-verified",
+    },
   };
 }
 

@@ -1,4 +1,4 @@
-import type { NodeView } from "@shared/schemas/overview";
+import type { OverviewNodesView } from "@shared/schemas/overview";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Cable, Globe, Wifi } from "lucide-react";
@@ -15,7 +15,10 @@ function Unit({ online }: { online: boolean }) {
   );
 }
 
-function backhaulLabel(n: NodeView): string {
+// `clientCount` is absent until the client list is in.
+export type TopologyNode = OverviewNodesView["nodes"][number] & { clientCount?: number };
+
+function backhaulLabel(n: TopologyNode): string {
   const b = n.backhaul;
   if (!b || b.type === "unknown") return "";
   if (b.type === "wired") return "Ethernet";
@@ -24,7 +27,7 @@ function backhaulLabel(n: NodeView): string {
 
 // A node column: unit with the count badge inside its bounds, name (up to two
 // lines), and the Main tag or a same-height spacer.
-function NodeCard({ node }: { node: NodeView }) {
+function NodeCard({ node }: { node: TopologyNode }) {
   return (
     <Link
       to="/nodes/$id"
@@ -34,12 +37,14 @@ function NodeCard({ node }: { node: NodeView }) {
     >
       <div className="relative">
         <Unit online={node.online} />
-        <Badge
-          className="absolute -top-1 -right-1 h-auto min-w-5 px-1 text-[11px] font-semibold tabular-nums"
-          aria-label={`${node.clientCount} clients`}
-        >
-          {node.clientCount}
-        </Badge>
+        {node.clientCount === undefined ? null : (
+          <Badge
+            className="absolute -top-1 -right-1 h-auto min-w-5 px-1 text-[11px] font-semibold tabular-nums"
+            aria-label={`${node.clientCount} clients`}
+          >
+            {node.clientCount}
+          </Badge>
+        )}
       </div>
       <span className="line-clamp-2 w-full text-[11px] leading-tight font-medium break-words sm:text-[13px]">
         {node.name}
@@ -86,7 +91,7 @@ const COLS =
 
 // Internet -> main -> satellite in one row of equal link segments. Several
 // satellites wrap onto a row below the main node.
-export function Topology({ nodes }: { nodes: readonly NodeView[] }) {
+export function Topology({ nodes }: { nodes: readonly TopologyNode[] }) {
   const main = nodes.find((n) => n.role === "main");
   const sats = nodes.filter((n) => n.role !== "main");
   const one = sats.length === 1 ? sats[0]! : undefined;

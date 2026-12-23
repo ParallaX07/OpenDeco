@@ -80,10 +80,13 @@ export class ReadsUnavailableError extends Error {
   override name = "ReadsUnavailableError";
   readonly state: SessionState;
   readonly retryAt: number | null;
-  constructor(state: SessionState, retryAt: number | null, message: string) {
+  // The last attempt found that this firmware doesn't have the read at all.
+  readonly absent: boolean;
+  constructor(state: SessionState, retryAt: number | null, message: string, absent = false) {
     super(message);
     this.state = state;
     this.retryAt = retryAt;
+    this.absent = absent;
   }
 }
 
@@ -124,6 +127,8 @@ export function createReads(deps: {
   const entries = new Map<string, { value: unknown; readAt: number }>();
   const inflight = new Map<string, Flight>();
   const failedAt = new Map<string, number>();
+  // Kept beside failedAt: a read in its back-off still says why it has nothing.
+  const absent = new Set<string>();
   // Bumped by invalidate(): a read that started before it must not be cached.
   const generation = new Map<string, number>();
   const genOf = (name: string) => generation.get(name) ?? 0;
@@ -134,7 +139,8 @@ export function createReads(deps: {
   const fallback = (name: string, state: SessionState, retryAt: number | null): ReadResult => {
     const e = entries.get(name);
     if (e) return { value: e.value, readAt: e.readAt, stale: true };
-    throw new ReadsUnavailableError(state, retryAt, `no data yet: the Deco link is ${state}`);
+    const message = `no data yet: the Deco link is ${state}`;
+    throw new ReadsUnavailableError(state, retryAt, message, absent.has(name));
   };
 
   // `request` waits for this read (none: a caller that stays).
@@ -193,6 +199,9 @@ export function createReads(deps: {
       const waited = err instanceof SessionUnavailableError && err.state === "reconnect_wait";
       if (!waited && !(existingLinkOnly && err instanceof SessionUnavailableError)) {
         failedAt.set(name, now());
+        // By name: only the session may import the transport's error classes.
+        if (err instanceof Error && err.name === "NotImplementedError") absent.add(name);
+        else absent.delete(name);
       }
       const st = session.status();
       const state = err instanceof SessionUnavailableError ? err.state : st.state;

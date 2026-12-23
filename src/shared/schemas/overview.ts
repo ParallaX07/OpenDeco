@@ -25,7 +25,8 @@ export const nodeViewSchema = z.object({
 });
 export type NodeView = z.infer<typeof nodeViewSchema>;
 
-export const overviewViewSchema = readMetaSchema.extend({
+// GET /api/overview/internet and /api/overview/nodes: one card's reads each.
+export const overviewInternetViewSchema = readMetaSchema.extend({
   internet: z.object({
     status: z.enum(["online", "offline", "unknown"]),
     cablePlugged: z.boolean().nullable(),
@@ -33,6 +34,17 @@ export const overviewViewSchema = readMetaSchema.extend({
   }),
   // The real WAN IP; masking is a UI default.
   wan: z.object({ ip: z.string().nullable(), type: z.string().nullable() }),
+});
+export type OverviewInternetView = z.infer<typeof overviewInternetViewSchema>;
+
+// Client counts and speeds are not here: they come from the client list.
+export const overviewNodesViewSchema = readMetaSchema.extend({
+  nodes: z.array(nodeViewSchema.omit({ clientCount: true, downKBps: true, upKBps: true })),
+});
+export type OverviewNodesView = z.infer<typeof overviewNodesViewSchema>;
+
+// GET /api/overview: everything at once. The screen asks for the parts instead.
+export const overviewViewSchema = overviewInternetViewSchema.extend({
   nodes: z.array(nodeViewSchema),
   clients: z.object({ online: z.number().int(), total: z.number().int() }),
   // Sum over online clients; null when the speed read is missing.

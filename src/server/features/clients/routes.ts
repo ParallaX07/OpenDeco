@@ -9,6 +9,7 @@ import { bulkRequestSchema, bulkViewSchema } from "../../../shared/schemas/bulk.
 import {
   blockedViewSchema,
   clearAllRequestSchema,
+  clearAllViewSchema,
   clientIsolationViewSchema,
   clientRenameRequestSchema,
   clientSwitchRequestSchema,
@@ -44,6 +45,7 @@ import { loadBlocked, loadContext } from "./context.ts";
 import { currentBatch, dismissBatch, startBatch, stopBatch } from "./bulk.ts";
 import {
   clearOfflineClients,
+  clearAllView,
   loadIsolation,
   removeClient,
   setClientIsolation,
@@ -135,12 +137,15 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
   );
 
   app.get("/api/client-isolation", (c) =>
+    respond(c, async () => c.json(clientIsolationViewSchema.parse(await loadIsolation(screen)))),
+  );
+  app.get("/api/client-isolation/clear-all", (c) =>
     respond(c, async () => {
       const ctx = await loadContext(screen, { ...who(c), host: host() }, [
         "BANDWIDTH_GET",
         "CLIENT_LEASE_GET",
       ]);
-      return c.json(clientIsolationViewSchema.parse(await loadIsolation(screen, ctx)));
+      return c.json(clearAllViewSchema.parse(clearAllView(ctx)));
     }),
   );
 

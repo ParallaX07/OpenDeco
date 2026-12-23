@@ -108,7 +108,8 @@ const inp: Record<string, { inp: number[]; shown: number[] }> = {};
 
 try {
   // Warm the server's read cache: the budget is for a screen with cached data.
-  for (const p of ["/api/overview", "/api/clients", "/api/client-isolation", "/api/wifi"]) {
+  const warm = ["overview/internet", "overview/nodes", "clients", "client-isolation", "wifi"];
+  for (const p of warm.map((w) => `/api/${w}`)) {
     await fetch(panel.base + p, { headers: { cookie: panel.cookie } });
   }
   const [name, value] = panel.cookie.split("=") as [string, string];

@@ -19,7 +19,7 @@ mkdirSync(join(OUT, "lighthouse"), { recursive: true });
 
 const api = async (path: string) =>
   (await fetch(panel.base + path, { headers: { cookie: panel.cookie } })).json();
-const { nodes } = (await api("/api/overview")) as { nodes: { id: string }[] };
+const { nodes } = (await api("/api/overview/nodes")) as { nodes: { id: string }[] };
 const pages: Record<string, string> = {
   overview: "/",
   clients: "/clients",
@@ -47,7 +47,8 @@ try {
   for (const [page, path] of Object.entries(pages)) {
     if (only && !page.includes(only)) continue;
     // Warm the server's read cache: the budget is for a screen with cached data.
-    for (const p of ["/api/overview", "/api/clients", "/api/nodes", "/api/wifi", "/api/report"]) {
+    const warm = ["overview/internet", "overview/nodes", "clients", "nodes", "wifi", "report"];
+    for (const p of warm.map((w) => `/api/${w}`)) {
       await api(p);
     }
     for (const [profile, flags] of Object.entries(profiles)) {

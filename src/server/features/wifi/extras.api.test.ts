@@ -289,9 +289,9 @@ describe("the panel's own gate", () => {
       guestAccess: true,
       guestLimit: true,
       iot: true,
-      scheduleOff: false,
-      scheduleOn: false,
     });
+    const schedule = await (await ctx.api("/api/wifi/schedule")).json();
+    expect(schedule.verified).toEqual({ scheduleOff: false, scheduleOn: false });
     expect(view.guest.localAccess).toBe(false);
     expect(view.guest.limit).toEqual({
       enabled: false,

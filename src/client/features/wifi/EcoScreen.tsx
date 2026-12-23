@@ -1,6 +1,6 @@
 import { ECO_CUSTOM_ON_REASON, type ecoRequestSchema, type EcoView } from "@shared/schemas/wifi";
 import type { z } from "zod";
-import { Freshness } from "@/components/Freshness";
+import { Freshness, freshnessOf } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +10,7 @@ import { minutesToClock } from "@/lib/wifi";
 import { Card, InfoRow, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
 import { WifiSchedule } from "./WifiSchedule";
-import { useEco, useJobActive, useSaveEco, useWifi } from "./useWifi";
+import { useEco, useJobActive, useSaveEco, useWifiSchedule } from "./useWifi";
 
 type Eco = NonNullable<EcoView["eco"]>;
 
@@ -59,35 +59,32 @@ function EcoBody({ eco, verified }: { eco: Eco; verified: boolean }) {
 }
 
 export function EcoScreen() {
+  // The schedule first: the server sends the newest request's reads first, and ECO Mode is
+  // what this screen is for.
+  const schedule = useWifiSchedule();
   const eco = useEco();
-  const wifi = useWifi();
   const view = eco.data;
   return (
     <div className="max-w-160">
       <SubPageBar title="ECO Mode" />
-      <Freshness
-        readAt={view?.readAt}
-        stale={view?.stale || eco.isError}
-        refreshing={view?.refreshing && !eco.isError}
-      />
+      <Freshness {...freshnessOf(eco, schedule)} />
       <div className="flex flex-col gap-3">
-        {eco.isPending || wifi.isPending ? (
-          <div className="flex flex-col gap-3" aria-busy="true">
-            <Skeleton className="h-36 w-full rounded-2xl" />
-            <Skeleton className="h-16 w-full rounded-2xl" />
-          </div>
+        {eco.isPending ? (
+          <Skeleton className="h-28 w-full rounded-2xl" aria-busy="true" />
+        ) : view?.eco ? (
+          <EcoBody eco={view.eco} verified={view.verified} />
         ) : view ? (
-          <>
-            {view.eco ? (
-              <EcoBody eco={view.eco} verified={view.verified} />
-            ) : (
-              <p className="px-1 text-sm text-ink-muted">Not reported by this Deco.</p>
-            )}
-            {wifi.data && <WifiSchedule view={wifi.data} />}
-          </>
+          <p className="px-1 text-sm text-ink-muted">Not reported by this Deco.</p>
         ) : (
           <Unavailable error={eco.error} />
         )}
+        {schedule.isPending ? (
+          <Skeleton className="h-28 w-full rounded-2xl" aria-busy="true" />
+        ) : schedule.data ? (
+          <WifiSchedule view={schedule.data} />
+        ) : view ? (
+          <Unavailable error={schedule.error} />
+        ) : null}
       </div>
     </div>
   );

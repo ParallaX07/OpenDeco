@@ -349,25 +349,30 @@ export function PriorityRow(p: {
           The panel can set only 1 hour. If you renamed this device, check its name afterwards.
         </ItemDescription>
       </Item>
-      {priority.qosReady === false ? (
-        <Item size="row" className="justify-between gap-4">
-          <ItemContent className="min-w-0 gap-0">
-            <ItemDescription className="line-clamp-none text-[13px]">
-              High Priority works only with QoS on and a bandwidth set. Turn QoS on in the Deco app.
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Button
-              variant="secondary"
-              size="pill"
-              nativeButton={false}
-              render={<RouterLink to="/more/qos" />}
-            >
-              Open QoS
-            </Button>
-          </ItemActions>
-        </Item>
-      ) : null}
+      {/* Always there, so the card keeps its height whether QoS is ready or not. */}
+      <Item size="row" className="justify-between gap-4">
+        <ItemContent className="min-w-0 gap-0">
+          <ItemDescription className="line-clamp-none text-[13px]">
+            High Priority works only with QoS on and a bandwidth set.{" "}
+            {priority.qosReady === false
+              ? "Turn QoS on in the Deco app."
+              : priority.qosReady
+                ? "QoS is ready on this Deco."
+                : "Check that QoS is on."}
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Button
+            variant="secondary"
+            size="pill"
+            nativeButton={false}
+            render={<RouterLink to="/more/qos" />}
+          >
+            Open QoS
+          </Button>
+        </ItemActions>
+      </Item>
+
       <OptionPicker
         open={picking}
         onOpenChange={setPicking}
@@ -391,7 +396,7 @@ export function RemoveClientCard(p: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card>
+    <Card className="min-h-19 justify-center">
       <Item size="row" className="justify-between gap-4">
         <ItemContent className="min-w-0 gap-0">
           <ItemTitle className="line-clamp-none text-base">Remove offline device</ItemTitle>

@@ -45,7 +45,14 @@ async function mk(opts: { port?: RouterPort; session?: SessionControl } = {}) {
     db: t.db,
     port: opts.port ?? c.port,
     session: opts.session ?? stubSession(),
-    gate: stubGate(t.db),
+    // With submit and check, every screen's routes are mounted. No test here writes.
+    gate: {
+      ...stubGate(t.db),
+      submit: () => {
+        throw new Error("read-only test");
+      },
+      check: () => {},
+    },
     now: () => clock,
   });
   return {
@@ -214,11 +221,11 @@ describe("read coalescing", () => {
           "LAN_IP_GET",
         ],
       ],
+      ["/api/client-isolation", ["CLIENT_ISOLATION_GET", "CLIENT_LIST_GET"]],
       [
-        "/api/client-isolation",
+        "/api/client-isolation/clear-all",
         [
           "BLOCKED_LIST_GET",
-          "CLIENT_ISOLATION_GET",
           "CLIENT_LIST_GET",
           "DEVICE_LIST_GET",
           "DHCP_GET",
@@ -232,6 +239,52 @@ describe("read coalescing", () => {
       expect((await api(path)).status).toBe(200);
       expect([...counts.keys()].toSorted()).toEqual(reads);
     }
+  });
+
+  it("each card of a split screen reads only what it shows", async () => {
+    for (const [path, reads] of [
+      ["/api/overview/internet", ["INTERNET_GET", "IPV4_GET"]],
+      ["/api/overview/nodes", ["DEVICE_LIST_GET"]],
+      ["/api/wifi", ["WIRELESS_GET"]],
+      ["/api/wifi/fast-roaming", ["FAST_ROAMING_GET"]],
+      ["/api/wifi/beamforming", ["BEAMFORMING_GET"]],
+      ["/api/wifi/schedule", ["WIFI_SCHEDULE_SETTINGS_GET"]],
+    ] as const) {
+      const { api, counts } = await mk();
+      expect((await api(path)).status).toBe(200);
+      expect([...counts.keys()].toSorted()).toEqual(reads);
+    }
+  });
+
+  // One read never answers until released: the cards that do not show it answer before.
+  it.each([
+    ["CLIENT_LIST_GET", ["/api/overview/internet", "/api/overview/nodes"], "/api/clients"],
+    ["INTERNET_GET", ["/api/overview/nodes", "/api/clients"], "/api/overview/internet"],
+    ["WIFI_SCHEDULE_SETTINGS_GET", ["/api/wifi", "/api/wifi/beamforming"], "/api/wifi/schedule"],
+    [
+      "BANDWIDTH_GET",
+      ["/api/clients/MAC-00000012/access", "/api/clients/MAC-00000012/meta"],
+      "/api/clients/MAC-00000012",
+    ],
+    ["BLOCKED_LIST_GET", ["/api/client-isolation"], "/api/client-isolation/clear-all"],
+  ] as const)("a slow %s holds back only the card that shows it", async (slow, others, held) => {
+    const c = countingPort();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const port: RouterPort = {
+      ...c.port,
+      read: async (name, opts) => {
+        if (name === slow) await gate;
+        return c.port.read(name, opts);
+      },
+    };
+    const { api } = await mk({ port });
+    let answered = false;
+    const last = Promise.resolve(api(held)).then((r) => ((answered = true), r.status));
+    for (const path of others) expect((await api(path)).status, path).toBe(200);
+    expect(answered).toBe(false);
+    release();
+    expect(await last).toBe(200);
   });
 
   it("app instances built per request (the dev server) share one read cache", async () => {

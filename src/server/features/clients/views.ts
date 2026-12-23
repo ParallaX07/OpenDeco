@@ -4,6 +4,7 @@
 import { macKey } from "../../../shared/mac.ts";
 import type {
   BlockedView,
+  ClientAccessView,
   ClientDetailView,
   ClientView,
   ReservationView,
@@ -16,25 +17,21 @@ import { mapClientType } from "./clients.ts";
 import { addReservationGuard, blockGuard, reservationGuard } from "./guard.ts";
 import { clientSettings, priorityState, type LinkChoices } from "./settings.ts";
 
-export function detailExtras(
+// Block and Address Reservation: the part of the detail that needs the guard only.
+export function accessExtras(
   db: Db,
   ctx: ClientsContext,
   client: ClientView,
-  links: LinkChoices,
-  isolationOn: boolean | null,
-): Omit<ClientDetailView, "client" | "readAt" | "stale"> {
-  const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
+): Omit<ClientAccessView, "readAt" | "stale"> {
   const blocked = findBlocked(ctx, client.mac) !== undefined;
   const reservation = findReservation(ctx, client.mac);
-  const meta = deviceMetaRepo.get(db, client.mac) ?? null;
-  const isProtected = meta?.protected === true;
   const refusal = blocked
     ? { reason: "already_blocked" as const, message: "That device is already blocked." }
     : blockGuard(
         {
           mac: client.mac,
           ip: client.online ? client.ip : null,
-          protected: isProtected,
+          protected: deviceMetaRepo.get(db, client.mac)?.protected === true,
         },
         ctx.guard,
       );
@@ -44,6 +41,25 @@ export function detailExtras(
   return {
     blocked,
     reservation: reservation ? { ip: reservation.ip } : null,
+    canBlock: refusal === null,
+    blockRefusal: refusal,
+    canAddReservation:
+      addReservationGuard({ mac: client.mac, ip: currentIp ?? "" }, currentIp, ctx.guard) === null,
+    canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
+  };
+}
+
+export function detailExtras(
+  db: Db,
+  ctx: ClientsContext,
+  client: ClientView,
+  links: LinkChoices,
+  isolationOn: boolean | null,
+): Omit<ClientDetailView, "client" | "readAt" | "stale"> {
+  const raw = ctx.clients.find((c) => macKey(c.mac) === macKey(client.mac));
+  const meta = deviceMetaRepo.get(db, client.mac) ?? null;
+  return {
+    ...accessExtras(db, ctx, client),
     priority: {
       enabled: raw?.enable_priority === true,
       remainTime: raw?.remain_time ?? null,
@@ -52,14 +68,9 @@ export function detailExtras(
       ...priorityState(ctx, raw),
     },
     meta,
-    canBlock: refusal === null,
-    blockRefusal: refusal,
-    canAddReservation:
-      addReservationGuard({ mac: client.mac, ip: currentIp ?? "" }, currentIp, ctx.guard) === null,
-    canEditReservation: reservation ? reservationGuard(reservation, ctx.guard) === null : false,
     settings: clientSettings(ctx, client.mac, links, {
       on: isolationOn,
-      protected: isProtected,
+      protected: meta?.protected === true,
     }),
   };
 }

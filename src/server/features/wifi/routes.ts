@@ -15,6 +15,8 @@ import {
   mainRequestSchema,
   scheduleRequestSchema,
   wifiPasswordsSchema,
+  wifiScheduleViewSchema,
+  wifiSwitchViewSchema,
   wifiViewSchema,
   wpsRequestSchema,
   wpsViewSchema,
@@ -24,6 +26,8 @@ import type { Started } from "../ipv6/ipv6.ts";
 import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
 import {
   loadPasswords,
+  loadScheduleView,
+  loadSwitchView,
   loadWifi,
   saveBeamforming,
   saveFastRoaming,
@@ -68,6 +72,25 @@ export function mountWifiRoutes(app: Hono, deps: { reads: Reads; gate: Pick<Gate
 
   app.get("/api/wifi", (c) =>
     respond(c, async () => c.json(wifiViewSchema.parse(await loadWifi(forScreen(deps.reads))))),
+  );
+  app.get("/api/wifi/fast-roaming", (c) =>
+    respond(c, async () =>
+      c.json(
+        wifiSwitchViewSchema.parse(await loadSwitchView(forScreen(deps.reads), "FAST_ROAMING_GET")),
+      ),
+    ),
+  );
+  app.get("/api/wifi/beamforming", (c) =>
+    respond(c, async () =>
+      c.json(
+        wifiSwitchViewSchema.parse(await loadSwitchView(forScreen(deps.reads), "BEAMFORMING_GET")),
+      ),
+    ),
+  );
+  app.get("/api/wifi/schedule", (c) =>
+    respond(c, async () =>
+      c.json(wifiScheduleViewSchema.parse(await loadScheduleView(forScreen(deps.reads)))),
+    ),
   );
   app.get("/api/wifi/passwords", (c) =>
     respond(c, async () => c.json(wifiPasswordsSchema.parse(await loadPasswords(deps.reads)))),

@@ -122,6 +122,32 @@ describe("GET /api/wifi", () => {
     expect((await app.request("/api/wifi/passwords")).status).toBe(401);
   });
 
+  it.each([
+    ["/api/wifi/fast-roaming", "FAST_ROAMING_GET", { enabled: null }],
+    ["/api/wifi/beamforming", "BEAMFORMING_GET", { enabled: null }],
+    ["/api/wifi/schedule", "WIFI_SCHEDULE_SETTINGS_GET", { schedule: null }],
+  ])("%s: an absent read is not reported, a failed one unavailable", async (path, name, body) => {
+    const failing = async (err: Error) => {
+      const { api, deco } = await mk();
+      const read = deco.port.read.bind(deco.port);
+      deco.port.read = async (n, o) => {
+        if (n === name) throw err;
+        return read(n, o);
+      };
+      return api;
+    };
+    const absent = await failing(
+      Object.assign(new Error("status 12"), { name: "NotImplementedError" }),
+    );
+    // Twice: the second answer comes from the back-off, without a read.
+    for (let i = 0; i < 2; i++) {
+      const res = await absent(path);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject(body);
+    }
+    expect((await (await failing(new Error("boom")))(path)).status).toBe(503);
+  });
+
   it("shows the M4's networks and extras", async () => {
     const { api } = await mk();
     const v = wifiViewSchema.parse(await (await api("/api/wifi")).json());
@@ -137,9 +163,10 @@ describe("GET /api/wifi", () => {
       hasPassword: true,
       durationSeconds: -1,
     });
-    expect(v).toMatchObject({
-      fastRoaming: false,
-      beamforming: true,
+    const of = async (path: string) => (await api(path)).json();
+    expect(await of("/api/wifi/fast-roaming")).toMatchObject({ enabled: false });
+    expect(await of("/api/wifi/beamforming")).toMatchObject({ enabled: true });
+    expect(await of("/api/wifi/schedule")).toMatchObject({
       schedule: { enabled: false, timeBegin: 0, timeEnd: 420, keep24GhzOn: false },
     });
   });

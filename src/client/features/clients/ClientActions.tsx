@@ -4,6 +4,7 @@ import {
   deviceMetaFormSchema,
   META_ALIAS_MAX_CHARS,
   META_NOTES_MAX_CHARS,
+  type ClientAccessView,
   type ClientDetailView,
   type ClientView,
   type DeviceMeta,
@@ -13,6 +14,7 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { cn } from "cn";
 import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -35,7 +37,9 @@ import { ReservationDialog, type ReservationTarget } from "./ReservationDialog";
 import {
   useAddReservation,
   useBlock,
+  useClientAccess,
   useClientDetail,
+  useClientMeta,
   useEditReservation,
   useRemoveClient,
   useRemoveReservation,
@@ -162,7 +166,11 @@ export type ClientActionHandlers = SettingsHandlers & {
 
 export function ClientActionsView(p: {
   client: ClientView;
-  detail: ClientDetailView;
+  // Each card shows as its own request answers: undefined while it loads, null when it failed.
+  detail: ClientDetailView | null | undefined;
+  access?: ClientAccessView | null;
+  // false: the panel's notes could not be read, so no form (saving a blank one would erase them).
+  meta?: DeviceMeta | null | false;
   // Writes on for the Clients area (name, block) and the Address Reservation area.
   writesOn: boolean;
   reservationsOn: boolean;
@@ -170,16 +178,22 @@ export function ClientActionsView(p: {
   on: ClientActionHandlers;
 }) {
   const { client, detail, writesOn, reservationsOn, pending, on } = p;
+  // The full detail holds both.
+  const access = p.access === undefined ? (detail ?? undefined) : (p.access ?? detail);
+  const meta = p.meta !== undefined ? p.meta : detail?.meta;
   const [renaming, setRenaming] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [reserving, setReserving] = useState<ReservationTarget | null>(null);
   const [removing, setRemoving] = useState(false);
   const off = !writesOn;
+  // The settings rows at their tallest (QoS off), at phone and desktop widths. An online
+  // client has two rows more (Mesh Technology, Specified Connection).
+  const settingsHeight = client.online ? "min-h-117 sm:min-h-103.5" : "min-h-88 sm:min-h-74.5";
   const resOff = !reservationsOn;
-  const res = detail.reservation;
-  const blockReason = detail.blocked
+  const res = access?.reservation;
+  const blockReason = access?.blocked
     ? "This device is blocked."
-    : (detail.blockRefusal?.message ??
+    : (access?.blockRefusal?.message ??
       "Blocking disconnects it from the network until you unblock it.");
   return (
     <div className="flex flex-col gap-3" data-testid="client-actions">
@@ -192,111 +206,132 @@ export function ClientActionsView(p: {
           disabled={off}
           onClick={() => setRenaming(true)}
         />
-        <ClientSettingsRows
-          name={client.name}
-          settings={detail.settings}
-          writesOn={writesOn}
-          pending={pending}
-          on={on}
-        />
-        <PriorityRow
-          priority={detail.priority}
-          writesOn={writesOn}
-          pending={pending}
-          onSet={on.setPriority}
-        />
+        {detail ? (
+          // As tall as the skeleton, so nothing below moves when the rows arrive.
+          <div className={cn("divide-y divide-line", settingsHeight)}>
+            <ClientSettingsRows
+              name={client.name}
+              settings={detail.settings}
+              writesOn={writesOn}
+              pending={pending}
+              on={on}
+            />
+            <PriorityRow
+              priority={detail.priority}
+              writesOn={writesOn}
+              pending={pending}
+              onSet={on.setPriority}
+            />
+          </div>
+        ) : detail === undefined ? (
+          <Skeleton className={cn("w-full rounded-none", settingsHeight)} />
+        ) : null}
       </Card>
       <WritesOffNote area="reservations" show={resOff} />
-      <Card>
-        <Item size="row" className="justify-between gap-4">
-          <ItemContent className="min-w-0 gap-0">
-            <ItemTitle className="line-clamp-none text-base">Reserved IP address</ItemTitle>
-            <ItemDescription className="line-clamp-none text-[13px] tabular-nums">
-              {res ? res.ip : "None"}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            {res ? (
-              <>
-                <Button
-                  variant="ghost"
-                  size="icon-touch"
-                  aria-label="Edit reserved IP"
-                  disabled={resOff || !detail.canEditReservation}
-                  onClick={() =>
-                    setReserving({ kind: "edit", mac: client.mac, name: client.name, ip: res.ip })
-                  }
-                >
-                  <Pencil aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-touch"
-                  className="text-danger"
-                  aria-label="Remove reservation"
-                  disabled={resOff || !detail.canEditReservation}
-                  onClick={() => setRemoving(true)}
-                >
-                  <Trash2 aria-hidden />
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="secondary"
-                size="pill"
-                disabled={resOff || !detail.canAddReservation}
-                onClick={() =>
-                  setReserving({
-                    kind: "add",
-                    fixed: { mac: client.mac, name: client.name, ip: client.ip },
-                  })
-                }
-              >
-                <Plus aria-hidden /> Reserve
-              </Button>
-            )}
-          </ItemActions>
-        </Item>
-      </Card>
+      {access ? (
+        <>
+          <Card>
+            <Item size="row" className="justify-between gap-4">
+              <ItemContent className="min-w-0 gap-0">
+                <ItemTitle className="line-clamp-none text-base">Reserved IP address</ItemTitle>
+                <ItemDescription className="line-clamp-none text-[13px] tabular-nums">
+                  {res ? res.ip : "None"}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                {res ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-touch"
+                      aria-label="Edit reserved IP"
+                      disabled={resOff || !access.canEditReservation}
+                      onClick={() =>
+                        setReserving({
+                          kind: "edit",
+                          mac: client.mac,
+                          name: client.name,
+                          ip: res.ip,
+                        })
+                      }
+                    >
+                      <Pencil aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-touch"
+                      className="text-danger"
+                      aria-label="Remove reservation"
+                      disabled={resOff || !access.canEditReservation}
+                      onClick={() => setRemoving(true)}
+                    >
+                      <Trash2 aria-hidden />
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="pill"
+                    disabled={resOff || !access.canAddReservation}
+                    onClick={() =>
+                      setReserving({
+                        kind: "add",
+                        fixed: { mac: client.mac, name: client.name, ip: client.ip },
+                      })
+                    }
+                  >
+                    <Plus aria-hidden /> Reserve
+                  </Button>
+                )}
+              </ItemActions>
+            </Item>
+          </Card>
 
-      <Card>
-        <Item size="row" className="justify-between gap-4">
-          <ItemContent className="min-w-0 gap-0">
-            <ItemTitle className="line-clamp-none text-base">
-              {detail.blocked ? "Blocked" : "Block this device"}
-            </ItemTitle>
-            <ItemDescription
-              className="line-clamp-none text-[13px] text-ink-muted"
-              data-testid="block-reason"
-            >
-              {blockReason}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            {detail.blocked ? (
-              <Button
-                variant="secondary"
-                size="pill"
-                disabled={off || pending}
-                onClick={on.unblock}
-              >
-                Unblock
-              </Button>
-            ) : (
-              <Button
-                size="pill"
-                className="bg-danger text-brand-fg hover:bg-danger/90"
-                disabled={off || !detail.canBlock || pending}
-                onClick={() => setBlocking(true)}
-              >
-                <Ban aria-hidden /> Block
-              </Button>
-            )}
-          </ItemActions>
-        </Item>
-      </Card>
+          <Card className="min-h-19 justify-center">
+            <Item size="row" className="justify-between gap-4">
+              <ItemContent className="min-w-0 gap-0">
+                <ItemTitle className="line-clamp-none text-base">
+                  {access.blocked ? "Blocked" : "Block this device"}
+                </ItemTitle>
+                <ItemDescription
+                  className="line-clamp-none text-[13px] text-ink-muted"
+                  data-testid="block-reason"
+                >
+                  {blockReason}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                {access.blocked ? (
+                  <Button
+                    variant="secondary"
+                    size="pill"
+                    disabled={off || pending}
+                    onClick={on.unblock}
+                  >
+                    Unblock
+                  </Button>
+                ) : (
+                  <Button
+                    size="pill"
+                    className="bg-danger text-brand-fg hover:bg-danger/90"
+                    disabled={off || !access.canBlock || pending}
+                    onClick={() => setBlocking(true)}
+                  >
+                    <Ban aria-hidden /> Block
+                  </Button>
+                )}
+              </ItemActions>
+            </Item>
+          </Card>
+        </>
+      ) : access === undefined ? (
+        <>
+          <Skeleton className="h-16 w-full rounded-2xl" aria-busy="true" />
+          <Skeleton className="h-19 w-full rounded-2xl" />
+        </>
+      ) : null}
 
-      {detail.settings.remove ? (
+      {detail?.settings.remove ? (
         <RemoveClientCard
           name={client.name}
           remove={detail.settings.remove}
@@ -304,13 +339,19 @@ export function ClientActionsView(p: {
           pending={pending}
           onRemove={on.remove}
         />
+      ) : detail === undefined && !client.online ? (
+        <Skeleton className="h-19 w-full rounded-2xl" />
       ) : null}
 
       <SectionLabel>Only in this panel</SectionLabel>
       <p className="px-1 text-[13px] text-ink-muted">
         An alias, notes and tags are kept in this panel only. They are never sent to the Deco.
       </p>
-      <MetaForm key={client.mac} meta={detail.meta} pending={pending} onSave={on.saveMeta} />
+      {meta === false ? null : meta === undefined ? (
+        <Skeleton className="h-96 w-full rounded-2xl" />
+      ) : (
+        <MetaForm key={client.mac} meta={meta} pending={pending} onSave={on.saveMeta} />
+      )}
 
       <FormDialog open={renaming} onOpenChange={setRenaming} title="Rename on the Deco">
         {renaming ? (
@@ -364,20 +405,15 @@ export function ClientActionsView(p: {
   );
 }
 
-function ActionsSkeleton() {
-  return (
-    <div className="flex flex-col gap-3" aria-busy="true" data-testid="actions-skeleton">
-      <Skeleton className="h-4 w-24" />
-      <Skeleton className="h-60 w-full rounded-2xl" />
-    </div>
-  );
-}
-
 // Fetches the detail extras and wires the actions to the gated write routes.
 export function ClientActions({ client }: { client: ClientView }) {
   const writesOn = useWritesOn("clients");
   const reservationsOn = useWritesOn("reservations");
-  const { data: detail, isPending } = useClientDetail(client.mac);
+  // Fetched in this order, and the server sends the newest request's reads first: Block and
+  // Address Reservation need fewer reads, so they are asked for last and come first.
+  const full = useClientDetail(client.mac);
+  const access = useClientAccess(client.mac);
+  const stored = useClientMeta(client.mac);
   const rename = useRename();
   const block = useBlock();
   const unblock = useUnblock();
@@ -406,13 +442,16 @@ export function ClientActions({ client }: { client: ClientView }) {
     priority,
     drop,
   ].some((m) => m.isPending);
-  if (isPending) return <ActionsSkeleton />;
-  if (!detail) return null;
+  // null: failed with nothing to show.
+  const of = <T,>(q: { data?: T; isPending: boolean }) =>
+    q.data ?? (q.isPending ? undefined : null);
   const { mac } = client;
   return (
     <ClientActionsView
       client={client}
-      detail={detail}
+      detail={of(full)}
+      access={of(access)}
+      meta={stored.data ?? (stored.isPending ? undefined : false)}
       writesOn={writesOn}
       reservationsOn={reservationsOn}
       pending={pending}

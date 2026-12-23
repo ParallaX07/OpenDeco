@@ -3,7 +3,9 @@
 
 import {
   REMOVE_ALL_CONFIRM,
+  clearAllViewSchema,
   clientIsolationViewSchema,
+  type ClearAllView as ClearAllData,
   type ClientIsolationView,
 } from "@shared/schemas/clients";
 import { queryKeys } from "@shared/query-keys";
@@ -25,6 +27,15 @@ export function useClientIsolation() {
   return useQuery({
     queryKey: queryKeys.clientIsolation,
     queryFn: ({ signal }) => api("/api/client-isolation", clientIsolationViewSchema, { signal }),
+    retry: false,
+  });
+}
+
+// Its own request: it waits for more reads than the card does.
+function useClearAll() {
+  return useQuery({
+    queryKey: queryKeys.clearAll,
+    queryFn: ({ signal }) => api("/api/client-isolation/clear-all", clearAllViewSchema, { signal }),
     retry: false,
   });
 }
@@ -159,7 +170,7 @@ export function IsolationCard() {
 }
 
 export function ClearAllView(p: {
-  clearAll: ClientIsolationView["clearAll"];
+  clearAll: Pick<ClearAllData, "count" | "writable">;
   writesOn: boolean;
   pending: boolean;
   onClear: (confirm: string) => void;
@@ -203,12 +214,13 @@ export function ClearAllView(p: {
 
 export function ClearAll() {
   const writesOn = useWritesOn("clients");
-  const { data } = useClientIsolation();
+  const { data, isPending } = useClearAll();
   const clear = useClearOffline();
-  if (!data) return <Skeleton className="mt-2 h-11 w-full rounded-full" />;
+  if (isPending) return <Skeleton className="mt-2 h-17 w-full rounded-2xl" />;
+  if (!data) return null;
   return (
     <ClearAllView
-      clearAll={data.clearAll}
+      clearAll={data}
       writesOn={writesOn}
       pending={clear.isPending}
       onClear={(confirm) => clear.mutate({ confirm })}

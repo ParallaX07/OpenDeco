@@ -1052,7 +1052,9 @@ describe("client settings from the panel", () => {
     expect([mesh!.writable.ok, link!.writable.ok]).toEqual([true, true]);
     expect(link!.current).toEqual({ node: NODE, band: "band5" });
     const view = await (await api("/api/client-isolation")).json();
-    expect(view).toMatchObject({ writable: { ok: true }, clearAll: { writable: { ok: false } } });
+    expect(view).toMatchObject({ writable: { ok: true } });
+    const clearAll = await (await api("/api/client-isolation/clear-all")).json();
+    expect(clearAll).toMatchObject({ writable: { ok: false } });
   });
 
   it("the app's own gate refuses every body, whatever built it", async () => {
@@ -1592,8 +1594,8 @@ describe("read-backs that lose or change other keys", () => {
     entry.grade = grades.one = "m4-verified";
     try {
       const { api, gate } = await mk({ production: true });
-      const view = await (await api("/api/client-isolation")).json();
-      expect(view).toMatchObject({ clearAll: { writable: { ok: false } } });
+      const view = await (await api("/api/client-isolation/clear-all")).json();
+      expect(view).toMatchObject({ writable: { ok: false } });
       const res = await post(api, "/api/offline-clients/clear", { confirm: "clear" });
       expect((await refusal(res)).reason).toBe("unverified_shape");
       const spec = (macs: string[]) => ({

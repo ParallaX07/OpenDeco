@@ -196,13 +196,16 @@ export const clientIsolationViewSchema = z.object({
   // Turning it on, and off.
   writable: settingSchema,
   off: settingSchema,
-  clearAll: z.object({
-    // Offline clients that would be removed.
-    count: z.number().int(),
-    writable: settingSchema,
-  }),
 });
 export type ClientIsolationView = z.infer<typeof clientIsolationViewSchema>;
+
+// GET /api/client-isolation/clear-all: Clear All needs every list the block guard does.
+export const clearAllViewSchema = readMetaSchema.extend({
+  // Offline clients that would be removed.
+  count: z.number().int(),
+  writable: settingSchema,
+});
+export type ClearAllView = z.infer<typeof clearAllViewSchema>;
 
 // High Priority for one client: seconds it lasts, -1 for always, null to turn it off.
 export const PRIORITY_CHOICES = [
@@ -252,6 +255,20 @@ export const clientDetailViewSchema = readMetaSchema.extend({
   settings: clientSettingsSchema,
 });
 export type ClientDetailView = z.infer<typeof clientDetailViewSchema>;
+
+// GET /api/clients/:mac/access: the Block and Address Reservation cards, which need fewer reads.
+export const clientAccessViewSchema = clientDetailViewSchema.pick({
+  readAt: true,
+  stale: true,
+  refreshing: true,
+  blocked: true,
+  reservation: true,
+  canBlock: true,
+  blockRefusal: true,
+  canAddReservation: true,
+  canEditReservation: true,
+});
+export type ClientAccessView = z.infer<typeof clientAccessViewSchema>;
 
 export const blockedViewSchema = readMetaSchema.extend({
   maxCount: z.number().nullable(),

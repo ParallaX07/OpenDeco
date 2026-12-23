@@ -3,6 +3,7 @@ import { NETWORK_POLL_MS } from "@shared/polling";
 import { queryKeys } from "@shared/query-keys";
 import {
   blockedViewSchema,
+  clientAccessViewSchema,
   clientDetailViewSchema,
   deviceMetaSchema,
   type LinkPriorityRequest,
@@ -28,6 +29,25 @@ export function useClientDetail(mac: string) {
     ...common,
     // Never show the previous device's detail while this one loads.
     placeholderData: undefined,
+  });
+}
+
+export function useClientAccess(mac: string) {
+  return useQuery({
+    queryKey: queryKeys.clientAccess(mac),
+    queryFn: ({ signal }) =>
+      api(`/api/clients/${encodeURIComponent(mac)}/access`, clientAccessViewSchema, { signal }),
+    ...common,
+    placeholderData: undefined,
+  });
+}
+
+// The panel's own database, no router read.
+export function useClientMeta(mac: string) {
+  return useQuery({
+    queryKey: queryKeys.clientMeta(mac),
+    queryFn: () => api(`/api/clients/${encodeURIComponent(mac)}/meta`, deviceMetaSchema),
+    retry: false,
   });
 }
 

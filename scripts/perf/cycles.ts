@@ -37,9 +37,9 @@ try {
   for (const p of routes) await panel.get(p); // warm, and learn the read names
   const mac = routes.find((p) => /\/clients\/[^/]+$/.test(p))!;
   const screens: Record<string, string[]> = {
-    "overview screen": ["/api/overview", "/api/clients"],
+    "overview screen": ["/api/overview/internet", "/api/clients", "/api/overview/nodes"],
     "clients screen": ["/api/clients", "/api/client-isolation"],
-    "client detail": ["/api/clients", mac, `${mac}/meta`],
+    "client detail": ["/api/clients", mac, `${mac}/access`, `${mac}/meta`],
     ...Object.fromEntries(routes.map((p) => [p.replace(/(\/clients\/)[^/]+/, "$1:mac"), [p]])),
   };
   const rows: Record<string, unknown> = {};

@@ -10,6 +10,7 @@ import {
   LINK_BAND_LABELS,
   LINK_UNTRIED_REASON,
   REMOVE_ALL_CONFIRM,
+  type ClearAllView,
   type ClientIsolationView,
   type ClientSettings,
   type LinkBand,
@@ -398,7 +399,7 @@ export async function readIsolationSwitch(reads: Reads): Promise<boolean | null>
 const flagged = (list: readonly ClientEntry[]) => list.filter((c) => c.enable_isolation === true);
 
 // Why the switch may not be turned on: it has only been tried with an empty list.
-function listProblem(ctx: ClientsContext): string | null {
+function listProblem(ctx: Pick<ClientsContext, "clients">): string | null {
   const on = flagged(ctx.clients);
   if (on.length > 0) {
     return `On the list: ${on.map(nameOf).join(", ")}. ${ISOLATION_LIST_REASON}`;
@@ -603,20 +604,19 @@ export function clientSettings(
   };
 }
 
-export async function loadIsolation(
-  reads: Reads,
-  ctx: ClientsContext,
-): Promise<ClientIsolationView> {
-  const r = await reads.get("CLIENT_ISOLATION_GET");
+export async function loadIsolation(reads: Reads): Promise<ClientIsolationView> {
+  const [list, r] = await Promise.all([
+    reads.get("CLIENT_LIST_GET"),
+    reads.get("CLIENT_ISOLATION_GET"),
+  ]);
+  const clients = clientListResultSchema.parse(list.value).client_list;
   const { enable } = clientIsolationResultSchema.parse(r.value);
   const global = writeState("CLIENT_ISOLATION_SET");
-  const blocker = listProblem(ctx);
-  const removal = removeState("many");
-  const count = removable(ctx).length;
+  const blocker = listProblem({ clients });
   return {
-    ...readMeta([ctx.meta, r]),
+    ...readMeta([list, r]),
     enabled: enable,
-    devices: flagged(ctx.clients).map((c) => ({
+    devices: flagged(clients).map((c) => ({
       mac: c.mac,
       name: nameOf(c),
       online: c.online === true,
@@ -624,9 +624,15 @@ export async function loadIsolation(
     })),
     writable: !global.ok ? global : blocker ? not(blocker) : OK,
     off: global,
-    clearAll: {
-      count,
-      writable: !removal.ok ? removal : count ? OK : not("No offline device can be removed."),
-    },
+  };
+}
+
+export function clearAllView(ctx: ClientsContext): ClearAllView {
+  const removal = removeState("many");
+  const count = removable(ctx).length;
+  return {
+    ...ctx.meta,
+    count,
+    writable: !removal.ok ? removal : count ? OK : not("No offline device can be removed."),
   };
 }

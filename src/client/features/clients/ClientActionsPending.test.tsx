@@ -5,6 +5,7 @@ import { makeClient } from "@/test/fixtures";
 import { ClientActions } from "./ClientActions";
 
 const m = vi.hoisted(() => ({ view: vi.fn(), busy: "" }));
+vi.mock("@tanstack/react-router", () => ({ Link: (p: object) => <a {...p} /> }));
 vi.mock("@/hooks/useWritesOn", () => ({ useWritesOn: () => true }));
 vi.mock("./useClientActions", () => {
   const hook = (name: string) => () => ({ isPending: m.busy === name, mutate: vi.fn() });
@@ -36,6 +37,8 @@ vi.mock("./useClientActions", () => {
         },
       },
     }),
+    useClientAccess: () => ({ isPending: true }),
+    useClientMeta: () => ({ isPending: true }),
     useRename: hook("rename"),
     useBlock: hook("block"),
     useUnblock: hook("unblock"),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readMetaSchema } from "./clients.ts";
 
 // Wi-Fi: main network, Guest Network and the extras (Fast Roaming, Beamforming,
 // Wi-Fi schedule). Wire shapes and sources: docs/protocol/wifi.md. Router bodies
@@ -108,8 +109,6 @@ export const wifiViewSchema = z.object({
     guestAccess: z.boolean(),
     guestLimit: z.boolean(),
     iot: z.boolean(),
-    scheduleOff: z.boolean(),
-    scheduleOn: z.boolean(),
   }),
   guest: z.object({
     enabled: z.boolean().nullable(),
@@ -128,8 +127,15 @@ export const wifiViewSchema = z.object({
       .object({ enabled: z.boolean(), downstreamKbps: z.number(), upstreamKbps: z.number() })
       .nullable(),
   }),
-  fastRoaming: z.boolean().nullable(),
-  beamforming: z.boolean().nullable(),
+});
+export type WifiView = z.infer<typeof wifiViewSchema>;
+
+// GET /api/wifi/fast-roaming and /api/wifi/beamforming; null when not reported.
+export const wifiSwitchViewSchema = readMetaSchema.extend({ enabled: z.boolean().nullable() });
+export type WifiSwitchView = z.infer<typeof wifiSwitchViewSchema>;
+
+// GET /api/wifi/schedule.
+export const wifiScheduleViewSchema = readMetaSchema.extend({
   schedule: z
     .object({
       enabled: z.boolean(),
@@ -138,8 +144,10 @@ export const wifiViewSchema = z.object({
       keep24GhzOn: z.boolean(),
     })
     .nullable(),
+  // Which bodies this Deco has verified.
+  verified: z.object({ scheduleOff: z.boolean(), scheduleOn: z.boolean() }),
 });
-export type WifiView = z.infer<typeof wifiViewSchema>;
+export type WifiScheduleView = z.infer<typeof wifiScheduleViewSchema>;
 
 // GET /api/wifi/passwords: the only place a password leaves the server.
 export const wifiPasswordsSchema = z.object({

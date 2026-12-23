@@ -5,6 +5,8 @@ import { jobStartedSchema } from "@shared/schemas/ipv6";
 import {
   ecoViewSchema,
   wifiPasswordsSchema,
+  wifiScheduleViewSchema,
+  wifiSwitchViewSchema,
   wifiViewSchema,
   wpsViewSchema,
   type ecoRequestSchema,
@@ -22,6 +24,26 @@ export function useWifi() {
   return useQuery({
     queryKey: queryKeys.wifi,
     queryFn: ({ signal }) => api("/api/wifi", wifiViewSchema, { signal }),
+    refetchInterval: NETWORK_POLL_MS,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+export function useWifiSwitch(kind: "fast-roaming" | "beamforming") {
+  return useQuery({
+    queryKey: kind === "beamforming" ? queryKeys.wifiBeamforming : queryKeys.wifiFastRoaming,
+    queryFn: ({ signal }) => api(`/api/wifi/${kind}`, wifiSwitchViewSchema, { signal }),
+    refetchInterval: NETWORK_POLL_MS,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+export function useWifiSchedule() {
+  return useQuery({
+    queryKey: queryKeys.wifiSchedule,
+    queryFn: ({ signal }) => api("/api/wifi/schedule", wifiScheduleViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,

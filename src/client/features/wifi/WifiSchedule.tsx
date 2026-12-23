@@ -1,5 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { SCHEDULE_CONFIRM, scheduleRequestSchema, type WifiView } from "@shared/schemas/wifi";
+import {
+  SCHEDULE_CONFIRM,
+  scheduleRequestSchema,
+  type WifiScheduleView,
+} from "@shared/schemas/wifi";
 import { useState } from "react";
 import { Controller, useForm, type Control } from "react-hook-form";
 import type { z } from "zod";
@@ -16,7 +20,7 @@ import { TimeField } from "./TimeField";
 import { EditPanel } from "./parts";
 import { useJobActive, useSaveSchedule } from "./useWifi";
 
-type Schedule = NonNullable<WifiView["schedule"]>;
+type Schedule = NonNullable<WifiScheduleView["schedule"]>;
 type Values = z.infer<typeof scheduleRequestSchema>;
 
 function Recovery() {
@@ -66,7 +70,7 @@ function ScheduleForm(p: { schedule: Schedule; onSubmit: (v: Values) => void }) 
 }
 
 // Lives inside ECO Mode, like the app.
-export function WifiSchedule({ view }: { view: WifiView }) {
+export function WifiSchedule({ view }: { view: WifiScheduleView }) {
   const { schedule, verified } = view;
   const save = useSaveSchedule();
   const writesOn = useWritesOn("wifi");

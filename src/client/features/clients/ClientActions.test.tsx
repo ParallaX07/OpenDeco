@@ -280,3 +280,22 @@ describe("client settings", () => {
     expect(on.remove).toHaveBeenCalledOnce();
   });
 });
+
+it("shows the block card while the settings are still loading", () => {
+  render(
+    <ClientActionsView
+      client={makeClient({ mac: "AA-BB-CC-00-00-12" })}
+      detail={undefined}
+      access={detail()}
+      meta={null}
+      writesOn
+      reservationsOn
+      pending={false}
+      on={handlers()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Block" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Reserve/ })).toBeTruthy();
+  expect(screen.getByLabelText("Alias")).toBeTruthy();
+  expect(screen.queryByText("Mesh Technology")).toBeNull();
+});
