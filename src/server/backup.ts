@@ -135,6 +135,10 @@ export async function runBackup(
   } catch (err) {
     log.error("backup failed", err);
     for (const tmp of [jsonTmp, sqliteTmp]) rmSync(tmp, { force: true, recursive: true });
+  } finally {
+    // The copy filled SQLite's page cache (about 5 MB with a month of history); give it back,
+    // so a nightly backup does not raise the idle footprint.
+    db.$client.pragma("shrink_memory");
   }
 }
 
