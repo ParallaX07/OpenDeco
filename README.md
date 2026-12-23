@@ -97,9 +97,9 @@ In Chrome on your phone, open `http://<LAN IP>:47780`, then menu (⋮) → **Add
 Every night, and at start if today's backup is missing, the panel writes two files to `/data/backups` and keeps the newest 14 of each (a panel running the fake Deco writes to `/data/backups/fake` instead):
 
 - `deco-panel-YYYY-MM-DD.sqlite`: a copy of the panel's database (SQLite online backup).
-- `snapshot-YYYY-MM-DD.json`: the latest settings read from the router, as a reference.
+- `snapshot-YYYY-MM-DD.json`: a reference copy of router settings the panel already holds; the backup reads nothing from the Deco. For each kind of read it takes the newer of what the panel has read since it started and the last copy saved before a write, with its time (`readAt`) and where it came from (`source`). So it is not a full or fresh copy: a settings page nobody has opened since the last start, and never written to, is missing, and a backup made right after a start holds only the saved copies.
 
-The `.sqlite` copy contains your Wi-Fi passwords (and may hold other secrets), like the database itself, so keep the volume private. The JSON file has the passwords removed. To copy them off the machine:
+The `.sqlite` copy contains your Wi-Fi passwords (and may hold other secrets), like the database itself, so keep the volume private. The JSON file has the passwords removed, but still holds private details such as network names and device addresses. To copy them off the machine:
 
 ```bash
 docker compose cp deco-panel:/data/backups ./backups

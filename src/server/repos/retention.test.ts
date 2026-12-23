@@ -54,6 +54,31 @@ describe("retentionRepo.sweep", () => {
     });
   });
 
+  it("keeps the newest snapshot of each read however old it is", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    const { db } = t;
+    const now = 1_800_000_000_000;
+    const old = now - limits.snapshotRetentionMs - 10;
+    const snap = (opcode: number, readAt: number) => ({ opcode, name: "x", json: "{}", readAt });
+    db.insert(snapshots)
+      .values([snap(1, old), snap(1, old + 1), snap(1, old + 1), snap(2, old), snap(3, old)])
+      .run();
+
+    expect(retentionRepo.sweep(db, now).snapshots).toBe(2);
+    expect(
+      db
+        .select()
+        .from(snapshots)
+        .all()
+        .map((r) => [r.opcode, r.readAt, r.id]),
+    ).toEqual([
+      [1, old + 1, 3],
+      [2, old, 4],
+      [3, old, 5],
+    ]);
+  });
+
   it("deletes a backlog one batch at a time and says when rows are left", () => {
     const t = makeTempDb();
     cleanup = () => t.cleanup();

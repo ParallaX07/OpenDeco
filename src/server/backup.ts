@@ -1,5 +1,6 @@
-// Nightly copies of the database and, beside each, the newest stored router reads as JSON:
-// a reference for putting settings back by hand. Nothing here is ever sent to the router.
+// Nightly copies of the database and, beside each, the newest router reads the panel holds
+// (cached, or saved before a write) as JSON: a reference for putting settings back by hand.
+// Nothing here reads from or is sent to the router.
 import {
   chmodSync,
   existsSync,
@@ -14,6 +15,8 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import type { Db } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
+import { getEntry } from "./deco/registry.ts";
+import type { ReadsCache } from "./features/reads.ts";
 import { policyRepo } from "./gate/policy.ts";
 import { stripPasswords, stripSnapshotSecrets } from "./gate/snapshotSecrets.ts";
 import { limits } from "./limits.ts";
@@ -29,25 +32,41 @@ const KINDS = [/^deco-panel-\d{4}-\d{2}-\d{2}\.sqlite$/, /^snapshot-\d{4}-\d{2}-
 
 const sqliteFile = (dir: string, now: Date) => join(dir, `deco-panel-${day(now)}.sqlite`);
 
-function snapshotJson(db: Db, now: Date): string {
-  const reads = snapshotsRepo.latestPerRead(db);
-  const newest = reads.reduce<(typeof reads)[number] | undefined>(
+type CachedReads = () => ReturnType<ReadsCache["cached"]>;
+const noCache: CachedReads = () => [];
+
+function snapshotJson(db: Db, now: Date, cached: CachedReads): string {
+  const stored = snapshotsRepo.latestPerRead(db);
+  const firmware = stored.reduce<(typeof stored)[number] | undefined>(
     (a, b) => (a && a.readAt >= b.readAt ? a : b),
     undefined,
+  )?.firmware;
+  const reads = new Map(
+    stored.map(({ name, opcode, readAt, firmware, json }) => [
+      name,
+      { name, opcode, source: "snapshot", readAt, firmware, result: json },
+    ]),
   );
+  // Per read, the newer of the two. A cached read does not record the firmware.
+  for (const { name, value, readAt } of cached()) {
+    const opcode = getEntry(name)?.opcode;
+    if (opcode === undefined || (reads.get(name)?.readAt ?? -Infinity) >= readAt) continue;
+    reads.set(name, { name, opcode, source: "cache", readAt, firmware: null, result: value });
+  }
   return JSON.stringify(
     {
       exportedAt: now.toISOString(),
-      firmware: newest?.firmware ?? null,
+      firmware: firmware ?? null,
       note: "reference only; never sent to the router",
-      reads: reads.map(({ name, opcode, readAt, firmware, json }) => ({
-        name,
-        opcode,
-        readAt: new Date(readAt).toISOString(),
-        firmware,
-        // No passwords (Wi-Fi, PPPoE) in the readable export; the .sqlite copy keeps them.
-        result: stripPasswords(stripSnapshotSecrets(json)),
-      })),
+      reads: [...reads.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((r) => ({
+          ...r,
+          readAt: new Date(r.readAt).toISOString(),
+          // No passwords (Wi-Fi, PPPoE) in the readable export; the .sqlite copy keeps
+          // those of the snapshots.
+          result: stripPasswords(stripSnapshotSecrets(r.result)),
+        })),
     },
     null,
     2,
@@ -72,9 +91,15 @@ function stopWritesIn(file: string, now: Date): void {
   }
 }
 
-// Keeps the newest backupKeep of each kind. Other files in the folder are left alone.
+// A half-written copy left by a process killed mid-backup.
+const STALE =
+  /^(deco-panel-\d{4}-\d{2}-\d{2}\.sqlite\.tmp(-journal|-wal|-shm)?|snapshot-\d{4}-\d{2}-\d{2}\.json\.tmp)$/;
+
+// Keeps the newest backupKeep of each kind and drops stale .tmp files. Other files in the
+// folder are left alone.
 function prune(dir: string): void {
   const names = readdirSync(dir);
+  for (const name of names.filter((n) => STALE.test(n))) rmSync(join(dir, name), { force: true });
   for (const kind of KINDS) {
     // The date in the name sorts as text.
     const old = names.filter((n) => kind.test(n)).sort();
@@ -83,7 +108,12 @@ function prune(dir: string): void {
 }
 
 // Never throws: a failed backup is logged and the next night tries again.
-export async function runBackup(db: Db, dir: string, now = new Date()): Promise<void> {
+export async function runBackup(
+  db: Db,
+  dir: string,
+  now = new Date(),
+  cached = noCache,
+): Promise<void> {
   const json = join(dir, `snapshot-${day(now)}.json`);
   const sqlite = sqliteFile(dir, now);
   // Written beside the target and renamed, so a file with a final name is always whole.
@@ -93,7 +123,7 @@ export async function runBackup(db: Db, dir: string, now = new Date()): Promise<
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
     for (const tmp of [jsonTmp, sqliteTmp]) rmSync(tmp, { force: true });
-    writeFileSync(jsonTmp, snapshotJson(db, now), { mode: 0o600 });
+    writeFileSync(jsonTmp, snapshotJson(db, now, cached), { mode: 0o600 });
     renameSync(jsonTmp, json);
     // The .sqlite goes last: its presence is what says today's backup is done.
     await db.$client.backup(sqliteTmp);
@@ -124,20 +154,25 @@ export function nextBackupAt(now: Date): Date {
 }
 
 // Backs up now if today's copy is missing, then every night. Returns the stop function.
-export function startBackups(db: Db, dir: string, clock = () => new Date()): () => void {
+export function startBackups(
+  db: Db,
+  dir: string,
+  cached = noCache,
+  clock = () => new Date(),
+): () => void {
   let timer: NodeJS.Timeout;
   const schedule = () => {
     const now = clock();
     timer = setTimeout(
       () => {
-        void runBackup(db, dir, clock());
+        void runBackup(db, dir, clock(), cached);
         schedule();
       },
       nextBackupAt(now).getTime() - now.getTime(),
     );
     timer.unref();
   };
-  if (!existsSync(sqliteFile(dir, clock()))) void runBackup(db, dir, clock());
+  if (!existsSync(sqliteFile(dir, clock()))) void runBackup(db, dir, clock(), cached);
   schedule();
   return () => clearTimeout(timer);
 }

@@ -44,9 +44,8 @@ setInterval(sweep, limits.retentionSweepMs).unref();
 
 // Fake-mode backups go in their own folder so they never push out live copies.
 const backupDir = join(env.DATA_DIR, "backups", ...(env.DECO_MODE === "fake" ? ["fake"] : []));
-const stopBackups = startBackups(db, backupDir);
-
 const wiring = await createWiring(env, db);
+const stopBackups = startBackups(db, backupDir, () => wiring.reads.cached());
 // Let go of the Deco's one admin session on the way out.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

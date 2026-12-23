@@ -8,7 +8,7 @@ import { withReadCache } from "./deco/cachedPort.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { createRouter, type Router } from "./deco/router.ts";
 import type { Env } from "./env.ts";
-import { createReads, unsettledWrites, type Reads } from "./features/reads.ts";
+import { createReads, unsettledWrites, type Reads, type ReadsCache } from "./features/reads.ts";
 import {
   runConnectivityCheck,
   type DiagnosticsProbe,
@@ -30,7 +30,7 @@ export type Wiring = {
   gate: ReturnType<typeof createGate>;
   // The one shared read cache: every app instance (the dev server builds one
   // per request) must use it, or reads stop coalescing and pile up on the Deco.
-  reads: Reads;
+  reads: Reads & ReadsCache;
   diagnostics: Diagnostics;
   // Off (undefined) unless enabled by the environment.
   speedtest?: SpeedTest;

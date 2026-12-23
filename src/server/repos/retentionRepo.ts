@@ -1,4 +1,4 @@
-import { and, inArray, lt } from "drizzle-orm";
+import { and, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { auditLog, events, sessions, snapshots, writeJobs } from "../db/schema.ts";
 import { limits } from "../limits.ts";
@@ -8,7 +8,8 @@ import { speedTestsRepo } from "./speedTestsRepo.ts";
 
 export const retentionRepo = {
   // Deletes snapshots, events and finished write jobs (with their audit rows)
-  // older than their retention, and expired panel login sessions. Jobs still in flight are never touched.
+  // older than their retention, and expired panel login sessions. Jobs still in flight are never
+  // touched, nor is the newest snapshot of each read (the backup export needs it).
   // At most `batch` rows per table (speed tests and schedule runs are tiny and go at once);
   // `more` says a table may have rows left. `now` is epoch ms.
   sweep(
@@ -33,7 +34,13 @@ export const retentionRepo = {
           db
             .select({ id: snapshots.id })
             .from(snapshots)
-            .where(lt(snapshots.readAt, now - limits.snapshotRetentionMs))
+            .where(
+              and(
+                lt(snapshots.readAt, now - limits.snapshotRetentionMs),
+                // A newer row of the same read exists.
+                sql`exists (select 1 from ${snapshots} as newer where newer.opcode = ${snapshots.opcode} and (newer.read_at, newer.id) > (${snapshots.readAt}, ${snapshots.id}))`,
+              ),
+            )
             .limit(batch),
         ),
       )

@@ -115,13 +115,18 @@ export type Reads = {
   invalidate(...names: string[]): void;
 };
 
+// Every cached answer with its read time, for the backup export. Never reads.
+export type ReadsCache = {
+  cached(): { name: string; value: unknown; readAt: number }[];
+};
+
 export function createReads(deps: {
   port: ReadsPort;
   session: { status(): SessionStatus };
   now?: () => number;
   // unsettledWrites(). Without it nothing is ever served stale.
   unsettled?: (readAt: number) => boolean;
-}): Reads {
+}): Reads & ReadsCache {
   const { port, session } = deps;
   const now = deps.now ?? Date.now;
   const entries = new Map<string, { value: unknown; readAt: number }>();
@@ -233,6 +238,7 @@ export function createReads(deps: {
       const ttl = FAST_READS.has(name) ? limits.fastPollMs : limits.slowPollMs;
       return { value: e.value, readAt: e.readAt, stale: now() - e.readAt >= ttl };
     },
+    cached: () => [...entries].map(([name, e]) => ({ name, ...e })),
     async get(name, { since = 0, existingLinkOnly = false, allowStale = false } = {}) {
       const t = now();
       const e = entries.get(name);

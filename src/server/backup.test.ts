@@ -14,6 +14,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { nextBackupAt, runBackup, startBackups } from "./backup.ts";
 import { makeTempDb } from "./db/testDb.ts";
+import { createReads } from "./features/reads.ts";
 import { policyRepo } from "./gate/policy.ts";
 import { log } from "./log.ts";
 import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
@@ -99,6 +100,78 @@ describe("runBackup", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
+  it("adds cached reads, the newer of cache and snapshot winning, without passwords", async () => {
+    const stored = (opcode: number, name: string, v: string) =>
+      snapshotsRepo.insert(t.db, {
+        opcode,
+        name,
+        json: { v },
+        readAt: 2000,
+        firmware: "1.8.2",
+      });
+    stored(0x401a, "AUTO_LED_GET", "stored");
+    stored(0x4009, "WIRELESS_GET", "stored");
+    const cached = () => [
+      { name: "AUTO_LED_GET", value: { v: "older cache" }, readAt: 1000 },
+      { name: "WIRELESS_GET", value: { v: "newer cache", password: "c2VjcmV0" }, readAt: 3000 },
+      {
+        name: "INTERNET_GET",
+        value: { user_info: { password: "pppoe-secret" }, up: true },
+        readAt: 1000,
+      },
+    ];
+    await runBackup(t.db, dir, now, cached);
+
+    const text = readFileSync(join(dir, "snapshot-2026-12-07.json"), "utf8");
+    expect(text).not.toMatch(/password|c2VjcmV0|pppoe-secret/);
+    expect(JSON.parse(text)).toMatchObject({
+      firmware: "1.8.2",
+      reads: [
+        { name: "AUTO_LED_GET", source: "snapshot", result: { v: "stored" } },
+        {
+          name: "INTERNET_GET",
+          source: "cache",
+          readAt: new Date(1000).toISOString(),
+          result: { up: true },
+        },
+        { name: "WIRELESS_GET", source: "cache", result: { v: "newer cache" } },
+      ],
+    });
+  });
+
+  it("exports what the reads cache holds without reading the router", async () => {
+    const read = vi.fn(async () => ({ enable: true }));
+    const reads = createReads({
+      port: { read, write: vi.fn() },
+      session: { status: () => ({ state: "connected", retryAt: null }) as never },
+      now: () => 1000,
+    });
+    await reads.get("AUTO_LED_GET");
+    await runBackup(t.db, dir, now, () => reads.cached());
+
+    expect(read).toHaveBeenCalledTimes(1);
+    const text = readFileSync(join(dir, "snapshot-2026-12-07.json"), "utf8");
+    expect(JSON.parse(text).reads).toMatchObject([
+      { name: "AUTO_LED_GET", opcode: 0x401a, source: "cache", result: { enable: true } },
+    ]);
+  });
+
+  it("removes .tmp files left by a killed backup", async () => {
+    mkdirSync(dir);
+    const stale = [
+      "deco-panel-2026-12-01.sqlite.tmp",
+      "deco-panel-2026-12-01.sqlite.tmp-journal",
+      "snapshot-2026-12-01.json.tmp",
+    ];
+    for (const name of [...stale, "other.tmp"]) writeFileSync(join(dir, name), "");
+    await runBackup(t.db, dir, now);
+    expect(readdirSync(dir).sort()).toEqual([
+      "deco-panel-2026-12-07.sqlite",
+      "other.tmp",
+      "snapshot-2026-12-07.json",
+    ]);
+  });
+
   it("keeps the newest 14 of each kind and leaves other files", async () => {
     mkdirSync(dir);
     for (let d = 10; d < 30; d++) {
@@ -151,7 +224,7 @@ describe("schedule", () => {
 
   it("backs up at start when today's copy is missing", () => {
     const backup = vi.spyOn(t.db.$client, "backup").mockReturnValue(new Promise(() => {}));
-    startBackups(t.db, dir, () => now)();
+    startBackups(t.db, dir, undefined, () => now)();
     expect(backup).toHaveBeenCalledTimes(1);
   });
 });
