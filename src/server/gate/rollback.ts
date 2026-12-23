@@ -9,7 +9,8 @@
 //
 // Restore on boot: a pending rollback that expired while the server was down
 // is still reverted if it expired no more than limits.rollbackBootGraceMs ago;
-// older ones are dropped as `expired` (nothing sent). Safe because the revert
+// older ones are dropped as `expired` (nothing sent) and writes stop. A pending
+// job with no deadline yet is judged the same way, by its age since it was sent. Safe because the revert
 // is an ordinary gated job: policy checks, a fresh snapshot, the same Deco
 // (mode, host key, firmware) and a precondition that the changed fields still
 // hold the value the write set, so a setting changed since is never overwritten.
@@ -96,6 +97,15 @@ export const PPPOE_LOGIN_REVERTED =
 export const PPPOE_LOGIN_EXPIRED =
   "an IPv6 PPPoE login was neither kept nor reverted (the panel was down past its watch, nothing was sent back); confirm the credentials with the ISP and check the Deco before trying again";
 
+// Why writes stop when a change was neither kept nor reverted because the panel was off too long.
+export const unconfirmedChange = (job: Pick<WriteJobRow, "id" | "name">) =>
+  `a change was left unconfirmed while the panel was off: job ${job.id} ${job.name}; check it in the Deco app, then clear the stop`;
+
+// Sent longer ago than the boot grace: after a restart nothing is sent for it and no watch starts.
+// updatedAt stands in for a row with no send time.
+export const sentTooLongAgo = (job: Pick<WriteJobRow, "firstSentAt" | "updatedAt">, at: number) =>
+  at - (job.firstSentAt ?? job.updatedAt) > limits.rollbackBootGraceMs;
+
 export type RollbackReason =
   | "user"
   | "timeout"
@@ -151,6 +161,20 @@ export function createRollback(deps: RollbackDeps): Rollback {
   };
   const audit = (job: WriteJobRow, result: string) =>
     writeAudit(db, { jobId: job.id, opcode: job.opcode, before: {}, after: {}, result, at: now() });
+
+  // Drops a pending rollback as expired: nothing is sent.
+  function expire(id: number) {
+    const row = writeJobsRepo.moveRollback(
+      db,
+      id,
+      "pending",
+      { rollbackState: "expired", rollbackReason: "stale" },
+      now(),
+    );
+    if (!row) return;
+    audit(row, "rollback: expired while the panel was down, nothing sent");
+    deps.onExpired?.(row);
+  }
 
   async function revert(id: number, reason: RollbackReason) {
     clearTimer(id);
@@ -318,23 +342,14 @@ export function createRollback(deps: RollbackDeps): Rollback {
       for (const job of writeJobsRepo.listRollbackPending(db).filter((j) => deps.mine(j))) {
         const deadline = job.rollbackDeadline;
         // Never started (the panel went down before the lockout cleared): the
-        // user has not seen the change yet, so start the countdown now.
-        if (deadline === null) begin(job.id);
-        else if (now() < deadline) arm(job.id, deadline);
+        // user has not seen the change yet, so start the countdown now, unless
+        // it was sent so long ago that they have been living with it.
+        if (deadline === null) {
+          if (sentTooLongAgo(job, now())) expire(job.id);
+          else begin(job.id);
+        } else if (now() < deadline) arm(job.id, deadline);
         else if (now() - deadline <= limits.rollbackBootGraceMs) await revert(job.id, "boot");
-        else {
-          const row = writeJobsRepo.moveRollback(
-            db,
-            job.id,
-            "pending",
-            { rollbackState: "expired", rollbackReason: "stale" },
-            now(),
-          );
-          if (row) {
-            audit(row, "rollback: expired while the panel was down, nothing sent");
-            deps.onExpired?.(row);
-          }
-        }
+        else expire(job.id);
       }
     },
   };

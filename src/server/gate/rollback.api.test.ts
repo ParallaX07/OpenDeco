@@ -59,15 +59,19 @@ function setup(
     // The read after the first write reports a value no write set.
     mangleAfterFirst?: boolean;
     lineLoad?: { active(): boolean };
+    now?: () => number;
   } = {},
 ) {
   const state = { led: { ...FIXTURE, enable: true } as Record<string, unknown> };
   const sent: WriteBody[] = [];
+  const link = { dead: false };
   const port: RouterPort = {
-    read: async () =>
-      opts.mangleAfterFirst && sent.length === 1
+    read: async () => {
+      if (link.dead) throw new Error("no answer");
+      return opts.mangleAfterFirst && sent.length === 1
         ? { ...state.led, enable: "both" }
-        : { ...state.led },
+        : { ...state.led };
+    },
     write: async (_n, body) => {
       sent.push(body);
       if (opts.stickAfter === undefined || sent.length <= opts.stickAfter) {
@@ -82,8 +86,9 @@ function setup(
     pinnedFingerprint: "fp",
     state: "connected",
   };
-  const make = (areas: string[] = ["led"]) =>
+  const make = (areas: string[] = ["led"], now = opts.now) =>
     createGate({
+      now,
       db: t.db,
       mode: "fake",
       port,
@@ -94,7 +99,7 @@ function setup(
       connectivityCheck: opts.check,
       lineLoad: opts.lineLoad,
     });
-  return { state, sent, make, status, gate: make() };
+  return { state, sent, link, make, status, gate: make() };
 }
 
 const spec = (): WriteSpec => ({
@@ -264,6 +269,84 @@ describe("automatic rollback", () => {
     await s.make().resume();
     expect(row(stale)).toMatchObject({ rollbackState: "expired", rollbackReason: "stale" });
     expect(s.sent).toHaveLength(sentBefore);
+    expect(s.gate.writesStopped()).toMatchObject({
+      jobId: stale,
+      reason: `a change was left unconfirmed while the panel was off: job ${stale} AUTO_LED_SET; check it in the Deco app, then clear the stop`,
+    });
+  });
+
+  describe("a job resumed long after it was sent", () => {
+    // A done watched write, its row put back to where a crash would have left it.
+    const crashed = async (patch: Parameters<typeof writeJobsRepo.update>[2]) => {
+      const s = setup({ check: async () => OK });
+      const { jobId, finished } = s.gate.submit(spec());
+      await finished;
+      await s.gate.settled();
+      writeJobsRepo.update(t.db, jobId, { rollbackDeadline: null, ...patch }, Date.now());
+      return { s, jobId };
+    };
+    const later = (ms: number) => () => Date.now() + ms;
+    const OLD = 3 * 24 * 3_600_000;
+    const sending = { state: "sending" as const, rollbackState: null };
+    const expectStopped = (s: ReturnType<typeof setup>, jobId: number) => {
+      expect(s.sent).toHaveLength(1); // the forward write only
+      expect(s.gate.writesStopped()).toMatchObject({ jobId });
+      expect(s.gate.writesStopped()!.reason).toContain(`job ${jobId} AUTO_LED_SET`);
+    };
+
+    it("sending, verifies: no watch, nothing sent, stopped", async () => {
+      const { s, jobId } = await crashed(sending);
+      const g2 = s.make(["led"], later(OLD));
+      await g2.resume();
+      await g2.settled();
+      expect(row(jobId)).toMatchObject({ state: "done", rollbackState: "expired" });
+      expectStopped(s, jobId);
+    });
+
+    it("sending, fresh: watched as before", async () => {
+      const { s, jobId } = await crashed(sending);
+      await s.make(["led"], later(1_000)).resume();
+      expect(row(jobId)).toMatchObject({ state: "done", rollbackState: "pending" });
+      expect(s.gate.writesStopped()).toBeUndefined();
+      await until(() => row(jobId).rollbackState === "reverted");
+    });
+
+    it("sending, never read back: nothing sent back", async () => {
+      const { s, jobId } = await crashed(sending);
+      s.link.dead = true;
+      const g2 = s.make(["led"], later(OLD));
+      await g2.resume();
+      await g2.settled();
+      expect(row(jobId).state).toBe("failed");
+      expectStopped(s, jobId);
+    });
+
+    it("left between its requests: nothing sent back", async () => {
+      const { s, jobId } = await crashed(sending);
+      t.db.$client
+        .prepare("UPDATE write_jobs SET lead_json = '[' || request_json || ']' WHERE id = ?")
+        .run(jobId);
+      const g2 = s.make(["led"], later(OLD));
+      await g2.resume();
+      await g2.settled();
+      expect(row(jobId).state).toBe("failed");
+      expectStopped(s, jobId);
+    });
+
+    it("pending with no deadline: expired, stopped", async () => {
+      const { s, jobId } = await crashed({ rollbackState: "pending" });
+      await s.make(["led"], later(OLD)).resume();
+      expect(row(jobId)).toMatchObject({ rollbackState: "expired", rollbackDeadline: null });
+      expectStopped(s, jobId);
+    });
+
+    it("pending with no deadline, fresh: the countdown starts", async () => {
+      const { s, jobId } = await crashed({ rollbackState: "pending" });
+      await s.make(["led"], later(1_000)).resume();
+      expect(row(jobId).rollbackDeadline).not.toBeNull();
+      expect(s.gate.writesStopped()).toBeUndefined();
+      await until(() => row(jobId).rollbackState === "reverted");
+    });
   });
 
   it("a restart before the deadline re-arms the timer", async () => {

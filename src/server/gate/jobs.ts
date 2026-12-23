@@ -57,6 +57,8 @@ import {
   PPPOE_LOGIN_EXPIRED,
   PPPOE_LOGIN_REVERTED,
   rollbackWindows,
+  sentTooLongAgo,
+  unconfirmedChange,
   sentPppoeLogin,
   type RollbackReason,
 } from "./rollback.ts";
@@ -814,16 +816,18 @@ export function createGate(deps: GateDeps): Gate {
         stopWrites(j, withLogin(j, `the automatic revert could not be sent: ${why}`));
       }
     },
-    // An own PPPoE login left on the Deco with no watch: writes stop until the user checks it.
-    onExpired: (j) => {
-      if (!sentPppoeLogin(j)) return;
-      const stopped = policyRepo.stopped(db);
-      if (!stopped) stopWrites(j, PPPOE_LOGIN_EXPIRED);
-      else if (!stopped.reason.startsWith("an IPv6 PPPoE login")) {
-        stopWrites(j, `${PPPOE_LOGIN_EXPIRED}; ${stopped.reason}`);
-      }
-    },
+    onExpired: (j) => stopExpired(j),
   });
+
+  // A change left on the Deco with no watch: writes stop until the user checks it. An earlier
+  // stop is kept in the reason; one about a PPPoE login stays first.
+  function stopExpired(job: WriteJobRow): void {
+    const why = sentPppoeLogin(job) ? PPPOE_LOGIN_EXPIRED : unconfirmedChange(job);
+    const earlier = policyRepo.stopped(db)?.reason;
+    if (!earlier) stopWrites(job, why);
+    else if (earlier.startsWith("an IPv6 PPPoE login")) stopWrites(job, `${earlier}; ${why}`);
+    else stopWrites(job, `${why}; ${earlier}`);
+  }
 
   function revertTurnsIpv6On(job: WriteJobRow): boolean {
     if (job.name !== "IPV6_SET" || job.snapshotId === null) return false;
@@ -1077,6 +1081,9 @@ export function createGate(deps: GateDeps): Gate {
   ): Promise<WriteJobRow> {
     let job = start;
     const paths = JSON.parse(job.pathsJson) as string[];
+    // A job resumed long after its send: the user has had time to choose what is there, so
+    // nothing is sent back and no watch starts. (`start`: the row before this run touched it.)
+    const tooOld = () => verifyOnly && sentTooLongAgo(start, now());
 
     let current: unknown;
     let got = false;
@@ -1102,7 +1109,10 @@ export function createGate(deps: GateDeps): Gate {
         // Sent and never verified: the Deco may hold a changed setting. A change with an undo
         // gets its snapshot back (unless no login can happen again); writes stop either way.
         const noLogin = fatalWait(err) || FATAL_STATES.includes(session.status().state);
-        if (undoable(job) && !noLogin) return undoUnverified(job, errorText(err), {}, null);
+        if (undoable(job) && !noLogin) {
+          if (!tooOld()) return undoUnverified(job, errorText(err), {}, null);
+          return fail(job, `${errorText(err)}; ${unconfirmedChange(job)}`, { stop: true });
+        }
         return fail(job, err, { stop: true });
       }
     }
@@ -1267,10 +1277,16 @@ export function createGate(deps: GateDeps): Gate {
       // no other write can slip in before the watch starts.
       const watched =
         !job.restoreAttempted && job.rollbackOf === null && getEntry(job.name)?.rollback === true;
+      const expired = watched && tooOld();
       job = update(job.id, {
         state: job.restoreAttempted ? "restored" : "done",
         ...(watched && { rollbackState: "pending" as const }),
+        ...(expired && { rollbackState: "expired" as const, rollbackReason: "stale" }),
       });
+      if (expired) {
+        audit(job, "rollback: expired while the panel was down, nothing sent", before, after);
+        stopExpired(job);
+      }
       const short =
         job.restoreAttempted && job.name === "CLIENT_LIST_SET" && job.snapshotId !== null
           ? priorityRestoreNote(
@@ -1293,8 +1309,7 @@ export function createGate(deps: GateDeps): Gate {
     if (verifyOnly) {
       const found = `${why} (found after a restart; nothing was re-sent)`;
       // Long after the send, the user has had time to choose what is there: stop and ask instead.
-      const recent = now() - (job.firstSentAt ?? job.updatedAt) <= limits.rollbackBootGraceMs;
-      if (undoable(job) && recent) return undoUnverified(job, found, after, current);
+      if (undoable(job) && !tooOld()) return undoUnverified(job, found, after, current);
       return fail(job, found, { stop: true, current: after });
     }
     if (job.restoreAttempted) {
@@ -1512,8 +1527,12 @@ export function createGate(deps: GateDeps): Gate {
       }
       // A restart between the requests of one job: never assume nothing was sent.
       if (requestsOf(job).length > 1 && job.requestsSent < requestsOf(job).length) {
+        const why = "a restart interrupted it between its requests";
+        if (sentTooLongAgo(job, now())) {
+          return fail(job, `${why}; ${unconfirmedChange(job)}`, { stop: true });
+        }
         afterRestart.add(job.id);
-        return partway(job, "a restart interrupted it between its requests");
+        return partway(job, why);
       }
       return confirm(job, verifyOnly);
     }
