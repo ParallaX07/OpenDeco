@@ -11,6 +11,8 @@
 import {
   routeListReadSchema,
   systemRoutesReadSchema,
+  type RouteAddRequest,
+  type RouteEditRequest,
   type RouteFields,
   type StaticRoutesView,
 } from "../../../shared/schemas/staticRoutes.ts";
@@ -71,7 +73,7 @@ export async function loadStaticRoutes(reads: Reads): Promise<StaticRoutesView> 
 
 export type RouteDeps = Deps & { host?: HostSource };
 
-async function prepare(deps: RouteDeps, fields: RouteFields, selfId?: string, adding = false) {
+async function prepare(deps: RouteDeps, fields: RouteAddRequest, selfId?: string, adding = false) {
   deps.reads.invalidate(...WATCHED);
   const [r, sys, facts] = await Promise.all([
     deps.reads.get(LIST),
@@ -87,6 +89,7 @@ async function prepare(deps: RouteDeps, fields: RouteFields, selfId?: string, ad
   }
   const bad = checkStaticRoute({
     fields,
+    confirm: fields.confirm,
     selfId,
     lan: facts.lan,
     system: system?.success ? system.data.route_system_list : null,
@@ -118,7 +121,7 @@ const keyPath = (id: string, key: string) => `route_static_list.[id=${id}].${key
 const nameMatches = (stored: unknown, name: string) =>
   typeof stored === "string" && (stored === name || decodeText(stored) === name);
 
-export async function addStaticRoute(deps: RouteDeps, fields: RouteFields): Promise<Started> {
+export async function addStaticRoute(deps: RouteDeps, fields: RouteAddRequest): Promise<Started> {
   const off = preflight(deps, AREA);
   if (off) return off;
   const p = await prepare(deps, fields, undefined, true);
@@ -157,10 +160,7 @@ export async function addStaticRoute(deps: RouteDeps, fields: RouteFields): Prom
   );
 }
 
-export async function editStaticRoute(
-  deps: RouteDeps,
-  req: RouteFields & { id: string },
-): Promise<Started> {
+export async function editStaticRoute(deps: RouteDeps, req: RouteEditRequest): Promise<Started> {
   const off = preflight(deps, AREA);
   if (off) return off;
   const p = await prepare(deps, req, req.id);

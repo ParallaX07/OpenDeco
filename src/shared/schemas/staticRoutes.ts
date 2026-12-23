@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ipv4ToInt, maskPrefix } from "../ipv4.ts";
+import { ipv4ToInt, maskPrefix, subnetRange } from "../ipv4.ts";
 import { readMetaSchema } from "./clients.ts";
 import { writableSchema } from "./nat.ts";
 
@@ -35,6 +35,31 @@ export const systemRoutesReadSchema = z.looseObject({
     .default([]),
 });
 
+// Destinations that never leave private, shared (CGNAT) or link-local space.
+const PRIVATE_DESTINATIONS = [
+  ["10.0.0.0", 8],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+  ["100.64.0.0", 10],
+  ["169.254.0.0", 16],
+] as const;
+
+// Typed to add or edit a route whose destination holds any public address: a wrong gateway cuts
+// those addresses off. A request field only, never sent to the router.
+export const ROUTE_CONFIRM = "routes";
+
+// True when the whole network ip/mask sits inside one block above. False for anything unreadable.
+export function isPrivateDestination(ip: string, mask: string): boolean {
+  const a = ipv4ToInt(ip);
+  const m = ipv4ToInt(mask);
+  if (a === null || m === null) return false;
+  const net = subnetRange(a, m);
+  return PRIVATE_DESTINATIONS.some(([base, prefix]) => {
+    const first = ipv4ToInt(base)!;
+    return net.first >= first && net.last < first + 2 ** (32 - prefix);
+  });
+}
+
 export const routeFieldsSchema = z
   .object({
     name: z
@@ -69,11 +94,16 @@ export const routeFieldsSchema = z
   });
 export type RouteFields = z.infer<typeof routeFieldsSchema>;
 
-export const routeAddRequestSchema = routeFieldsSchema;
-export const routeEditRequestSchema = z.intersection(
+export const routeAddRequestSchema = z.intersection(
   routeFieldsSchema,
+  z.object({ confirm: z.string().optional() }),
+);
+export type RouteAddRequest = z.infer<typeof routeAddRequestSchema>;
+export const routeEditRequestSchema = z.intersection(
+  routeAddRequestSchema,
   z.object({ id: z.string().min(1) }),
 );
+export type RouteEditRequest = z.infer<typeof routeEditRequestSchema>;
 export const routeRemoveRequestSchema = z.object({ id: z.string().min(1) });
 
 export const staticRoutesViewSchema = readMetaSchema.extend({

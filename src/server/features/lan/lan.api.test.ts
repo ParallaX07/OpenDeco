@@ -413,10 +413,37 @@ describe("Static Routing", () => {
     mask: "255.255.255.0",
     gateway: "192.168.68.2",
   };
+  // The destination above is a public (documentation) network: the request carries the word.
+  const confirmed = { ...route, confirm: "routes" };
+
+  it("sends nothing for a public destination without the word, on add or edit", async () => {
+    const { api, deco } = await mk({ initial: { ROUTE_STATIC_LIST_GET: ROUTES_FULL } });
+    const add = { ...route, name: "other" };
+    const edit = { ...route, id: "1" };
+    for (const [path, body] of [
+      ["/api/static-routes", add],
+      ["/api/static-routes", { ...add, confirm: "route" }],
+      ["/api/static-routes/edit", edit],
+      ["/api/static-routes/edit", { ...edit, confirm: "wifi" }],
+    ] as const) {
+      const res = await post(api, path, body);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { reason: string }).reason).toBe("unconfirmed");
+    }
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("needs no word for a private destination", async () => {
+    const { api, deco, gate } = await mk();
+    const res = await post(api, "/api/static-routes", { ...route, ip: "10.20.0.0" });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    expect(deco.sent.map((x) => x.name)).toEqual(["ROUTE_STATIC_ADD"]);
+  });
 
   it("adds a route with the app's body (plain name, interface lan) and verifies it", async () => {
     const { api, deco, gate } = await mk();
-    const res = await post(api, "/api/static-routes", route);
+    const res = await post(api, "/api/static-routes", confirmed);
     expect(res.status).toBe(202);
     await gate.settled();
     expect(deco.sent).toEqual([
@@ -461,9 +488,9 @@ describe("Static Routing", () => {
 
   it("edits the gateway (the read item with the change) and removes by id list", async () => {
     const { api, deco, gate } = await mk({ initial: { ROUTE_STATIC_LIST_GET: ROUTES_FULL } });
-    const full = { ...route, ip: "203.0.113.0", id: "1" };
+    const full = { ...confirmed, ip: "203.0.113.0", id: "1" };
     expect((await post(api, "/api/static-routes/edit", full)).status).toBe(400); // WAN overlap
-    const edit = { ...route, ip: "198.51.100.0", id: "1", gateway: "192.168.68.3" };
+    const edit = { ...confirmed, ip: "198.51.100.0", id: "1", gateway: "192.168.68.3" };
     // the stored route is 203.0.113.0; the edit moves it
     expect((await post(api, "/api/static-routes/edit", edit)).status).toBe(202);
     await gate.settled();
@@ -483,7 +510,7 @@ describe("Static Routing", () => {
   describe("refuses, and sends nothing", () => {
     const refused = async (over: object) => {
       const { api, deco } = await mk({ initial: { ROUTE_STATIC_LIST_GET: ROUTES_FULL } });
-      const res = await post(api, "/api/static-routes", { ...route, name: "other", ...over });
+      const res = await post(api, "/api/static-routes", { ...confirmed, name: "other", ...over });
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect(deco.sent).toHaveLength(0);
       return ((await res.json()) as { reason?: string }).reason;
@@ -506,7 +533,7 @@ describe("Static Routing", () => {
     const { api, deco } = await mk({
       initial: { ROUTE_STATIC_LIST_GET: { ...ROUTES_FULL, max_count: 1 } },
     });
-    const res = await post(api, "/api/static-routes", { ...route, name: "second" });
+    const res = await post(api, "/api/static-routes", { ...confirmed, name: "second" });
     expect(((await res.json()) as { reason: string }).reason).toBe("list_full");
     expect(deco.sent).toHaveLength(0);
   });

@@ -138,6 +138,7 @@ const rg = (
 ) =>
   checkStaticRoute({
     fields: { ...route, ...fields },
+    confirm: "routes",
     lan: LAN,
     system: SYSTEM,
     wanAddrs: WAN,
@@ -151,6 +152,22 @@ const rg = (
 describe("Static Routing guards", () => {
   it("allows a route to an unused network via a LAN device", () => {
     expect(rg({})).toBeNull();
+  });
+
+  it("needs the typed word only for a destination with public addresses", () => {
+    const ask = (ip: string, mask: string, confirm?: string) => rg({ ip, mask }, { confirm });
+    expect(ask("198.51.100.0", "255.255.255.0")).toBe("unconfirmed");
+    expect(ask("8.0.0.0", "255.0.0.0", "route")).toBe("unconfirmed");
+    expect(ask("8.0.0.0", "255.0.0.0", "routes")).toBeNull();
+    expect(ask("10.0.0.0", "255.0.0.0")).toBeNull();
+    expect(ask("172.16.0.0", "255.240.0.0")).toBeNull();
+    expect(ask("192.168.1.0", "255.255.255.0")).toBeNull();
+    expect(ask("100.64.0.0", "255.255.0.0")).toBeNull();
+    expect(ask("169.254.0.0", "255.255.0.0")).toBeNull();
+    // wider than, or next to, a private block
+    expect(ask("172.0.0.0", "255.0.0.0")).toBe("unconfirmed");
+    expect(ask("172.32.0.0", "255.255.0.0")).toBe("unconfirmed");
+    expect(ask("100.128.0.0", "255.255.0.0")).toBe("unconfirmed");
   });
 
   it("refuses a destination that is not the network address, the default route and bad networks", () => {

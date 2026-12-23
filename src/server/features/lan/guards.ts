@@ -12,7 +12,11 @@ import {
   type PfFields,
   type PortRange,
 } from "../../../shared/schemas/portForwarding.ts";
-import type { RouteFields } from "../../../shared/schemas/staticRoutes.ts";
+import {
+  isPrivateDestination,
+  ROUTE_CONFIRM,
+  type RouteFields,
+} from "../../../shared/schemas/staticRoutes.ts";
 
 export type Refusal = { reason: string; message: string };
 const no = (reason: string, message: string): Refusal => ({ reason, message });
@@ -103,6 +107,8 @@ export const MIN_ROUTE_PREFIX = 8;
 
 export type RouteGuardInput = {
   fields: RouteFields;
+  // The word the user typed; needed for a destination outside private space.
+  confirm?: string;
   selfId?: string;
   lan: Lan | null;
   // 0x4298; null when it could not be read.
@@ -205,6 +211,13 @@ export function checkStaticRoute(i: RouteGuardInput): Refusal | null {
   }
   if (i.addTo && i.addTo.max !== null && i.addTo.count >= i.addTo.max) {
     return no("list_full", "The route list is full.");
+  }
+  // Last, so the word is only asked for a route that could otherwise be sent.
+  if (!isPrivateDestination(f.ip, f.mask) && i.confirm !== ROUTE_CONFIRM) {
+    return no(
+      "unconfirmed",
+      `That destination is on the internet: type the confirmation word "${ROUTE_CONFIRM}".`,
+    );
   }
   return null;
 }

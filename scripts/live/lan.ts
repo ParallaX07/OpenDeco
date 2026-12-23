@@ -45,7 +45,7 @@ import { ipv4ToInt } from "../../src/shared/ipv4.ts";
 import { inNetwork } from "../../src/shared/lanRules.ts";
 import { dhcpReadSchema } from "../../src/shared/schemas/dhcp.ts";
 import { pfFieldsSchema, type PfFields } from "../../src/shared/schemas/portForwarding.ts";
-import { routeFieldsSchema } from "../../src/shared/schemas/staticRoutes.ts";
+import { ROUTE_CONFIRM, routeFieldsSchema } from "../../src/shared/schemas/staticRoutes.ts";
 import {
   clientLeaseResultSchema,
   clientListResultSchema,
@@ -548,7 +548,11 @@ export async function runLan(deps: LanDeps): Promise<LanResult> {
           return { exitCode, file: null, bodies: [] };
         }
         const known = new Set(view.routes.map((r) => r.id));
-        const fields = routeFieldsSchema.parse({ name: ROUTE_NAME, ...ROUTE_NET, gateway });
+        // ROUTE_NET is a documentation network, outside private space: the services want the word.
+        const fields = {
+          ...routeFieldsSchema.parse({ name: ROUTE_NAME, ...ROUTE_NET, gateway }),
+          confirm: ROUTE_CONFIRM,
+        };
         summary.gateway = gateway;
         started = await addStaticRoute(svc, fields);
         afterCheck = async () => {
@@ -591,6 +595,7 @@ export async function runLan(deps: LanDeps): Promise<LanResult> {
             ip: route.ip,
             mask: route.mask,
             gateway: route.gateway,
+            confirm: ROUTE_CONFIRM,
           });
           afterCheck = async () => {
             const after = (await ourRoute(id, gateway, [ROUTE_NAME_EDITED])).route;

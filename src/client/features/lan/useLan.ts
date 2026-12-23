@@ -9,7 +9,11 @@ import {
 } from "@shared/schemas/portForwarding";
 import { dhcpViewSchema, type DhcpFields } from "@shared/schemas/dhcp";
 import { lanIpViewSchema, type LanIpFields } from "@shared/schemas/lanIp";
-import { staticRoutesViewSchema, type RouteFields } from "@shared/schemas/staticRoutes";
+import {
+  staticRoutesViewSchema,
+  type RouteAddRequest,
+  type RouteEditRequest,
+} from "@shared/schemas/staticRoutes";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useJobsStore } from "@/stores/jobs";
@@ -79,9 +83,8 @@ export const useSaveSwitch = (kind: "upnp" | "sip-alg") =>
 export const useDdnsOff = () => usePost<void>("/api/ddns/off", queryKeys.ddns, () => ({}));
 
 const rtKey = queryKeys.staticRoutes;
-export const useAddRoute = () => usePost<RouteFields>("/api/static-routes", rtKey, id);
-export const useEditRoute = () =>
-  usePost<RouteFields & { id: string }>("/api/static-routes/edit", rtKey, id);
+export const useAddRoute = () => usePost<RouteAddRequest>("/api/static-routes", rtKey, id);
+export const useEditRoute = () => usePost<RouteEditRequest>("/api/static-routes/edit", rtKey, id);
 export const useRemoveRoute = () => usePost<{ id: string }>("/api/static-routes/remove", rtKey, id);
 
 export const useDhcp = () =>

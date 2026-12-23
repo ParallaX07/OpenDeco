@@ -1,5 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  isPrivateDestination,
+  ROUTE_CONFIRM,
   routeFieldsSchema,
   type RouteFields,
   type StaticRoutesView,
@@ -9,6 +11,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { FormFooter } from "@/components/FormFooter";
+import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -20,7 +23,8 @@ import { toastFirstFieldError } from "@/lib/forms";
 import { useAddRoute, useEditRoute, useRemoveRoute, useStaticRoutes } from "./useLan";
 
 type Route = StaticRoutesView["routes"][number];
-type Target = { kind: "add" } | { kind: "edit"; route: Route };
+// `draft` restores what was typed when the confirmation is cancelled.
+type Target = ({ kind: "add" } | { kind: "edit"; route: Route }) & { draft?: RouteFields };
 
 const FIELDS: { name: keyof RouteFields; label: string; placeholder: string }[] = [
   { name: "name", label: "Name", placeholder: "Office network" },
@@ -38,7 +42,7 @@ function RouteForm(p: {
   const r = p.target.kind === "edit" ? p.target.route : null;
   const f = useForm<RouteFields>({
     resolver: zodResolver(routeFieldsSchema),
-    defaultValues: {
+    defaultValues: p.target.draft ?? {
       name: r?.name ?? "",
       ip: r?.ip ?? "",
       mask: r?.mask ?? "",
@@ -155,7 +159,13 @@ export function StaticRoutingScreen() {
   const remove = useRemoveRoute();
   const [target, setTarget] = useState<Target | null>(null);
   const [removing, setRemoving] = useState<Route | null>(null);
+  // A route to a public network, waiting for the typed word.
+  const [risky, setRisky] = useState<{ target: Target; values: RouteFields } | null>(null);
   const pending = add.isPending || edit.isPending || remove.isPending;
+  const save = (t: Target, v: RouteFields, confirm?: string) => {
+    if (t.kind === "edit") edit.mutate({ ...v, id: t.route.id, confirm });
+    else add.mutate({ ...v, confirm });
+  };
   return (
     <Shell title="Static Routing" area="routes" q={q} backTo="/more/advanced">
       {(writesOn) =>
@@ -201,13 +211,39 @@ export function StaticRoutingScreen() {
                   lan={q.data.lan}
                   pending={pending}
                   onSubmit={(v) => {
-                    if (target.kind === "edit") edit.mutate({ ...v, id: target.route.id });
-                    else add.mutate(v);
+                    if (isPrivateDestination(v.ip, v.mask)) save(target, v);
+                    else setRisky({ target, values: v });
                     setTarget(null);
                   }}
                 />
               ) : null}
             </FormDialog>
+            {/* Mounted per request, so the typed word never carries over. */}
+            {risky && (
+              <TypedConfirmDialog
+                open
+                onOpenChange={(o) => {
+                  if (o) return;
+                  setTarget({ ...risky.target, draft: risky.values });
+                  setRisky(null);
+                }}
+                title="Route internet addresses?"
+                description={
+                  <p>
+                    Traffic to {risky.values.ip} / {risky.values.mask} will go through{" "}
+                    {risky.values.gateway}. A wrong gateway cuts those addresses off until the route
+                    is removed.
+                  </p>
+                }
+                expected={ROUTE_CONFIRM}
+                confirmLabel="Save route"
+                pending={pending}
+                onConfirm={(typed) => {
+                  save(risky.target, risky.values, typed);
+                  setRisky(null);
+                }}
+              />
+            )}
             <ConfirmDialog
               open={removing !== null}
               onOpenChange={(o) => !o && setRemoving(null)}
