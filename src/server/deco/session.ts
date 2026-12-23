@@ -451,7 +451,10 @@ export class DecoSession {
     this.#idleTimer = setTimeout(() => {
       // Waits for a request in flight, then lets the Deco app have the slot.
       void this.#serial(async () => {
+        const failure = this.#link?.failure;
         this.#dropLink();
+        // A bye that arrived while idle: the app has the slot, so back off as above.
+        if (holdsSession(failure)) this.#startBackoff();
         log.info("released the idle Deco session");
       });
     }, limits.sessionIdleReleaseMs);

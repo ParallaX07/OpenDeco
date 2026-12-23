@@ -243,6 +243,28 @@ describe("session against the fake Deco", () => {
     expect(session.status().state).not.toBe("app_holds_session");
   });
 
+  it("a bye while idle still backs off after the idle release, with no login meanwhile", async () => {
+    restoreLimits();
+    restoreLimits = overrideLimits({
+      minRequestGapMs: 0,
+      lockedPortProbeGapMs: 0,
+      sessionIdleReleaseMs: 100,
+      appHoldsSessionBackoffMinMs: 500,
+    });
+    const session = makeSession();
+    await session.read(OP_DEVICES);
+    // The Deco app logs in: bye "kicked out" on the open link, and a new login would be accepted.
+    fake.appTakesSession(0);
+    await sleep(200);
+    expect(fake.openConnections()).toBe(0);
+    const attempts = fake.stats.authAttempts;
+    await expect(session.read(OP_DEVICES)).rejects.toMatchObject({ state: "app_holds_session" });
+    expect(fake.stats.authAttempts).toBe(attempts);
+    await sleep(500);
+    await session.read(OP_DEVICES);
+    expect(fake.stats.authAttempts).toBe(attempts + 1);
+  });
+
   it("another firmware leaves reads working and refuses writes before anything is sent", async () => {
     fake.set({ firmware: "9.9.9 Build 1 Rel. 2" });
     const session = makeSession();
