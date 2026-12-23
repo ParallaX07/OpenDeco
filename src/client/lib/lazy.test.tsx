@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { lazyDialog } from "./lazy";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { lazyDialog, preloadWaiting } from "./lazy";
 
 afterEach(cleanup);
 
@@ -16,5 +16,19 @@ describe("lazyDialog", () => {
     expect(await screen.findByText("open")).toBeTruthy();
     view.rerender(<Dialog open={false} />);
     expect(screen.getByText("closed")).toBeTruthy();
+  });
+});
+
+describe("preloadWaiting", () => {
+  it("fetches a waiting chunk, which then opens without suspending", async () => {
+    let fetched = false;
+    const Dialog = lazyDialog<{ open: boolean }>(async () => {
+      fetched = true;
+      return () => <p>ready</p>;
+    });
+    preloadWaiting();
+    await vi.waitFor(() => expect(fetched).toBe(true));
+    render(<Dialog open />);
+    expect(screen.getByText("ready")).toBeTruthy();
   });
 });

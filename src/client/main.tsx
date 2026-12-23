@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { formatClock } from "@/lib/format";
+import { preloadScreens } from "@/lib/preloadScreens";
 import { revalidateStale } from "@/lib/revalidateStale";
 import { initTheme } from "@/stores/ui";
 import "./index.css";
@@ -35,6 +36,8 @@ const queryClient: QueryClient = new QueryClient({
 // loader, so a preload never reaches the Deco (/_app only asks the panel who is
 // signed in).
 const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: "intent" });
+
+preloadScreens(router, queryClient);
 
 // A 401 from any call: forget cached data and go to /login.
 setUnauthorizedHandler(() => {
