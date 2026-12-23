@@ -64,7 +64,7 @@ export function Shell(p: {
   return (
     <div className="max-w-160">
       <SubPageBar title={p.title} backTo={p.backTo ?? "/more/advanced"} />
-      <Freshness readAt={d?.readAt} stale={d?.stale || (!!p.q.error && !d)} />
+      <Freshness readAt={d?.readAt} stale={d?.stale || !!p.q.error} />
       <div className="flex flex-col gap-3">
         {p.q.isPending ? (
           <Skeleton className="h-40 w-full rounded-2xl" />

@@ -9,6 +9,7 @@ import {
 import { queryKeys } from "@shared/query-keys";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Freshness } from "@/components/Freshness";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -128,14 +129,16 @@ export function IsolationView(p: {
   );
 }
 
+// Its own status line: the isolation read can be stale while the client list is fresh.
 export function IsolationCard() {
   const writesOn = useWritesOn("clients");
-  const { data, isPending } = useClientIsolation();
+  const { data, isPending, isError } = useClientIsolation();
   const set = useGlobalIsolation();
   const remove = useSetIsolation();
   return (
     <div className="flex flex-col gap-2">
       <WritesOffNote area="clients" show={!writesOn} />
+      <Freshness readAt={data?.readAt} stale={data?.stale || isError} />
       {isPending ? (
         <Skeleton className="h-20 w-full rounded-2xl" />
       ) : data ? (

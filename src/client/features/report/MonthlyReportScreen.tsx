@@ -190,7 +190,7 @@ export function MonthlyReportScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Monthly Report" />
-      <Freshness readAt={data?.readAt} stale={data?.stale} />
+      <Freshness readAt={data?.readAt} stale={data?.stale || !!error} />
       {!data && error ? (
         <Unavailable error={error} />
       ) : !data ? (

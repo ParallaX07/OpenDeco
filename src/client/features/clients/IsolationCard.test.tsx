@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
+import { STALE_LABEL_GRACE_MS } from "@shared/cadence";
 import type { ClientIsolationView } from "@shared/schemas/clients";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { queryKeys } from "@shared/query-keys";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ClearAllView, IsolationView } from "./IsolationCard";
+import { ClearAllView, IsolationCard, IsolationView } from "./IsolationCard";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const OK = { ok: true, reason: null };
 const view: ClientIsolationView = {
@@ -95,4 +101,20 @@ describe("Clear All", () => {
     fireEvent.click(confirm());
     expect(onClear).toHaveBeenCalledWith("clear");
   });
+});
+
+it("marks what it shows as old when the refetch fails", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.clientIsolation, view);
+  render(
+    <QueryClientProvider client={client}>
+      <IsolationCard />
+    </QueryClientProvider>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(STALE_LABEL_GRACE_MS + 100));
+  expect(screen.getByText(/last known data/)).toBeTruthy();
+  expect(screen.getByText("Printer")).toBeTruthy();
+  vi.useRealTimers();
 });

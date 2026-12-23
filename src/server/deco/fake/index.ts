@@ -408,6 +408,17 @@ export type FakeBehavior = {
   // After Optimize: every satellite stays disconnected / the 2.4 GHz switch flips.
   optimizeNodeStaysDown: boolean;
   optimizeMovesBand: boolean;
+  // --- Fault injection (the soak test) ---
+  // Every reply (ALLOC too) goes out this late.
+  replyDelayMs: number;
+  // Once: the SSH link is cut on the next request after ALLOC, before the Deco acts on it
+  // ("unhandled") or after it did, with no answer ("handled": a write that landed unacknowledged).
+  dropNextRequest: "unhandled" | "handled" | undefined;
+  // Once: instead of the next reply, junk bytes that break the framing ("stream") or a whole
+  // frame that is not a business packet ("packet").
+  corruptNextReply: "stream" | "packet" | undefined;
+  // Sees every request as it arrives (ALLOC included).
+  onRequest: ((opcode: number) => void) | undefined;
   // TDP: stay silent, or merge keys into the discovery result.
   tdpSilent: boolean;
   tdpOverrides: Record<string, unknown>;
@@ -442,6 +453,10 @@ export const DEFAULT_BEHAVIOR: Readonly<FakeBehavior> = {
   optimizeKeepsChannels: false,
   optimizeNodeStaysDown: false,
   optimizeMovesBand: false,
+  replyDelayMs: 0,
+  dropNextRequest: undefined,
+  corruptNextReply: undefined,
+  onRequest: undefined,
   tdpSilent: false,
   tdpOverrides: {},
 };
@@ -495,8 +510,9 @@ export type FakeDeco = {
   dropConnections(): void;
   // Drops every connection and refuses new ones for `ms`.
   shutPort(ms: number): void;
-  // Drops every connection and refuses new ones for `ms`.
-  shutPort(ms: number): void;
+  // The Deco app logs in: open TMP sessions get bye "kicked out", and for `ms` every new one
+  // is answered bye "client limit".
+  appTakesSession(ms: number): void;
   stop(): Promise<void>;
 };
 
@@ -533,6 +549,9 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
   const behavior: FakeBehavior = { ...DEFAULT_BEHAVIOR, ...opts.behavior };
   let stats = newStats();
   let lockedUntil = 0;
+  let appUntil = 0;
+  // Says bye on each open TMP channel.
+  const kicks = new Set<(reason: number) => void>();
   // Reads as the router now holds them: the fixtures plus applied writes.
   let reads = new Map(fixtures.reads);
   // Writes seen per opcode (rejectWriteNumber).
@@ -587,6 +606,9 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
       send(control);
       channel.end();
     };
+    const kick = (reason: number) => hangUp(Buffer.from([1, 1, TMP_CTRL.BYE, reason]));
+    kicks.add(kick);
+    channel.on("close", () => kicks.delete(kick));
 
     const answer = (opcode: number, requestBody: Buffer): Buffer | "absent" => {
       if (opcode === OP_ALLOC) return Buffer.from(FAKE_TOKEN);
@@ -725,6 +747,14 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
 
         stats.requests[p.opcode] = (stats.requests[p.opcode] ?? 0) + 1;
         const isAlloc = p.opcode === OP_ALLOC;
+        behavior.onRequest?.(p.opcode);
+        if (isAlloc && Date.now() < appUntil) return kick(3);
+        const drop = isAlloc ? undefined : behavior.dropNextRequest;
+        if (drop) {
+          behavior.dropNextRequest = undefined;
+          if (drop === "handled") answer(p.opcode, p.body);
+          return client.end();
+        }
         if (isAlloc && behavior.assocRefuse) {
           return hangUp(Buffer.from([1, 1, TMP_CTRL.ASSOC_REFUSE, 0]));
         }
@@ -746,6 +776,8 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
             txid: 0x7001,
             body: Buffer.from('{"client_list":[]}'),
           });
+          // The same txid as the request (only the opcode tells them apart), junk inside.
+          reply({ opcode: OP_CLIENT_EVENT, ptype: PT.PUSH, txid: p.txid, body: Buffer.from("{") });
           reply({
             opcode: p.opcode,
             ptype: PT.PULL_ACK,
@@ -754,6 +786,14 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           });
         }
         const body = answer(p.opcode, p.body);
+        const corrupt = isAlloc ? undefined : behavior.corruptNextReply;
+        if (corrupt) {
+          behavior.corruptNextReply = undefined;
+          send(
+            corrupt === "stream" ? Buffer.from("garbage!") : encodeTmpData(Buffer.from("?"), seq++),
+          );
+          continue;
+        }
         if (body === "absent") {
           reply({
             opcode: p.opcode,
@@ -776,7 +816,8 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
           [OP_SCAN]: behavior.scanDelayMs,
           [OP_OPTIMIZE]: behavior.optimizeAckDelayMs,
         };
-        if ((delay[opcode] ?? 0) > 0) later(delay[opcode]!, respond);
+        const wait = (delay[opcode] ?? 0) + behavior.replyDelayMs;
+        if (wait > 0) later(wait, respond);
         else respond();
       }
     });
@@ -897,11 +938,16 @@ export async function startFakeDeco(opts: FakeDecoOptions = {}): Promise<FakeDec
       reads = new Map(fixtures.reads);
       writesByOpcode = {};
       lockedUntil = 0;
+      appUntil = 0;
     },
     openConnections: () => connections.size,
     shutPort(ms) {
       lockedUntil = Date.now() + ms;
       for (const c of connections) c.end();
+    },
+    appTakesSession(ms) {
+      appUntil = Date.now() + ms;
+      for (const kick of kicks) kick(16);
     },
     dropConnections: () => {
       for (const client of connections) client.end();

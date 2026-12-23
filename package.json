@@ -32,7 +32,8 @@
     "perf:db": "node --experimental-strip-types scripts/perf/db.ts",
     "perf:memory": "node --experimental-strip-types scripts/perf/memory.ts",
     "perf:lighthouse": "node --experimental-strip-types scripts/perf/lighthouse.ts",
-    "perf:image": "node --experimental-strip-types scripts/perf/image.ts"
+    "perf:image": "node --experimental-strip-types scripts/perf/image.ts",
+    "perf:soak": "SOAK_HOURS=${SOAK_HOURS:-6} vp test src/server/reliability.soak --reporter=verbose"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

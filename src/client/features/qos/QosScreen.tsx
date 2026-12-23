@@ -265,7 +265,7 @@ export function QosScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="QoS" />
-      <Freshness readAt={data?.readAt} stale={data?.stale} />
+      <Freshness readAt={data?.readAt} stale={data?.stale || !!error} />
       {!data && error ? (
         <Unavailable error={error} />
       ) : !data ? (

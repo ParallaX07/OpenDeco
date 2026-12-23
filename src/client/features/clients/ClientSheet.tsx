@@ -1,5 +1,6 @@
 // The phone's client detail: a bottom sheet over the list.
 import type { ClientView } from "@shared/schemas/clients";
+import { Freshness } from "@/components/Freshness";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ClientDetail } from "./ClientDetail";
 
@@ -7,6 +8,9 @@ export type ClientSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   client: ClientView | undefined;
+  // The list's read behind `client`.
+  readAt?: number;
+  stale?: boolean;
 };
 
 export function ClientSheet(p: ClientSheetProps) {
@@ -14,6 +18,7 @@ export function ClientSheet(p: ClientSheetProps) {
     <Sheet open={p.open} onOpenChange={p.onOpenChange}>
       <SheetContent>
         <SheetTitle className="sr-only">Client detail</SheetTitle>
+        <Freshness readAt={p.readAt} stale={p.stale} />
         {p.client ? <ClientDetail key={p.client.mac} client={p.client} /> : null}
       </SheetContent>
     </Sheet>

@@ -161,7 +161,7 @@ export function OptimizationScreen() {
   return (
     <div className="max-w-160">
       <SubPageBar title="Network Optimization" />
-      <Freshness readAt={d?.readAt} stale={d?.stale || (!!q.error && !d)} />
+      <Freshness readAt={d?.readAt} stale={d?.stale || q.isError} />
       <div className="flex flex-col gap-3">
         {q.isPending ? (
           <Skeleton className="h-96 w-full rounded-2xl" />

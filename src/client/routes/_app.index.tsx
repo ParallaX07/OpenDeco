@@ -15,7 +15,7 @@ function Overview() {
   return (
     <div>
       <TabTitle>Overview</TabTitle>
-      <Freshness readAt={o?.readAt} stale={o?.stale} />
+      <Freshness readAt={o?.readAt} stale={o?.stale || overview.isError} />
       {o ? (
         <OverviewView
           overview={o}

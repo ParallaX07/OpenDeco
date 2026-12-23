@@ -1,3 +1,4 @@
+import { Freshness } from "@/components/Freshness";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClientDiagnosis } from "@/features/diagnostics/useDiagnostics";
 import { bandLabel, signalWord } from "./clientUi";
@@ -51,6 +52,9 @@ export function ClientDiagnosis({ mac, wired }: { mac: string; wired: boolean })
           ))}
         </ul>
       ) : null}
+      <div className="mt-2 -mb-2 -mx-1">
+        <Freshness readAt={d.readAt} stale={d.stale} />
+      </div>
     </section>
   );
 }
