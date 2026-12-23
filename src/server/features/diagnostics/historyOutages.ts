@@ -86,7 +86,7 @@ export type OutageOpts = {
 };
 
 export function deriveOutages(
-  samples: readonly DiagSample[],
+  samples: Iterable<DiagSample>,
   { intervalMs, gapMs, now }: OutageOpts,
 ): { outages: HistoryOutage[]; gaps: { from: number; to: number }[] } {
   const raw: HistoryOutage[] = [];
@@ -125,19 +125,6 @@ export function deriveOutages(
   return { outages, gaps };
 }
 
-// A plain loop: a month of samples is averaged twice per column on the server's only thread.
-const mean = (rows: readonly DiagSample[], key: keyof DiagSample): number | null => {
-  let sum = 0;
-  let n = 0;
-  for (const r of rows) {
-    const x = r[key] as number | null;
-    if (x !== null) {
-      sum += x;
-      n++;
-    }
-  }
-  return n ? sum / n : null;
-};
 const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
 
 const col = {
@@ -147,13 +134,32 @@ const col = {
   v4: ["v4Ms", "v4Loss"],
   v6: ["v6Ms", "v6Loss"],
 } as const satisfies Record<HistoryTarget, readonly [keyof DiagSample, keyof DiagSample]>;
+const STAT_KEYS = HISTORY_TARGETS.flatMap((t) => col[t]);
 
-const statOf = (rows: readonly DiagSample[], t: HistoryTarget): HistoryStat => {
-  const [ms, loss] = col[t];
-  return {
-    ms: round1(mean(rows, ms)),
-    lossPct: round1(mean(rows, loss)),
-  };
+// Averages added up one sample at a time: a month of samples is never held at once.
+type Tally = { rows: number; down: number; sum: number[]; n: number[] };
+const newTally = (): Tally => ({
+  rows: 0,
+  down: 0,
+  sum: STAT_KEYS.map(() => 0),
+  n: STAT_KEYS.map(() => 0),
+});
+function add(t: Tally, s: DiagSample): void {
+  t.rows++;
+  if (classifySample(s) !== null) t.down++;
+  for (let i = 0; i < STAT_KEYS.length; i++) {
+    const x = s[STAT_KEYS[i]!];
+    if (x !== null) {
+      t.sum[i]! += x;
+      t.n[i]!++;
+    }
+  }
+}
+const statsOf = (t: Tally): Record<HistoryTarget, HistoryStat> => {
+  const mean = (i: number) => round1(t.n[i] ? t.sum[i]! / t.n[i]! : null);
+  return Object.fromEntries(
+    HISTORY_TARGETS.map((target, i) => [target, { ms: mean(2 * i), lossPct: mean(2 * i + 1) }]),
+  ) as Record<HistoryTarget, HistoryStat>;
 };
 
 export const bucketSize = (from: number, to: number, intervalMs: number, maxPoints: number) =>
@@ -161,46 +167,41 @@ export const bucketSize = (from: number, to: number, intervalMs: number, maxPoin
 
 // Averages the samples into buckets of `bucketMs` starting at `from`.
 export function downsample(
-  samples: readonly DiagSample[],
+  samples: Iterable<DiagSample>,
   from: number,
   bucketMs: number,
 ): HistoryPoint[] {
-  const buckets = new Map<number, DiagSample[]>();
+  const buckets = new Map<number, { tally: Tally; online: boolean; offline: boolean }>();
   for (const s of samples) {
     const i = Math.floor((s.ts - from) / bucketMs);
-    (buckets.get(i) ?? buckets.set(i, []).get(i)!).push(s);
+    let b = buckets.get(i);
+    if (!b) buckets.set(i, (b = { tally: newTally(), online: false, offline: false }));
+    add(b.tally, s);
+    if (s.inetStatus === "online") b.online = true;
+    if (s.inetStatus === "offline") b.offline = true;
   }
   return [...buckets.entries()]
     .toSorted((a, b) => a[0] - b[0])
-    .map(([i, rows]) => {
-      const states = rows.map((r) => r.inetStatus);
-      return {
-        ts: from + i * bucketMs,
-        inet: states.includes("offline") ? "offline" : states.includes("online") ? "online" : null,
-        down: rows.some((r) => classifySample(r) !== null),
-        deco: statOf(rows, "deco"),
-        gateway: statOf(rows, "gateway"),
-        dns: statOf(rows, "dns"),
-        v4: statOf(rows, "v4"),
-        v6: statOf(rows, "v6"),
-      };
-    });
+    .map(([i, b]) => ({
+      ts: from + i * bucketMs,
+      inet: b.offline ? "offline" : b.online ? "online" : null,
+      down: b.tally.down > 0,
+      ...statsOf(b.tally),
+    }));
 }
 
 export function summarize(
-  samples: readonly DiagSample[],
+  samples: Iterable<DiagSample>,
   outages: readonly HistoryOutage[],
   now: number,
 ): HistorySummary {
-  const downCount = samples.filter((s) => classifySample(s) !== null).length;
+  const all = newTally();
+  for (const s of samples) add(all, s);
   return {
-    samples: samples.length,
-    uptimePct: samples.length ? round1(100 * (1 - downCount / samples.length)) : null,
+    samples: all.rows,
+    uptimePct: all.rows ? round1(100 * (1 - all.down / all.rows)) : null,
     outageCount: outages.length,
     outageMs: outages.reduce((sum, o) => sum + Math.max(0, (o.end ?? now) - o.start), 0),
-    targets: Object.fromEntries(HISTORY_TARGETS.map((t) => [t, statOf(samples, t)])) as Record<
-      HistoryTarget,
-      HistoryStat
-    >,
+    targets: statsOf(all),
   };
 }

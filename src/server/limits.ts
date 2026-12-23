@@ -210,6 +210,11 @@ const values = {
   diagHistoryGapMs: 3 * MINUTE,
   // A month of minute samples is ~43k small rows.
   diagHistoryRetentionMs: 30 * DAY,
+  // The in-memory copy of the samples is read from SQLite, and grown, this many rows at a
+  // time: one query for a month of rows leaves about 80 MB of heap behind.
+  // ceiling: about 43k rows (30 days of minutes) of 94 bytes, about 4 MB. A much longer
+  // retention or a much shorter probe interval would need SQL-side buckets instead.
+  diagHistoryMirrorChunkRows: 2000,
   // The API returns at most this many points for a range (it averages samples into buckets).
   diagHistoryMaxPoints: 500,
   // Range when the request gives none. The longest one served is diagHistoryRetentionMs.

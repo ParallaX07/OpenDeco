@@ -8,7 +8,7 @@ import { diagSamplesRepo } from "../../repos/diagSamplesRepo.ts";
 import { bucketSize, deriveOutages, downsample, summarize } from "./historyOutages.ts";
 
 export function readHistory(db: Db, from: number, to: number, now: number): HistoryResult {
-  const samples = diagSamplesRepo.range(db, from, to);
+  const samples = diagSamplesRepo.scan(db, from, to);
   const intervalMs = limits.diagHistoryIntervalMs;
   const { outages, gaps } = deriveOutages(samples, {
     intervalMs,
