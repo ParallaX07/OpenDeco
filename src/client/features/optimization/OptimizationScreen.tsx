@@ -139,7 +139,8 @@ function Body({ view }: { view: OptimizationView }) {
         description={
           <p>
             The network may be unstable during optimization: Wi-Fi drops for a minute or more and
-            channels change. This cannot be undone. Keep the Deco app ready on a phone.
+            channels change. This cannot be undone. The panel host should be on Ethernet. Keep the
+            Deco app ready on a phone.
           </p>
         }
         expected={OPTIMIZE_WORD}

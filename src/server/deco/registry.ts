@@ -488,7 +488,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "m4-verified",
   ),
   // ECO Mode: the whole object, read-modify-write (docs/protocol/eco.md). 2.4 GHz re-applies, so
-  // disruptive: no automatic restore. Graded per shape (gate/ecoBody.ts).
+  // disruptive: no automatic restore, typed word. Graded per shape (gate/ecoBody.ts).
   // m4-verified 2026-12-22 (jobs 92-94): on (all_day) and off.
   write(
     "ECO_MODE_SETTINGS_SET",
@@ -496,6 +496,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     {
       area: "eco",
       disruptive: true,
+      confirm: "eco",
       reads: [
         "ECO_MODE_SETTINGS_GET",
         "WIFI_SCHEDULE_SETTINGS_GET",

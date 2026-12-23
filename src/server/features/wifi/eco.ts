@@ -93,6 +93,7 @@ export async function saveEco(deps: Deps, req: z.infer<typeof ecoRequestSchema>)
       // has_set_eco_mode is sent but not verified (docs/protocol/eco.md).
       paths: ECO_PATHS,
       disruptive: true,
+      confirm: req.confirm,
       expectedPaths: { read: "ECO_MODE_SETTINGS_GET", values },
     },
     ["ECO_MODE_SETTINGS_GET", "COMP_NEGOTIATE", "CLIENT_LIST_GET"],

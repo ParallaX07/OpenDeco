@@ -10,6 +10,7 @@ import { readMetaSchema } from "./clients.ts";
 export const WIFI_CONFIRM = "wifi";
 // The Wi-Fi Schedule has its own word: it turns radios off.
 export const SCHEDULE_CONFIRM = "wifi-schedule";
+export const ECO_CONFIRM = "eco";
 export const WPS_CONFIRM = "wps";
 
 // Guest bandwidth limit, the app's units: Kbps, 1 Mbps = 1000 (QoS uses 1024); -1 = not set.
@@ -289,6 +290,7 @@ export const ecoRequestSchema = z
     scheduleMode: z.enum(["all_day", "custom"]),
     timeBegin: minutes,
     timeEnd: minutes,
+    confirm: z.string(),
   })
   .refine(
     (v) => !v.enabled || v.scheduleMode !== "custom" || v.timeBegin !== v.timeEnd,

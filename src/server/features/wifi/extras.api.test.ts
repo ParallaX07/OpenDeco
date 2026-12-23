@@ -162,7 +162,10 @@ describe("the panel's own gate", () => {
     const ctx = await mk({ asPanel: true, clockMin: 600 });
     const wpsId = ctx.deco.get("WPS_GET").wps_list[0].device_id;
     const tries: [string, unknown][] = [
-      ["/api/wifi/eco", { enabled: true, scheduleMode: "custom", timeBegin: 0, timeEnd: 60 }],
+      [
+        "/api/wifi/eco",
+        { enabled: true, scheduleMode: "custom", timeBegin: 0, timeEnd: 60, confirm: "eco" },
+      ],
       [
         "/api/wifi/schedule",
         {
@@ -189,8 +192,14 @@ describe("the panel's own gate", () => {
     ["/api/wifi/iot", { enabled: true }],
     ["/api/wifi/iot", { enabled: false }],
     ["/api/wifi/iot", { ssid: "Things", password: "things-pass-1" }],
-    ["/api/wifi/eco", { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
-    ["/api/wifi/eco", { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
+    [
+      "/api/wifi/eco",
+      { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60, confirm: "eco" },
+    ],
+    [
+      "/api/wifi/eco",
+      { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60, confirm: "eco" },
+    ],
   ])("sends %s %j, which our M4 has taken", async (path, body) => {
     const ctx = await mk({ asPanel: true });
     const job = await ctx.run(path, body);
@@ -209,6 +218,7 @@ describe("the panel's own gate", () => {
         scheduleMode,
         timeBegin: eco.power_mode.time_begin,
         timeEnd: eco.power_mode.time_end,
+        confirm: "eco",
       });
       await ctx.gate.settled();
       if (res.status === 202) {
@@ -217,7 +227,13 @@ describe("the panel's own gate", () => {
       } else expect(res.status).toBeGreaterThanOrEqual(400);
     }
     expect(ctx.deco.sent).toEqual([]);
-    const off = { enabled: false, scheduleMode: "custom", timeBegin: 0, timeEnd: 60 };
+    const off = {
+      enabled: false,
+      scheduleMode: "custom",
+      timeBegin: 0,
+      timeEnd: 60,
+      confirm: "eco",
+    };
     expect((await ctx.run("/api/wifi/eco", off)).state).toBe("done");
   });
 
@@ -555,6 +571,37 @@ describe("main network switches after a write", () => {
 });
 
 describe("ECO Mode", () => {
+  it.each([undefined, "", "wifi", "ECO"])("sends nothing with the word %j", async (confirm) => {
+    const ctx = await mk({ asPanel: true });
+    for (const enabled of [true, false]) {
+      const res = await ctx.post("/api/wifi/eco", {
+        enabled,
+        scheduleMode: "all_day",
+        timeBegin: 0,
+        timeEnd: 60,
+        confirm,
+      });
+      expect(res.status).toBe(400);
+    }
+    // The gate itself, not only the route's schema. A body it would otherwise take: the fixture
+    // reads has_set_eco_mode false, which the shape check refuses before the word.
+    expect(() =>
+      ctx.gate.submit({
+        area: "eco",
+        write: "ECO_MODE_SETTINGS_SET",
+        read: "ECO_MODE_SETTINGS_GET",
+        body: {
+          operation: "set",
+          params: { ...ctx.deco.get("ECO_MODE_SETTINGS_GET"), has_set_eco_mode: true },
+        },
+        paths: ["enable"],
+        confirm,
+      }),
+    ).toThrow(/confirmation word "eco"/);
+    await ctx.gate.settled();
+    expect(ctx.deco.sent).toEqual([]);
+  });
+
   it("writes the whole object with low_power and verifies the power_mode keys only", async () => {
     const ctx = await mk({
       // the Deco keeps its own has_set_eco_mode: not a failure
@@ -565,6 +612,7 @@ describe("ECO Mode", () => {
       scheduleMode: "custom",
       timeBegin: 1380,
       timeEnd: 360,
+      confirm: "eco",
     });
     expect(job.state, job.error ?? "").toBe("done");
     expect(paramsOf(ctx)).toEqual({
@@ -592,7 +640,7 @@ describe("a body built from a stale read", () => {
   it.each([
     [
       "/api/wifi/eco",
-      { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 },
+      { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60, confirm: "eco" },
       "ECO_MODE_SETTINGS_GET",
       (v: any): void => void (v.power_mode.type = "another"),
     ],
@@ -691,7 +739,10 @@ describe("Wi-Fi Schedule guards", () => {
   it("stops writes when a main band switch moved, and re-sends nothing", async () => {
     for (const [path, req] of [
       ["/api/wifi/schedule", body],
-      ["/api/wifi/eco", { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60 }],
+      [
+        "/api/wifi/eco",
+        { enabled: true, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60, confirm: "eco" },
+      ],
     ] as const) {
       const ctx = await mk({
         clockMin: 600,

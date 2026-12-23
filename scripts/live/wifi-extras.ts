@@ -46,6 +46,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { deviceListResultSchema } from "../../src/shared/schemas/deviceList.ts";
 import {
+  ECO_CONFIRM,
   SCHEDULE_CONFIRM,
   WIFI_BANDS,
   WPS_CONFIRM,
@@ -309,6 +310,7 @@ function plan(step: Step, read: unknown, ctx: Ctx): Plan | string {
       scheduleMode: power.schedule_mode === "custom" ? ("custom" as const) : ("all_day" as const),
       timeBegin: Number(power.time_begin),
       timeEnd: Number(power.time_end),
+      confirm: ECO_CONFIRM,
     };
     const body = buildEcoBody(req, read);
     return body

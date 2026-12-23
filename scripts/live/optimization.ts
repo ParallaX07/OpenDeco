@@ -269,7 +269,7 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
           print(
             `will send NETWORK_OPTIMIZATION_OPTIMIZE (0x4250), body {"config_version": <ms>}. There is no undo.`,
           );
-          const started = optimize(
+          const started = await optimize(
             {
               db: deps.db,
               reads,

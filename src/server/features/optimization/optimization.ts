@@ -2,6 +2,7 @@
 // action on the Deco that answers with its result: it is only sent for an explicit user request,
 // one at a time, never in a poll or snapshot, and never retried. Optimize is a gate job.
 
+import { deviceListResultSchema } from "../../../shared/schemas/deviceList.ts";
 import { NOT_VERIFIED_HINT } from "../../../shared/schemas/hints.ts";
 import {
   bandChannels,
@@ -20,7 +21,7 @@ import { limits } from "../../limits.ts";
 import { log } from "../../log.ts";
 import { refuse, type Started } from "../ipv6/ipv6.ts";
 import { fromGate, preflight, start, writeState } from "../lan/common.ts";
-import { readMeta, type Reads } from "../reads.ts";
+import { readMeta, tryGet, type Reads } from "../reads.ts";
 
 export type Deps = {
   db: Db;
@@ -149,9 +150,35 @@ export async function scan(deps: Deps): Promise<Scanned> {
   }
 }
 
-export function optimize(deps: Deps, confirm: string): Started {
+// Optimize is m4-verified only with a wired satellite backhaul (docs/capabilities.md, job 91): a
+// channel move under a Wi-Fi backhaul is untested. Why a Deco list does not allow it, or null.
+export function backhaulRefusal(value: unknown): string | null {
+  const list = deviceListResultSchema.safeParse(value);
+  const nodes = list.success ? list.data.device_list : [];
+  const wired =
+    nodes.filter((d) => d.role === "master").length === 1 &&
+    nodes.every(
+      (d) =>
+        d.role === "master" ||
+        (d.group_status === "connected" && d.connection_type?.includes("wired")),
+    );
+  return wired ? null : "Optimize is only verified with wired satellites on this Deco";
+}
+
+// Judged on a read made for this request, never a cached one, so a refusal starts no job. The
+// gate judges its own fresh read again before it sends.
+async function backhaulProblem(reads: Reads): Promise<string | null> {
+  reads.invalidate("DEVICE_LIST_GET");
+  const r = await tryGet(reads, "DEVICE_LIST_GET");
+  if (!r || r.stale) return "Could not read the Deco list just now; try again shortly";
+  return backhaulRefusal(r.value);
+}
+
+export async function optimize(deps: Deps, confirm: string): Promise<Started> {
   const off = preflight(deps, "optimization");
   if (off) return off;
+  const why = await backhaulProblem(deps.reads);
+  if (why) return refuse("conflict", why, "backhaul");
   return start(
     deps,
     {
@@ -162,6 +189,7 @@ export function optimize(deps: Deps, confirm: string): Started {
       body: { operation: "", params: {} },
       paths: [],
       confirm,
+      precondition: { read: "DEVICE_LIST_GET", check: backhaulRefusal },
     },
     ["WIRELESS_GET", "DEVICE_LIST_GET"],
   );

@@ -33,7 +33,7 @@ export function mountOptimizationRoutes(app: Hono, deps: Deps): void {
   app.post("/api/optimization/optimize", async (c) => {
     const parsed = optimizeRequestSchema.safeParse(await c.req.json().catch(() => undefined));
     if (!parsed.success) return c.json({ error: "invalid request" }, 400);
-    const r = optimize(deps, parsed.data.confirm);
+    const r = await optimize(deps, parsed.data.confirm);
     if (r.ok) {
       const { jobId, jobIds, warning } = r;
       return c.json(jobStartedSchema.parse({ jobId, jobIds, warning }), 202);

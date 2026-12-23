@@ -76,7 +76,13 @@ function state() {
     DEVICE_LIST_GET: {
       device_list: [
         { device_id: "main", role: "master", group_status: "connected", ip: "192.168.68.1" },
-        { device_id: "sat", role: "slave", group_status: "connected", ip: "192.168.68.250" },
+        {
+          device_id: "sat",
+          role: "slave",
+          group_status: "connected",
+          ip: "192.168.68.250",
+          connection_type: ["wired"],
+        },
       ],
     },
   };
@@ -86,6 +92,8 @@ async function setup(opts: {
   enabled?: string[];
   busy?: string;
   after?: (s: ReturnType<typeof state>) => void;
+  // Runs after a read's answer was taken: what the next read shows.
+  onRead?: (name: string, s: ReturnType<typeof state>) => void;
   // Default: every ping replies. null: the gate has no ping.
   ping?: ((writes: number) => "reply" | "no_reply") | null;
 }) {
@@ -106,7 +114,9 @@ async function setup(opts: {
         await scanReply.wait;
         return scanReply.value;
       }
-      return structuredClone(s[name as keyof typeof s]);
+      const value = structuredClone(s[name as keyof typeof s]);
+      opts.onRead?.(name, s);
+      return value;
     },
     async write(name) {
       writes.push(name);
@@ -221,6 +231,67 @@ describe("network optimization", () => {
     const stale = await t.post("optimize", { confirm: "optimize" });
     expect(await stale.json()).toMatchObject({ reason: "no_scan" });
     expect(t.writes).toEqual([]);
+  });
+
+  it.each([[["band5"]], [["band2_4"]], [[]], [undefined]])(
+    "refuses Optimize when a satellite's backhaul reads %j",
+    async (connection) => {
+      setGrades("m4-read", "m4-verified");
+      const t = await setup({});
+      await t.post("scan");
+      Object.assign(t.state.DEVICE_LIST_GET.device_list[1]!, { connection_type: connection });
+      const res = await t.post("optimize", { confirm: "optimize" });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: "Optimize is only verified with wired satellites on this Deco",
+        reason: "backhaul",
+      });
+      await t.gate.settled();
+      expect(t.writes).toEqual([]);
+      expect(policyRepo.stopped(db)).toBeUndefined();
+    },
+  );
+
+  type Nodes = ReturnType<typeof state>["DEVICE_LIST_GET"]["device_list"];
+  it.each<[string, (list: Nodes) => Nodes]>([
+    ["is empty", () => []],
+    ["has no main Deco", (l) => l.slice(1)],
+    ["has two main Decos", (l) => [l[0]!, ...l]],
+    ["has a disconnected satellite", (l) => [l[0]!, { ...l[1]!, group_status: "disconnected" }]],
+  ])("refuses Optimize when the Deco list %s", async (_what, change) => {
+    setGrades("m4-read", "m4-verified");
+    const t = await setup({});
+    await t.post("scan");
+    t.state.DEVICE_LIST_GET.device_list = change(t.state.DEVICE_LIST_GET.device_list);
+    const res = await t.post("optimize", { confirm: "optimize" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "backhaul" });
+    await t.gate.settled();
+    expect(t.writes).toEqual([]);
+  });
+
+  it("sends nothing when the backhaul turns to Wi-Fi before the gate's own read", async () => {
+    setGrades("m4-read", "m4-verified");
+    let flip = false;
+    const t = await setup({
+      onRead: (name, s) => {
+        if (flip && name === "DEVICE_LIST_GET") {
+          s.DEVICE_LIST_GET.device_list[1]!.connection_type = ["band5"];
+        }
+      },
+    });
+    await t.post("scan");
+    flip = true;
+    expect((await t.post("optimize", { confirm: "optimize" })).status).toBe(202);
+    await t.gate.settled();
+    const job = writeJobsRepo.get(db, writeJobsRepo.latestId(db))!;
+    expect(job.state).toBe("failed");
+    expect(job.error).toBe(
+      "Optimize is only verified with wired satellites on this Deco; nothing sent",
+    );
+    expect(t.writes).toEqual([]);
+    // Nothing went out, so writes are not stopped.
+    expect(policyRepo.stopped(db)).toBeUndefined();
   });
 
   it("a submit that throws leaves no sole job behind", async () => {
