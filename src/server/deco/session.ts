@@ -636,6 +636,16 @@ export class DecoSession {
     }
 
     const pinnedHostKey = this.#pinned();
+    // Saved before the password goes out: a process killed before the answer starts locked.
+    try {
+      loginLockRepo.beginAttempt(this.#db, Date.now());
+    } catch (err) {
+      log.error("could not record the login attempt; not logging in", err);
+      throw new SessionUnavailableError(
+        "disconnected",
+        "could not record the login attempt, so no login was made",
+      );
+    }
     let link: DecoLink;
     try {
       link = await this.#connect({
@@ -647,9 +657,10 @@ export class DecoSession {
         tpsBanner: tdp.tpsBanner,
       });
     } catch (err) {
-      this.#onLoginFailure(err);
+      if (this.#onLoginFailure(err)) this.#endAttempt();
       throw err;
     }
+    this.#endAttempt();
     this.#problem = null;
     if (!pinnedHostKey && link.hostKey) {
       settingsRepo.set(this.#db, this.#hostKeySetting, link.hostKey, Date.now());
@@ -670,26 +681,44 @@ export class DecoSession {
     return link;
   }
 
-  #onLoginFailure(err: unknown): void {
+  // False when a lock was due but could not be saved: the attempt marker must then stay, so
+  // that a restart is locked too.
+  #onLoginFailure(err: unknown): boolean {
     if (err instanceof AuthRejectedError) {
       // One failure sets the lock: no further login until the user re-enters
       // the password. Retrying risks locking the TP-Link account.
-      loginLockRepo.set(this.#db, "the Deco rejected the login", Date.now());
-      log.error("the Deco rejected the login; logins are locked");
-    } else if (err instanceof SshConnectError && err.credentialsSent) {
-      loginLockRepo.set(
-        this.#db,
-        "the login did not complete after the password was sent",
-        Date.now(),
-      );
-      log.error("the login did not complete after the password was sent; logins are locked");
-    } else if (holdsSession(err)) {
+      return this.#lockLogins("the Deco rejected the login");
+    }
+    if (err instanceof SshConnectError && err.credentialsSent) {
+      return this.#lockLogins("the login did not complete after the password was sent");
+    }
+    if (holdsSession(err)) {
       // The Deco said bye / refused us right after the login: the app holds
       // the one session. Back off instead of knocking again.
       this.#startBackoff();
     } else if (err instanceof HostKeyMismatchError) {
       this.#pendingHostKey = err.seen;
       log.error("the Deco's SSH host key changed; refusing until it is accepted");
+    }
+    return true;
+  }
+
+  #lockLogins(reason: string): boolean {
+    try {
+      loginLockRepo.set(this.#db, reason, Date.now());
+    } catch (err) {
+      log.error(`${reason}; logins are locked, but the lock could not be saved`, err);
+      return false;
+    }
+    log.error(`${reason}; logins are locked`);
+    return true;
+  }
+
+  #endAttempt(): void {
+    try {
+      loginLockRepo.endAttempt(this.#db);
+    } catch (err) {
+      log.error("could not clear the login attempt marker; the next start will be locked", err);
     }
   }
 

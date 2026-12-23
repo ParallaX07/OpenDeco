@@ -125,6 +125,53 @@ describe("session against the fake Deco", () => {
     await expect(restarted.read(OP_DEVICES)).resolves.toBeTruthy();
   });
 
+  // Makes SQLite refuse one login_lock row, like a full disk: 1 is the lock, 2 the marker.
+  const refuseRow = (id: number) =>
+    t.db.$client.exec(
+      `CREATE TRIGGER full BEFORE INSERT ON login_lock WHEN NEW.id = ${id} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+    );
+
+  it("a lock that cannot be saved still blocks every later login, and a restart", async () => {
+    refuseRow(1);
+    const session = makeSession({ password: "wrong" });
+    await expect(session.read(OP_DEVICES)).rejects.toBeInstanceOf(AuthRejectedError);
+    for (let i = 0; i < 3; i++) {
+      await expect(session.read(OP_DEVICES)).rejects.toMatchObject({ state: "login_locked" });
+    }
+    expect(session.status()).toMatchObject({
+      state: "login_locked",
+      lockReason: "the Deco rejected the login",
+    });
+    expect(fake.stats).toMatchObject({ authAttempts: 1, connections: 1 });
+
+    // The attempt marker stayed, so a restart is locked without the latch.
+    const reopened = t.reopen();
+    t.db = reopened;
+    await expect(makeSession().read(OP_DEVICES)).rejects.toMatchObject({ state: "login_locked" });
+    expect(fake.stats.authAttempts).toBe(1);
+  });
+
+  it("a marker left by a stopped process locks the next start: no login is sent", async () => {
+    loginLockRepo.beginAttempt(t.db, Date.now());
+    t.db = t.reopen();
+    const session = makeSession();
+    expect(session.status().lockReason).toMatch(/stopped during a login/);
+    await expect(session.read(OP_DEVICES)).rejects.toMatchObject({ state: "login_locked" });
+    expect(fake.stats).toMatchObject({ connections: 0, authAttempts: 0, tdpRequests: 0 });
+  });
+
+  it("a successful login clears the marker: a restart logs in again", async () => {
+    await makeSession().read(OP_DEVICES);
+    t.db = t.reopen();
+    expect(loginLockRepo.get(t.db).locked).toBe(false);
+  });
+
+  it("sends no password when the marker cannot be written", async () => {
+    refuseRow(2);
+    await expect(makeSession().read(OP_DEVICES)).rejects.toMatchObject({ state: "disconnected" });
+    expect(fake.stats).toMatchObject({ connections: 0, authAttempts: 0 });
+  });
+
   it("a hang-up after the password sets the lock too, with one attempt", async () => {
     fake.set({ closeAfterPassword: true });
     const session = makeSession();

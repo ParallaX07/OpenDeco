@@ -26,6 +26,36 @@ describe("loginLockRepo", () => {
   });
 });
 
+describe("loginLockRepo attempt marker", () => {
+  it("is no lock while this process logs in, and a lock if it is still there after a restart", () => {
+    const t = makeTempDb();
+    loginLockRepo.beginAttempt(t.db, 42);
+    expect(loginLockRepo.get(t.db).locked).toBe(false);
+
+    const reopened = t.reopen();
+    cleanup = () => t.cleanup(reopened);
+    expect(loginLockRepo.get(reopened)).toEqual({
+      locked: true,
+      reason: "the panel stopped during a login; re-enter the password to try again",
+      lockedAt: 42,
+    });
+    loginLockRepo.clear(reopened);
+    expect(loginLockRepo.get(reopened).locked).toBe(false);
+  });
+
+  it("latches a lock that could not be saved, until clear", () => {
+    const t = makeTempDb();
+    cleanup = () => t.cleanup();
+    t.db.$client.exec(
+      "CREATE TRIGGER full BEFORE INSERT ON login_lock BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    expect(() => loginLockRepo.set(t.db, "rejected", 7)).toThrow(/disk full/);
+    expect(loginLockRepo.get(t.db)).toEqual({ locked: true, reason: "rejected", lockedAt: 7 });
+    loginLockRepo.clear(t.db);
+    expect(loginLockRepo.get(t.db).locked).toBe(false);
+  });
+});
+
 describe("settingsRepo", () => {
   it("round-trips JSON values and overwrites", () => {
     const t = makeTempDb();
