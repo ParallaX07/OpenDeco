@@ -32,14 +32,15 @@ export type TypedConfirmDialogProps = {
 export function TypedConfirmDialogContent(p: TypedConfirmDialogProps) {
   const [typed, setTyped] = useState("");
   const matches = typed === p.expected;
+  // Every close and reopen starts empty. The dialog stays mounted and a caller may close it
+  // itself (without onOpenChange), so watch `open` rather than the dialog's own events.
+  const [wasOpen, setWasOpen] = useState(p.open);
+  if (wasOpen !== p.open) {
+    setWasOpen(p.open);
+    setTyped("");
+  }
   return (
-    <Dialog
-      open={p.open}
-      onOpenChange={(open) => {
-        if (!open) setTyped("");
-        p.onOpenChange(open);
-      }}
-    >
+    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
       {/* Long texts scroll inside the dialog, so the button stays reachable on a short screen. */}
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>

@@ -39,6 +39,27 @@ describe("TypedConfirmDialog", () => {
     expect(onConfirm).toHaveBeenCalledWith(CLEAR_WRITES_CONFIRM);
   });
 
+  it("starts empty again after the parent closes it itself and reopens it", () => {
+    const dialog = (open: boolean) => (
+      <TypedConfirmDialog
+        open={open}
+        onOpenChange={() => {}}
+        title="Confirm"
+        description="Are you sure?"
+        expected="eco"
+        confirmLabel="Do it"
+        onConfirm={() => {}}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "eco" } });
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    rerender(dialog(false));
+    rerender(dialog(true));
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Do it" }).disabled).toBe(true);
+  });
+
   it("host key: the seen fingerprint must be typed exactly", () => {
     const fp = "SHA256:AbCd+/12=";
     const { input, disabled } = setup(fp);

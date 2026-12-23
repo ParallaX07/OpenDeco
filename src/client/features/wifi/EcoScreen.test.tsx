@@ -50,5 +50,11 @@ describe("ECO Mode switch", () => {
       timeEnd: 60,
       confirm: "eco",
     });
+
+    // A second toggle asks for the word again.
+    fireEvent.click(screen.getByRole("switch"));
+    expect((await screen.findByLabelText<HTMLInputElement>(/to confirm/)).value).toBe("");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(true);
+    expect(mutate).toHaveBeenCalledTimes(1);
   });
 });
