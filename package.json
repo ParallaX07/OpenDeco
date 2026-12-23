@@ -25,7 +25,14 @@
     "live:wifi-extras": "node --experimental-strip-types scripts/live/wifi-extras.ts",
     "live:more": "node --experimental-strip-types scripts/live/more-verify.ts",
     "live:nodes": "node --experimental-strip-types scripts/live/nodes.ts",
-    "live:optimization": "node --experimental-strip-types scripts/live/optimization.ts"
+    "live:optimization": "node --experimental-strip-types scripts/live/optimization.ts",
+    "perf:bundle": "node --experimental-strip-types scripts/perf/bundle.ts",
+    "perf:server": "node --experimental-strip-types scripts/perf/server.ts",
+    "perf:cycles": "node --experimental-strip-types scripts/perf/cycles.ts",
+    "perf:db": "node --experimental-strip-types scripts/perf/db.ts",
+    "perf:memory": "node --experimental-strip-types scripts/perf/memory.ts",
+    "perf:lighthouse": "node --experimental-strip-types scripts/perf/lighthouse.ts",
+    "perf:image": "node --experimental-strip-types scripts/perf/image.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

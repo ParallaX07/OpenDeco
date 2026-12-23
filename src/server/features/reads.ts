@@ -27,7 +27,7 @@ export class ReadsUnavailableError extends Error {
 }
 
 // Live data, polled on the fast window. Every other read is config-type.
-const FAST_READS: ReadonlySet<string> = new Set([
+export const FAST_READS: ReadonlySet<string> = new Set([
   "CLIENT_LIST_GET",
   "CLIENT_LIST_SPEED_GET",
   "DEVICE_LIST_GET",
