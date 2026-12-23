@@ -23,25 +23,25 @@ const common = {
 export const usePortForwarding = () =>
   useQuery({
     queryKey: queryKeys.portForwarding,
-    queryFn: () => api("/api/port-forwarding", portForwardingViewSchema),
+    queryFn: ({ signal }) => api("/api/port-forwarding", portForwardingViewSchema, { signal }),
     ...common,
   });
 export const useSwitch = (kind: "upnp" | "sip-alg") =>
   useQuery({
     queryKey: kind === "upnp" ? queryKeys.upnp : queryKeys.sipAlg,
-    queryFn: () => api(`/api/${kind}`, switchViewSchema),
+    queryFn: ({ signal }) => api(`/api/${kind}`, switchViewSchema, { signal }),
     ...common,
   });
 export const useDdns = () =>
   useQuery({
     queryKey: queryKeys.ddns,
-    queryFn: () => api("/api/ddns", ddnsViewSchema),
+    queryFn: ({ signal }) => api("/api/ddns", ddnsViewSchema, { signal }),
     ...common,
   });
 export const useStaticRoutes = () =>
   useQuery({
     queryKey: queryKeys.staticRoutes,
-    queryFn: () => api("/api/static-routes", staticRoutesViewSchema),
+    queryFn: ({ signal }) => api("/api/static-routes", staticRoutesViewSchema, { signal }),
     ...common,
   });
 
@@ -87,13 +87,13 @@ export const useRemoveRoute = () => usePost<{ id: string }>("/api/static-routes/
 export const useDhcp = () =>
   useQuery({
     queryKey: queryKeys.dhcp,
-    queryFn: () => api("/api/dhcp", dhcpViewSchema),
+    queryFn: ({ signal }) => api("/api/dhcp", dhcpViewSchema, { signal }),
     ...common,
   });
 export const useLanIp = () =>
   useQuery({
     queryKey: queryKeys.lanIp,
-    queryFn: () => api("/api/lan-ip", lanIpViewSchema),
+    queryFn: ({ signal }) => api("/api/lan-ip", lanIpViewSchema, { signal }),
     ...common,
   });
 // The save carries the version of the read the form was built on (the server refuses a stale one).

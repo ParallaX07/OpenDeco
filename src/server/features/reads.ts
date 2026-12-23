@@ -10,14 +10,44 @@
 // an expired answer goes out at once, marked stale, and one refresh is started behind it.
 // Only such a call starts it, so the Deco sees the same reads as if it had waited. Never
 // while a write is unsettled, and never for anything read before the last one.
+//
+// A screen's reads are queued with a ticket: the session serves the newest request's first,
+// background refreshes last, and drops the ones whose every requester has gone away. It never
+// changes which reads are asked for, and nothing else (writes, the gate) gets a ticket.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Db } from "../db/client.ts";
 import type { RouterPort } from "../deco/port.ts";
-import type { SessionState, SessionStatus } from "../deco/session.ts";
-import { SessionUnavailableError } from "../deco/session.ts";
+import type { ReadTicket, SessionState, SessionStatus } from "../deco/session.ts";
+import { ReadDroppedError, SessionUnavailableError } from "../deco/session.ts";
 import { limits } from "../limits.ts";
 import { log } from "../log.ts";
 import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
+
+// The HTTP request a read is made for: a later one outranks an earlier one.
+type Request = { rank: number; signal: AbortSignal; gone?: (() => void)[] };
+const requests = new AsyncLocalStorage<Request>();
+let lastRank = 0;
+
+export const inRequest = <T>(signal: AbortSignal, run: () => T): T =>
+  requests.run({ rank: ++lastRank, signal }, run);
+
+// For work a handler starts that outlives it (a gate job): async work inherits the request, and
+// its reads must be neither reordered nor dropped with it.
+export const outsideRequest = <T>(run: () => T): T => requests.exit(run);
+
+function whenGone(request: Request, leave: () => void): void {
+  if (!request.gone) {
+    const gone: (() => void)[] = (request.gone = []);
+    // One listener a request, however many reads it waits for.
+    request.signal.addEventListener("abort", () => gone.forEach((f) => f()), { once: true });
+  }
+  request.gone.push(leave);
+}
+
+// A read on its way. `waiters` counts the requests still waiting for it; Infinity once someone
+// waits who cannot leave (no screen request, or a background refresh), so it is never dropped.
+type Flight = { p: Promise<ReadResult>; ticket?: ReadTicket; waiters: number };
 
 export type ReadMeta = {
   readAt: number;
@@ -92,7 +122,7 @@ export function createReads(deps: {
   const { port, session } = deps;
   const now = deps.now ?? Date.now;
   const entries = new Map<string, { value: unknown; readAt: number }>();
-  const inflight = new Map<string, Promise<ReadResult>>();
+  const inflight = new Map<string, Flight>();
   const failedAt = new Map<string, number>();
   // Bumped by invalidate(): a read that started before it must not be cached.
   const generation = new Map<string, number>();
@@ -107,13 +137,37 @@ export function createReads(deps: {
     throw new ReadsUnavailableError(state, retryAt, `no data yet: the Deco link is ${state}`);
   };
 
-  async function fetchOne(name: string, existingLinkOnly: boolean): Promise<ReadResult> {
+  // `request` waits for this read (none: a caller that stays).
+  function wait(name: string, flight: Flight, request: Request | undefined): void {
+    const { ticket } = flight;
+    if (!ticket) return;
+    ticket.rank = Math.max(ticket.rank, request?.rank ?? Infinity);
+    if (!request) {
+      flight.waiters = Infinity;
+      return;
+    }
+    flight.waiters++;
+    whenGone(request, () => {
+      // Not one already sent: it finishes and fills the cache.
+      if (--flight.waiters > 0 || !ticket.drop?.()) return;
+      if (inflight.get(name) === flight) inflight.delete(name);
+    });
+  }
+
+  async function fetchOne(
+    name: string,
+    existingLinkOnly: boolean,
+    flight: Flight,
+  ): Promise<ReadResult> {
     const started = now();
     const gen = genOf(name);
     try {
+      const { ticket } = flight;
       const value = await (existingLinkOnly
         ? port.read(name, { existingLinkOnly })
-        : port.read(name));
+        : ticket
+          ? port.read(name, { ticket })
+          : port.read(name));
       const took = now() - started;
       // Includes the wait in the session queue and any login it had to do first.
       if (took >= limits.slowReadLogMs) log.info(`slow read ${name} ${took} ms`);
@@ -130,6 +184,11 @@ export function createReads(deps: {
       failedAt.delete(name);
       return { value, readAt, stale: false };
     } catch (err) {
+      // Never sent, and not a failure of the Deco's.
+      if (err instanceof ReadDroppedError) {
+        const st = session.status();
+        return fallback(name, st.state, st.retryAt);
+      }
       // A dead link is no reason to hold back a reader that may log in.
       const waited = err instanceof SessionUnavailableError && err.state === "reconnect_wait";
       if (!waited && !(existingLinkOnly && err instanceof SessionUnavailableError)) {
@@ -144,8 +203,8 @@ export function createReads(deps: {
         err instanceof SessionUnavailableError ? err.retryAt : st.retryAt,
       );
     } finally {
-      // Only our own entry: invalidate() may have dropped it for a newer read.
-      if (!existingLinkOnly && gen === genOf(name)) inflight.delete(name);
+      // Only our own entry: invalidate() or a drop may have made way for a newer read.
+      if (inflight.get(name) === flight) inflight.delete(name);
     }
   }
 
@@ -187,8 +246,17 @@ export function createReads(deps: {
         deps.unsettled?.(e.readAt) === false
           ? { value: e.value, readAt: e.readAt, stale: true }
           : null;
+      // Only a screen's reads are ranked and may be dropped.
+      const screen = allowStale && !existingLinkOnly;
+      const request = screen ? requests.getStore() : undefined;
+      // The screen has gone: nothing more is queued for it.
+      if (request?.signal.aborted) return usable ?? fallback(name, st.state, st.retryAt);
       const pending = inflight.get(name);
-      if (pending) return usable ? { ...usable, refreshing: true } : pending;
+      if (pending) {
+        if (usable) return { ...usable, refreshing: true };
+        wait(name, pending, request);
+        return pending.p;
+      }
       const failed = failedAt.get(name);
       // A caller with an answer in hand waits longer, so the client's follow-up GET after a
       // failed refresh is not a second attempt before the next poll.
@@ -196,10 +264,16 @@ export function createReads(deps: {
       if (failed !== undefined && t - failed < backoff) {
         return fallback(name, st.state, st.retryAt);
       }
-      const p = fetchOne(name, existingLinkOnly);
+      // A refresh behind a stale answer is background work: it goes last and stays queued.
+      const ticket = screen && (usable || request) ? { rank: 0 } : undefined;
+      const flight = { ticket, waiters: usable ? Infinity : 0 } as Flight;
       // Not shared: a reader that may log in must not fail with one that may not.
-      if (!existingLinkOnly) inflight.set(name, p);
-      if (!usable) return p;
+      if (!existingLinkOnly) inflight.set(name, flight);
+      const p = (flight.p = fetchOne(name, existingLinkOnly, flight));
+      if (!usable) {
+        wait(name, flight, request);
+        return p;
+      }
       // It rejects only if the entry was dropped meanwhile, and then nobody is waiting.
       p.catch(() => {});
       return { ...usable, refreshing: true };

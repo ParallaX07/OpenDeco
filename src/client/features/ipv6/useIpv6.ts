@@ -23,7 +23,7 @@ const common = {
 export function useIpv6() {
   return useQuery({
     queryKey: queryKeys.ipv6,
-    queryFn: () => api("/api/ipv6", ipv6ViewSchema),
+    queryFn: ({ signal }) => api("/api/ipv6", ipv6ViewSchema, { signal }),
     ...common,
   });
 }
@@ -31,7 +31,7 @@ export function useIpv6() {
 export function useIpv6Firewall() {
   return useQuery({
     queryKey: queryKeys.ipv6Firewall,
-    queryFn: () => api("/api/ipv6/firewall", firewallViewSchema),
+    queryFn: ({ signal }) => api("/api/ipv6/firewall", firewallViewSchema, { signal }),
     ...common,
   });
 }

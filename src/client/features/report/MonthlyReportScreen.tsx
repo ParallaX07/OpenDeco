@@ -23,7 +23,8 @@ import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "../wifi/NotVerified";
 import { useJobActive } from "../wifi/useWifi";
 
-const fetchReport = (path = "/api/report") => api(path, reportViewSchema);
+const fetchReport = (path = "/api/report", signal?: AbortSignal) =>
+  api(path, reportViewSchema, { signal });
 
 // The Deco's figures are KB in 1024 steps as the app reads them; not yet confirmed on our M4.
 export function formatKb(kb: number): string {
@@ -168,7 +169,7 @@ export function MonthlyReportScreen() {
   const qc = useQueryClient();
   const { data, error } = useQuery({
     queryKey: queryKeys.report,
-    queryFn: () => fetchReport(),
+    queryFn: ({ signal }) => fetchReport(undefined, signal),
     refetchOnWindowFocus: false,
     retry: false,
   });

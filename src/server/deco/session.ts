@@ -141,9 +141,82 @@ export const failedBeforeSending = (err: unknown): boolean =>
 // connect or log in for this request (the gate's read-back and same-link restore).
 export type LinkOptions = { existingLinkOnly?: boolean };
 
+// Marks a screen's read as one the queue may serve out of order (higher `rank` first, 0 for a
+// background refresh). The reads layer keeps `rank` current. While the read waits, the session
+// sets `drop`: it takes the read out unsent and says so (false once it has started).
+export type ReadTicket = { rank: number; drop?: () => boolean };
+
+// The read was taken out of the queue: nobody waits for it. Nothing reached the router.
+export class ReadDroppedError extends Error {
+  override name = "ReadDroppedError";
+}
+
+type Task = { run: () => Promise<void>; queuedAt: number; ticket?: ReadTicket };
+
+// The session's requests waiting their turn, oldest first. One runs at a time.
+export class RequestQueue {
+  readonly #waiting: Task[] = [];
+  #running = false;
+
+  serial<T>(task: () => Promise<T>, ticket?: ReadTicket): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const entry: Task = {
+        // A task that throws before returning a promise must not stop the queue.
+        run: () => new Promise<T>((r) => r(task())).then(resolve, reject),
+        queuedAt: Date.now(),
+        ticket,
+      };
+      this.#waiting.push(entry);
+      if (ticket) {
+        ticket.drop = () => {
+          const at = this.#waiting.indexOf(entry);
+          if (at < 0) return false;
+          this.#waiting.splice(at, 1);
+          reject(new ReadDroppedError("nobody is waiting for this read any more"));
+          return true;
+        };
+      }
+      this.#pump();
+    });
+  }
+
+  #pump(): void {
+    if (this.#running || this.#waiting.length === 0) return;
+    this.#running = true;
+    // A turn later, so that reads asked for together are ranked together.
+    queueMicrotask(() => {
+      const [next] = this.#waiting.splice(this.#nextIndex(), 1);
+      void (next?.run() ?? Promise.resolve()).finally(() => {
+        this.#running = false;
+        this.#pump();
+      });
+    });
+  }
+
+  // First in, first out, except within the run of screen reads at the head of the queue, where
+  // the highest rank goes first. Everything else (writes, the gate's reads, release, close) has
+  // no ticket: it keeps its place, and no screen read passes it in either direction.
+  #nextIndex(): number {
+    const head = this.#waiting[0];
+    if (!head?.ticket || Date.now() - head.queuedAt >= limits.screenReadMaxWaitMs) return 0;
+    let best = 0;
+    let rank = head.ticket.rank;
+    for (let i = 1; i < this.#waiting.length; i++) {
+      const ticket = this.#waiting[i]!.ticket;
+      if (!ticket) break;
+      if (ticket.rank > rank) [best, rank] = [i, ticket.rank];
+    }
+    return best;
+  }
+}
+
 // `variant`: which of the registry's fixed `params` to send, for reads that have them.
 // `allowUnverified`: only for a `userAction` entry below m4-read, and only scripts/live/ passes it.
-export type ReadOptions = LinkOptions & { variant?: number; allowUnverified?: boolean };
+export type ReadOptions = LinkOptions & {
+  variant?: number;
+  allowUnverified?: boolean;
+  ticket?: ReadTicket;
+};
 
 const UNVERIFIED = "the firmware has not been verified on this connection";
 
@@ -170,7 +243,7 @@ export class DecoSession {
   #altHost: string | null = null;
 
   #link: DecoLink | undefined;
-  #queue: Promise<unknown> = Promise.resolve();
+  readonly #queue = new RequestQueue();
   #idleTimer: ReturnType<typeof setTimeout> | undefined;
   #pausedUntil = 0;
   #blockedUntil = 0;
@@ -254,6 +327,7 @@ export class DecoSession {
     // An action is held to the write rule: none while the firmware is unverified.
     return this.#send(opcode, body, entry.userAction === true, opts, {
       timeoutMs: entry.userAction && limits.optimizationScanTimeoutMs,
+      ticket: opts.ticket,
     });
   }
 
@@ -293,7 +367,7 @@ export class DecoSession {
     body: Record<string, unknown> | undefined,
     isWrite: boolean,
     opts: LinkOptions,
-    { timeoutMs }: { timeoutMs?: number | false } = {},
+    { timeoutMs, ticket }: { timeoutMs?: number | false; ticket?: ReadTicket } = {},
   ): Promise<TmpReply> {
     return this.#serial(async () => {
       if (opts.existingLinkOnly && (!this.#link || this.#link.failure)) {
@@ -318,7 +392,7 @@ export class DecoSession {
       } finally {
         this.#armIdleTimer();
       }
-    });
+    }, ticket);
   }
 
   // Is the control port accepting TCP connections? A TDP datagram finds the
@@ -423,10 +497,8 @@ export class DecoSession {
     return Boolean(this.#host && email && password);
   }
 
-  #serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.#queue.then(task);
-    this.#queue = run.catch(() => undefined);
-    return run;
+  #serial<T>(task: () => Promise<T>, ticket?: ReadTicket): Promise<T> {
+    return this.#queue.serial(task, ticket);
   }
 
   #pinned(): string | null {

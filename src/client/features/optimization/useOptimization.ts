@@ -11,7 +11,7 @@ import { useJobsStore } from "@/stores/jobs";
 export const useOptimization = () =>
   useQuery({
     queryKey: queryKeys.optimization,
-    queryFn: () => api("/api/optimization", optimizationViewSchema),
+    queryFn: ({ signal }) => api("/api/optimization", optimizationViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,

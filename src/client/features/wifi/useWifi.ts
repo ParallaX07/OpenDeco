@@ -21,7 +21,7 @@ import { isSettled, useJobsStore } from "@/stores/jobs";
 export function useWifi() {
   return useQuery({
     queryKey: queryKeys.wifi,
-    queryFn: () => api("/api/wifi", wifiViewSchema),
+    queryFn: ({ signal }) => api("/api/wifi", wifiViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,
@@ -31,7 +31,7 @@ export function useWifi() {
 export function useEco() {
   return useQuery({
     queryKey: queryKeys.wifiEco,
-    queryFn: () => api("/api/wifi/eco", ecoViewSchema),
+    queryFn: ({ signal }) => api("/api/wifi/eco", ecoViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,
@@ -43,7 +43,7 @@ export function useEco() {
 export function useWps() {
   return useQuery({
     queryKey: queryKeys.wifiWps,
-    queryFn: () => api("/api/wifi/wps", wpsViewSchema),
+    queryFn: ({ signal }) => api("/api/wifi/wps", wpsViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,

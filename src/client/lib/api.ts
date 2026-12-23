@@ -18,14 +18,15 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
-type Init = { method?: "GET" | "POST" | "PUT"; body?: unknown };
+// `signal`: a query passes its own, so leaving a screen cancels its request.
+type Init = { method?: "GET" | "POST" | "PUT"; body?: unknown; signal?: AbortSignal };
 
 // Fetch + parse with a shared Zod schema. Non-GET requests always carry the
 // CSRF header. A 401 anywhere except the login call goes to /login.
 export async function api<S extends z.ZodType>(
   path: string,
   schema: S,
-  { method = "GET", body }: Init = {},
+  { method = "GET", body, signal }: Init = {},
 ): Promise<z.infer<S>> {
   const headers: Record<string, string> = {};
   if (method !== "GET") headers[CSRF_HEADER] = "1";
@@ -33,6 +34,7 @@ export async function api<S extends z.ZodType>(
   const res = await fetch(path, {
     method,
     headers,
+    signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json: unknown = await res.json().catch(() => undefined);

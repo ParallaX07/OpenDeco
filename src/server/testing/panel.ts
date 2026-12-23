@@ -42,9 +42,10 @@ export async function login(app: App, password = PANEL_PASSWORD): Promise<string
 }
 
 export function authed(app: App, cookie: string) {
-  return (path: string, init: { method?: string; body?: unknown } = {}) =>
+  return (path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}) =>
     app.request(path, {
       method: init.method ?? "GET",
+      signal: init.signal,
       headers: { cookie, ...csrf, "content-type": "application/json" },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });

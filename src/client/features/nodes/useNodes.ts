@@ -24,15 +24,19 @@ const common = {
 export const useNodes = () =>
   useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: () => api("/api/nodes", nodesViewSchema),
+    queryFn: ({ signal }) => api("/api/nodes", nodesViewSchema, { signal }),
     ...common,
   });
 export const useLed = () =>
-  useQuery({ queryKey: queryKeys.led, queryFn: () => api("/api/led", ledViewSchema), ...common });
+  useQuery({
+    queryKey: queryKeys.led,
+    queryFn: ({ signal }) => api("/api/led", ledViewSchema, { signal }),
+    ...common,
+  });
 export const useRebootSchedule = () =>
   useQuery({
     queryKey: queryKeys.rebootSchedule,
-    queryFn: () => api("/api/reboot-schedule", rebootScheduleViewSchema),
+    queryFn: ({ signal }) => api("/api/reboot-schedule", rebootScheduleViewSchema, { signal }),
     ...common,
   });
 

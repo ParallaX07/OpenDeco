@@ -45,7 +45,7 @@ export type Measured = { down: number | null; up: number | null };
 const useQos = () =>
   useQuery({
     queryKey: queryKeys.qos,
-    queryFn: () => api("/api/qos", qosViewSchema),
+    queryFn: ({ signal }) => api("/api/qos", qosViewSchema, { signal }),
     refetchInterval: NETWORK_POLL_MS,
     placeholderData: keepPreviousData,
     retry: false,

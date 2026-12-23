@@ -9,6 +9,7 @@ import { EXPECTED_FIRMWARE, REGISTRY, type RegistryEntry } from "./registry.ts";
 import { mintGateTicket } from "./ticket.ts";
 import {
   DecoSession,
+  RequestQueue,
   HOST_KEY_SETTING,
   SessionUnavailableError,
   type DecoLink,
@@ -547,5 +548,22 @@ describe("the app takes the session during login", () => {
     });
     await expect(session.read(OP_CLIENTS)).rejects.toBeInstanceOf(DeviceByeError);
     expect(session.status().state).not.toBe("app_holds_session");
+  });
+});
+
+describe("RequestQueue", () => {
+  it("goes on after a task that throws before returning a promise", async () => {
+    const queue = new RequestQueue();
+    const boom = () => {
+      throw new Error("boom");
+    };
+    const first = queue.serial(boom, { rank: 1 });
+    const screen = queue.serial(async () => "screen", { rank: 1 });
+    const other = queue.serial(boom);
+    const last = queue.serial(async () => "write path");
+    await expect(first).rejects.toThrow("boom");
+    await expect(other).rejects.toThrow("boom");
+    expect(await screen).toBe("screen");
+    expect(await last).toBe("write path");
   });
 });

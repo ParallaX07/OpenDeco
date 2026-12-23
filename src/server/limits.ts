@@ -41,6 +41,11 @@ const values = {
   // what is shown (with its time) is still roughly the network. Never applies to writes,
   // and not while one is unsettled.
   staleServeMaxMs: 10 * MINUTE,
+  // The visible screen's reads are sent before older queued ones (the Deco answers one at a
+  // time, 0.4-4 s each). A screen read that has waited this long goes next anyway.
+  // ceiling: 15 s, about one screenful of reads on the M4 (Overview's 5 fast reads took 13 s);
+  // raise it if a new screen still waits behind the one before it.
+  screenReadMaxWaitMs: 15 * SECOND,
   // A feature read slower than this (queue wait + login + reply) is logged with
   // its time, to find what makes a screen slow. Logging only, no behaviour.
   slowReadLogMs: 1 * SECOND,

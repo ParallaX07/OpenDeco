@@ -23,25 +23,25 @@ const common = {
 export const useIpv4 = () =>
   useQuery({
     queryKey: queryKeys.ipv4,
-    queryFn: () => api("/api/ipv4", ipv4ViewSchema),
+    queryFn: ({ signal }) => api("/api/ipv4", ipv4ViewSchema, { signal }),
     ...common,
   });
 export const useMacClone = () =>
   useQuery({
     queryKey: queryKeys.macClone,
-    queryFn: () => api("/api/mac-clone", macCloneViewSchema),
+    queryFn: ({ signal }) => api("/api/mac-clone", macCloneViewSchema, { signal }),
     ...common,
   });
 export const useWanPort = () =>
   useQuery({
     queryKey: queryKeys.wanPort,
-    queryFn: () => api("/api/wan-port", wanPortViewSchema),
+    queryFn: ({ signal }) => api("/api/wan-port", wanPortViewSchema, { signal }),
     ...common,
   });
 export const useIptv = () =>
   useQuery({
     queryKey: queryKeys.iptv,
-    queryFn: () => api("/api/iptv", iptvViewSchema),
+    queryFn: ({ signal }) => api("/api/iptv", iptvViewSchema, { signal }),
     ...common,
   });
 

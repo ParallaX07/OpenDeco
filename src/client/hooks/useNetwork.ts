@@ -14,7 +14,7 @@ const common = {
 export function useOverview() {
   return useQuery({
     queryKey: queryKeys.overview,
-    queryFn: () => api("/api/overview", overviewViewSchema),
+    queryFn: ({ signal }) => api("/api/overview", overviewViewSchema, { signal }),
     ...common,
   });
 }
@@ -22,7 +22,7 @@ export function useOverview() {
 export function useClients() {
   return useQuery({
     queryKey: queryKeys.clients,
-    queryFn: () => api("/api/clients", clientsViewSchema),
+    queryFn: ({ signal }) => api("/api/clients", clientsViewSchema, { signal }),
     ...common,
   });
 }

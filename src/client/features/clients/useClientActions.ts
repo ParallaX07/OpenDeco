@@ -23,7 +23,8 @@ const common = {
 export function useClientDetail(mac: string) {
   return useQuery({
     queryKey: queryKeys.clientDetail(mac),
-    queryFn: () => api(`/api/clients/${encodeURIComponent(mac)}`, clientDetailViewSchema),
+    queryFn: ({ signal }) =>
+      api(`/api/clients/${encodeURIComponent(mac)}`, clientDetailViewSchema, { signal }),
     ...common,
     // Never show the previous device's detail while this one loads.
     placeholderData: undefined,
@@ -33,7 +34,7 @@ export function useClientDetail(mac: string) {
 export function useBlocked() {
   return useQuery({
     queryKey: queryKeys.blocked,
-    queryFn: () => api("/api/blocked", blockedViewSchema),
+    queryFn: ({ signal }) => api("/api/blocked", blockedViewSchema, { signal }),
     ...common,
   });
 }
@@ -41,7 +42,7 @@ export function useBlocked() {
 export function useReservations() {
   return useQuery({
     queryKey: queryKeys.reservations,
-    queryFn: () => api("/api/reservations", reservationViewSchema),
+    queryFn: ({ signal }) => api("/api/reservations", reservationViewSchema, { signal }),
     ...common,
   });
 }

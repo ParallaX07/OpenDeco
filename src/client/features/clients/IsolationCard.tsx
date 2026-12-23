@@ -24,7 +24,7 @@ import { useClearOffline, useGlobalIsolation, useSetIsolation } from "./useClien
 export function useClientIsolation() {
   return useQuery({
     queryKey: queryKeys.clientIsolation,
-    queryFn: () => api("/api/client-isolation", clientIsolationViewSchema),
+    queryFn: ({ signal }) => api("/api/client-isolation", clientIsolationViewSchema, { signal }),
     retry: false,
   });
 }

@@ -6,7 +6,14 @@ import type { Health } from "../shared/schemas/health.ts";
 import type { Db } from "./db/client.ts";
 import type { RouterPort } from "./deco/port.ts";
 import { mountAuth } from "./auth/panelAuth.ts";
-import { createReads, unsettledWrites, type Reads, type ReadsPort } from "./features/reads.ts";
+import {
+  createReads,
+  inRequest,
+  outsideRequest,
+  unsettledWrites,
+  type Reads,
+  type ReadsPort,
+} from "./features/reads.ts";
 import type { HostSource } from "./features/clients/guard.ts";
 import { mountIpv6Routes } from "./features/ipv6/routes.ts";
 import { mountWanRoutes } from "./features/wan/routes.ts";
@@ -100,6 +107,10 @@ export function createApp(env: Env, options: AppOptions = {}) {
     c.header("Cache-Control", "no-store");
   });
 
+  // Which request a screen's reads are for, so the newest go first and abandoned ones are
+  // dropped (features/reads.ts).
+  app.use("/api/*", (c, next) => inRequest(c.req.raw.signal, next));
+
   // Never put error details in the response; they go to the redacted log.
   app.onError((err, c) => {
     log.error("unhandled error", c.req.method, c.req.path, err);
@@ -145,7 +156,10 @@ export function createApp(env: Env, options: AppOptions = {}) {
       now,
     });
     if (options.speedtest) mountSpeedTestRoutes(app, options.speedtest);
-    const submit = options.gate?.submit?.bind(options.gate);
+    const gateSubmit = options.gate?.submit?.bind(options.gate);
+    // A job belongs to no request (features/reads.ts).
+    const submit: typeof gateSubmit =
+      gateSubmit && ((spec) => outsideRequest(() => gateSubmit(spec)));
     mountClientRoutes(app, {
       reads,
       db,
@@ -258,7 +272,7 @@ export function createApp(env: Env, options: AppOptions = {}) {
         let done;
         if (action === "keep") {
           try {
-            done = await gate.keepChanges(job.id);
+            done = await outsideRequest(() => gate.keepChanges!(job.id));
           } catch (err) {
             // The latest connectivity check has not passed, or a LAN change is not settled: never kept.
             if (
@@ -275,10 +289,9 @@ export function createApp(env: Env, options: AppOptions = {}) {
           const body = revertRequestSchema.safeParse(await c.req.json().catch(() => ({})));
           if (!body.success) return c.json({ error: "invalid request" }, 400);
           try {
-            done = await gate.revertChanges(job.id, {
-              confirm: body.data.confirm,
-              pressed: true,
-            });
+            done = await outsideRequest(() =>
+              gate.revertChanges!(job.id, { confirm: body.data.confirm, pressed: true }),
+            );
           } catch (err) {
             // Reverting would turn IPv6 back on and the word was not typed.
             if (err instanceof GateRefusedError && err.reason === "unconfirmed") {
