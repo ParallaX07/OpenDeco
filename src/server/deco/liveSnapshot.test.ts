@@ -128,6 +128,14 @@ describe("live:snapshot (against the fake Deco)", () => {
         "summary.json",
       ].toSorted(),
     );
+    // Each read is timed and sized (sizes only), and the cycle totals are printed.
+    for (const e of reads) {
+      const t = result.summary!.timings[e.name];
+      expect(t?.ms, e.name).toBeGreaterThanOrEqual(0);
+      expect(t?.bytes, e.name).toBeGreaterThan(0);
+    }
+    expect(lines.some((l) => l.startsWith("fast reads: "))).toBe(true);
+    expect(lines.some((l) => l.startsWith(`all reads: ${reads.length} reads`))).toBe(true);
     // The link is closed before the script ends: the Deco app can log in.
     await expect.poll(() => fake.openConnections()).toBe(0);
     expect(lines.at(-1)).toBe("session released");

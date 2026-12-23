@@ -36,6 +36,7 @@ import {
 } from "../../src/server/deco/transport.ts";
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
+import { FAST_READS } from "../../src/server/features/reads.ts";
 import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
 
@@ -55,6 +56,9 @@ export type SnapshotSummary = {
   entries: Record<string, SnapshotOutcome>;
   // Set when the run stopped before every read was tried.
   stoppedBecause: string | null;
+  // name -> wall time of the read (queue gap included; the first one includes the login) and
+  // the size of the answer as JSON (0 when it failed). Sizes only, never contents.
+  timings: Record<string, { ms: number; bytes: number }>;
 };
 
 export type SnapshotDeps = {
@@ -134,6 +138,7 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     counts: { answered: 0, absent: 0, rejected: 0, error: 0 },
     entries: {},
     stoppedBecause: null,
+    timings: {},
   };
   const exports: [string, unknown][] = [];
 
@@ -141,8 +146,13 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
     for (const entry of reads) {
       const file = `0x${entry.opcode.toString(16).padStart(4, "0")}_${entry.name}.json`;
       let outcome: SnapshotOutcome = "answered";
+      const readStart = now();
       try {
         const result = await port.read(entry.name);
+        summary.timings[entry.name] = {
+          ms: now() - readStart,
+          bytes: Buffer.byteLength(JSON.stringify(result) ?? ""),
+        };
         snapshotsRepo.insert(deps.db, {
           opcode: entry.opcode,
           name: entry.name,
@@ -157,6 +167,7 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
           summary.stoppedBecause = "the Deco rejected the login";
           break;
         }
+        summary.timings[entry.name] = { ms: now() - readStart, bytes: 0 };
         if (err instanceof NotImplementedError) outcome = "absent";
         else if (isRejection(err)) outcome = "rejected";
         else outcome = "error";
@@ -203,6 +214,20 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
       .map(([n]) => n);
     if (names.length) print(`${outcome}: ${names.join(", ")}`);
   }
+  const cycle = (pick: (name: string) => boolean) => {
+    const t = Object.entries(summary.timings).filter(([n]) => pick(n));
+    return {
+      reads: t.length,
+      ms: t.reduce((a, [, v]) => a + v.ms, 0),
+      bytes: t.reduce((a, [, v]) => a + v.bytes, 0),
+    };
+  };
+  const fast = cycle((n) => FAST_READS.has(n));
+  const all = cycle(() => true);
+  print(`fast reads: ${fast.reads} reads, ${fast.ms} ms, ${fast.bytes} bytes`);
+  print(
+    `all reads: ${all.reads} reads, ${all.ms} ms, ${all.bytes} bytes (first read includes login)`,
+  );
   if (exports.length > 0) print(`redacted export: ${dir}`);
   if (summary.stoppedBecause) print(`stopped early: ${summary.stoppedBecause}`);
   print("session released");
