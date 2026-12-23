@@ -10,10 +10,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
 import type { Db } from "./db/client.ts";
+import * as schema from "./db/schema.ts";
+import { policyRepo } from "./gate/policy.ts";
+import { stripPasswords, stripSnapshotSecrets } from "./gate/snapshotSecrets.ts";
 import { limits } from "./limits.ts";
 import { log } from "./log.ts";
 import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
+import { writeJobsRepo } from "./repos/writeJobsRepo.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 // Local date of the server's TZ.
@@ -39,12 +45,31 @@ function snapshotJson(db: Db, now: Date): string {
         opcode,
         readAt: new Date(readAt).toISOString(),
         firmware,
-        result: json,
+        // No passwords (Wi-Fi, PPPoE) in the readable export; the .sqlite copy keeps them.
+        result: stripPasswords(stripSnapshotSecrets(json)),
       })),
     },
     null,
     2,
   );
+}
+
+// A restored database is an old state: it may predate a writes-stopped flag or a login
+// lock. So the copy (never the live database) starts with writes stopped.
+function stopWritesIn(file: string, now: Date): void {
+  const sqlite = new Database(file);
+  try {
+    const copy: Db = drizzle(sqlite, { schema });
+    const earlier = policyRepo.stopped(copy);
+    const why = `restored from the backup of ${day(now)}: check the Deco's settings, then clear the stop`;
+    policyRepo.stop(copy, {
+      reason: earlier ? `${why} (stopped then already: ${earlier.reason})` : why,
+      jobId: writeJobsRepo.latestId(copy),
+      at: now.getTime(),
+    });
+  } finally {
+    sqlite.close();
+  }
 }
 
 // Keeps the newest backupKeep of each kind. Other files in the folder are left alone.
@@ -73,6 +98,7 @@ export async function runBackup(db: Db, dir: string, now = new Date()): Promise<
     // The .sqlite goes last: its presence is what says today's backup is done.
     await db.$client.backup(sqliteTmp);
     chmodSync(sqliteTmp, 0o600);
+    stopWritesIn(sqliteTmp, now);
     renameSync(sqliteTmp, sqlite);
     prune(dir);
     log.info("backup written", sqlite);

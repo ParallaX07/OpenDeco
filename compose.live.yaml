@@ -1,0 +1,7 @@
+# Live override: the panel talks to the real Deco. Every `up` of a live panel needs
+# both files (see README.md):
+#   docker compose -f compose.yaml -f compose.live.yaml up -d
+services:
+  deco-panel:
+    environment:
+      DECO_MODE: live

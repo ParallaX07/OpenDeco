@@ -44,7 +44,7 @@ You need Docker with Compose, on a machine on the same LAN as the Deco (on Ether
    | `SESSION_SECRET` | a random string, e.g. `openssl rand -base64 32` |
    | `HOST` | this machine's LAN IP. The panel refuses to start on `0.0.0.0` or `::` |
    | `TZ` | your time zone (IANA name). Panel schedules run on this clock; without it they use UTC |
-   | `DECO_MODE` | leave it at `fake` |
+   | `DECO_MODE` | leave it at `fake`; compose ignores it (see [Going live](#going-live)) |
 
 4. Start it:
 
@@ -58,13 +58,13 @@ You need Docker with Compose, on a machine on the same LAN as the Deco (on Ether
 
 Out of the box the panel runs against a built-in fake Deco, so you can try it without touching your network.
 
-When you are ready for the real one, set `DECO_MODE` on the command line, never in `.env`:
+When you are ready for the real one, add the live override file:
 
 ```bash
-DECO_MODE=live docker compose up -d
+docker compose -f compose.yaml -f compose.live.yaml up -d
 ```
 
-The container keeps that setting across restarts and reboots. Any later `docker compose up` must include `DECO_MODE=live` again, or the new container goes back to the fake Deco. `docker compose logs deco-panel` shows `mode=live` or `mode=fake` on the start line. Compose would also take `DECO_MODE=live` from `.env`, so keep it out of that file.
+The container keeps that setting across restarts and reboots. Every later `up`, including an update or a settings change, must name both files. Without `compose.live.yaml` the new container comes up on the fake Deco: harmless, but it shows no real data. `docker compose logs deco-panel` shows `mode=live` or `mode=fake` on the start line. `DECO_MODE` in `.env` does not change the container's mode; keep it at `fake`.
 
 Before the first live change, do the steps in [Before the first live write](docs/safety.md#before-the-first-live-write-phase-3-do-once).
 
@@ -76,14 +76,14 @@ The Deco allows one admin session at a time. Use **Release for the app** in the 
 
 ## Turning changes on
 
-The panel is read-only until you enable areas in `DECO_WRITES` in `.env`, a comma-separated list such as `led,clients`. The available names, and those the panel still refuses, are listed in [.env.example](.env.example). Enable one area at a time, then run `docker compose up -d` (with `DECO_MODE=live` if you are live).
+The panel is read-only until you enable areas in `DECO_WRITES` in `.env`, a comma-separated list such as `led,clients`. The available names, and those the panel still refuses, are listed in [.env.example](.env.example). Enable one area at a time, then run `docker compose up -d` (if you are live, `docker compose -f compose.yaml -f compose.live.yaml up -d`).
 
 ## Update
 
 ```bash
 git pull
-docker compose up -d --build            # fake Deco
-DECO_MODE=live docker compose up -d --build   # live
+docker compose up -d --build                                              # fake Deco
+docker compose -f compose.yaml -f compose.live.yaml up -d --build         # live
 ```
 
 If the Deco's firmware changes, the panel becomes read-only. It stays that way until the new firmware has been probed, [docs/capabilities.md](docs/capabilities.md) updated and a panel version that expects it installed.
@@ -99,7 +99,7 @@ Every night, and at start if today's backup is missing, the panel writes two fil
 - `deco-panel-YYYY-MM-DD.sqlite`: a copy of the panel's database (SQLite online backup).
 - `snapshot-YYYY-MM-DD.json`: the latest settings read from the router, as a reference.
 
-Both contain Wi-Fi passwords, like the database itself, so keep the volume private. To copy them off the machine:
+The `.sqlite` copy contains your Wi-Fi passwords (and may hold other secrets), like the database itself, so keep the volume private. The JSON file has the passwords removed. To copy them off the machine:
 
 ```bash
 docker compose cp deco-panel:/data/backups ./backups
@@ -111,10 +111,10 @@ To restore the database of a live panel (the fake one is `/data/deco-panel.fake.
 docker compose stop
 docker compose run --rm --no-deps deco-panel sh -c \
   'cp /data/backups/deco-panel-YYYY-MM-DD.sqlite /data/deco-panel.db && rm -f /data/deco-panel.db-wal /data/deco-panel.db-shm'
-DECO_MODE=live docker compose up -d
+docker compose -f compose.yaml -f compose.live.yaml up -d
 ```
 
-Restoring also brings back that day's login lock and writes-stopped state, or removes newer ones. Don't use a restore to get around either.
+A restored panel starts with writes stopped, because the settings, a newer stop or a newer login lock may have changed since that night. The login lock and any unfinished write jobs of that night come back too, and newer ones are gone. Check the Deco's settings (in the panel or the Deco app) before you clear the stop. Don't use a restore to get around a lock or a stop.
 
 The JSON file is for re-entering settings by hand, in the panel or the Deco app. The panel never sends it to the router.
 
@@ -141,6 +141,10 @@ vp run build:server
 vp run start            # built server
 vp run db:generate      # new migration
 ```
+
+### Live scripts
+
+The `vp run live:*` scripts talk to the real Deco. The Deco allows one admin session, and a script only sees a panel on the machine it runs on, at `HOST:PORT`. It cannot see a container elsewhere, so run `docker compose stop` on the server machine before any `vp run live:*` from another machine.
 
 ## Licence and credits
 

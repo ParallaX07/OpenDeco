@@ -39,6 +39,7 @@ import { redact, registerSecrets } from "../../src/server/log.ts";
 import { FAST_READS } from "../../src/server/features/reads.ts";
 import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 
 export const LOCK_MESSAGE =
   "The Deco rejected the login. Logins are now locked and nothing was retried. " +
@@ -74,6 +75,8 @@ export type SnapshotDeps = {
   outRoot?: string;
   now?: () => number;
   print?: (line: string) => void;
+  // Is a panel server answering on this host? Tests replace it.
+  panelRunning?: () => Promise<boolean>;
 };
 
 export type SnapshotResult = {
@@ -108,6 +111,12 @@ export async function runSnapshot(deps: SnapshotDeps): Promise<SnapshotResult> {
   );
   if (unknown.length > 0) {
     print(`--only names no m4-read registry read: ${unknown.join(", ")}. Nothing was sent.`);
+    return { exitCode: 2, summary: null, dir: null };
+  }
+
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) {
+    print(`Refusing to run: ${busy}`);
     return { exitCode: 2, summary: null, dir: null };
   }
 

@@ -38,6 +38,7 @@ import {
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { Redactor } from "../fixtures/redact.ts";
+import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { LOCK_MESSAGE, isRejection, type SnapshotOutcome } from "./snapshot.ts";
 
 export const SWEEP_READS = REGISTRY.filter(
@@ -64,6 +65,8 @@ export type SweepDeps = {
   outRoot?: string;
   now?: () => number;
   print?: (line: string) => void;
+  // Is a panel server answering on this host? Tests replace it.
+  panelRunning?: () => Promise<boolean>;
 };
 
 export type SweepResult = {
@@ -101,6 +104,12 @@ export async function runSweep(deps: SweepDeps): Promise<SweepResult> {
       `--only is required and takes a comma-separated list of: ${SWEEP_READS.map((e) => e.name).join(", ")}. ` +
         "Nothing was sent.",
     );
+    return refused();
+  }
+
+  const busy = await liveDbRefusal(deps.db, deps.panelRunning ?? panelServerProbe(deps.env));
+  if (busy) {
+    print(`Refusing to run: ${busy}`);
     return refused();
   }
 

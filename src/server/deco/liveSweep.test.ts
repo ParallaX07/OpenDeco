@@ -123,6 +123,7 @@ const run = (over: Partial<SweepDeps> = {}) =>
     print: (line) => lines.push(line),
     makeSession: (extra) => session(extra),
     only: ALL,
+    panelRunning: async () => false,
     ...over,
   });
 
@@ -164,6 +165,13 @@ describe("live:sweep (against the fake Deco)", () => {
     expect(readdirSync(result.dir!)).toHaveLength(3);
     await expect.poll(() => fake.openConnections()).toBe(0);
     expect(lines.at(-1)).toBe("session released");
+  });
+
+  it("refuses while a panel server answers, before any contact with the Deco", async () => {
+    const result = await run({ panelRunning: async () => true });
+    expect(result.exitCode).toBe(2);
+    expect(lines.join("\n")).toMatch(/panel server is running/);
+    expect(fake.stats).toMatchObject({ connections: 0, tdpRequests: 0 });
   });
 
   it("stops before any unverified read on another firmware", async () => {

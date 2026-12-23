@@ -14,6 +14,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { nextBackupAt, runBackup, startBackups } from "./backup.ts";
 import { makeTempDb } from "./db/testDb.ts";
+import { policyRepo } from "./gate/policy.ts";
 import { log } from "./log.ts";
 import { snapshotsRepo } from "./repos/snapshotsRepo.ts";
 
@@ -72,6 +73,30 @@ describe("runBackup", () => {
     });
     expect(text).not.toMatch(/deco-secret-value|session-secret-value|panel-hash-value/);
     vi.unstubAllEnvs();
+  });
+
+  it("leaves passwords out of the JSON and stops writes in the copy only", async () => {
+    snapshotsRepo.insert(t.db, {
+      opcode: 0x4009,
+      name: "WIRELESS_GET",
+      json: { band2_4: { host: { ssid: "aG9tZQ==", password: "d2lmaS1zZWNyZXQ=" } } },
+      readAt: 1,
+      firmware: "1.8.2",
+    });
+    await runBackup(t.db, dir, now);
+
+    const text = readFileSync(join(dir, "snapshot-2026-12-07.json"), "utf8");
+    expect(text).toContain("aG9tZQ==");
+    expect(text).not.toMatch(/password|d2lmaS1zZWNyZXQ/);
+
+    const copy = new Database(join(dir, "deco-panel-2026-12-07.sqlite"), { readonly: true });
+    const row = (sql: string) => (copy.prepare(sql).get() as { v: string }).v;
+    expect(row("SELECT json AS v FROM snapshots")).toContain("d2lmaS1zZWNyZXQ=");
+    expect(row("SELECT value AS v FROM app_settings WHERE key = 'gate.writesStopped'")).toContain(
+      "restored from the backup of 2026-12-07",
+    );
+    copy.close();
+    expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
   it("keeps the newest 14 of each kind and leaves other files", async () => {

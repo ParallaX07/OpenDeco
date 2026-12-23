@@ -54,6 +54,7 @@ afterEach(() => {
 
 const run = (over: { password?: string; only?: string[]; wrap?: (s: DecoSession) => void } = {}) =>
   runSnapshot({
+    panelRunning: async () => false,
     only: over.only,
     env: LIVE,
     db: t.db,
@@ -73,8 +74,25 @@ const run = (over: { password?: string; only?: string[]; wrap?: (s: DecoSession)
   });
 
 describe("live:snapshot (against the fake Deco)", () => {
+  it("refuses while a panel server answers, before any contact with the Deco", async () => {
+    const result = await runSnapshot({
+      env: LIVE,
+      db: t.db,
+      outRoot: out,
+      print: (line) => lines.push(line),
+      panelRunning: async () => true,
+      makeSession: () => {
+        throw new Error("must not build a session");
+      },
+    });
+    expect(result.exitCode).toBe(2);
+    expect(lines.join("\n")).toMatch(/panel server is running/);
+    expect(fake.stats.tdpRequests).toBe(0);
+  });
+
   it("refuses to run unless DECO_MODE is live, and touches nothing", async () => {
     const result = await runSnapshot({
+      panelRunning: async () => false,
       env: parseEnv({ DECO_MODE: "fake" }),
       db: t.db,
       outRoot: out,
@@ -177,6 +195,7 @@ describe("live:snapshot (against the fake Deco)", () => {
           discover: (host) => discover(host, { port: raw.tdpPort, timeoutMs: 1_000 }),
         });
       const result = await runSnapshot({
+        panelRunning: async () => false,
         env: LIVE,
         db: t.db,
         outRoot: out,
@@ -251,6 +270,7 @@ describe("live:snapshot (against the fake Deco)", () => {
       return original(opcode);
     };
     const result = await runSnapshot({
+      panelRunning: async () => false,
       env: LIVE,
       db: t.db,
       outRoot: out,
@@ -294,6 +314,7 @@ describe("live:snapshot (against the fake Deco)", () => {
 
   it("--only reads just the named registered reads, and refuses unknown names before any login", async () => {
     const result = await runSnapshot({
+      panelRunning: async () => false,
       env: LIVE,
       db: t.db,
       outRoot: out,
@@ -319,6 +340,7 @@ describe("live:snapshot (against the fake Deco)", () => {
     ]);
 
     const bad = await runSnapshot({
+      panelRunning: async () => false,
       env: LIVE,
       db: t.db,
       outRoot: out,
