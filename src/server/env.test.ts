@@ -32,6 +32,21 @@ describe("DECO_WRITES", () => {
   });
 });
 
+describe("HOST", () => {
+  it("refuses a wildcard in production", () => {
+    for (const HOST of [undefined, "", "0.0.0.0", "::", "[::]"]) {
+      expect(() => parseEnv({ NODE_ENV: "production", HOST })).toThrow(/HOST: .*LAN IP/);
+    }
+  });
+  it("accepts a LAN IP in production", () => {
+    expect(parseEnv({ NODE_ENV: "production", HOST: "192.168.68.20" }).HOST).toBe("192.168.68.20");
+  });
+  it("keeps the 0.0.0.0 default outside production", () => {
+    expect(parseEnv({}).HOST).toBe("0.0.0.0");
+    expect(parseEnv({ NODE_ENV: "test", HOST: "0.0.0.0" }).HOST).toBe("0.0.0.0");
+  });
+});
+
 describe("PORT", () => {
   it("defaults to 47780, not the commonly taken 8080", () => {
     expect(parseEnv({}).PORT).toBe(47780);

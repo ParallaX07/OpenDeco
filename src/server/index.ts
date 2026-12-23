@@ -1,5 +1,7 @@
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { startBackups } from "./backup.ts";
 import { dbFileFor, openDb } from "./db/client.ts";
 import { loadDotEnv, parseEnv } from "./env.ts";
 import { limits } from "./limits.ts";
@@ -18,10 +20,6 @@ process.on("uncaughtException", (err) => {
 process.on("unhandledRejection", (reason) => {
   log.error("unhandled rejection", reason);
 });
-
-if (env.HOST === "0.0.0.0" && process.env.NODE_ENV === "production") {
-  log.warn("HOST is 0.0.0.0, so the panel listens on every interface; set HOST to the LAN IP");
-}
 
 const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor(env.DECO_MODE));
 
@@ -44,10 +42,15 @@ function sweep(): void {
 sweep();
 setInterval(sweep, limits.retentionSweepMs).unref();
 
+// Fake-mode backups go in their own folder so they never push out live copies.
+const backupDir = join(env.DATA_DIR, "backups", ...(env.DECO_MODE === "fake" ? ["fake"] : []));
+const stopBackups = startBackups(db, backupDir);
+
 const wiring = await createWiring(env, db);
 // Let go of the Deco's one admin session on the way out.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
+    stopBackups();
     void wiring.close().finally(() => process.exit(0));
   });
 }

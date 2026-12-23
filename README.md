@@ -1,0 +1,147 @@
+# Deco Panel
+
+An unofficial local control panel for a TP-Link Deco M4 mesh. It is a small server with a web app for phone and desktop browsers, whose screens follow the Deco app.
+
+- Not affiliated with, endorsed by or supported by TP-Link.
+- LAN only. It talks to the Deco over the same local protocol the Deco app uses and never calls TP-Link's cloud.
+- Built and checked against a Deco M4, hardware v2, firmware 1.8.2.
+
+Read [docs/safety.md](docs/safety.md) before pointing it at a real Deco.
+
+## Install on server
+
+You need Docker with Compose, on a machine on the same LAN as the Deco (on Ethernet to the main Deco if you can).
+
+1. Clone this repository and copy the example settings:
+
+   ```bash
+   git clone <repository URL> deco-panel && cd deco-panel
+   cp .env.example .env
+   ```
+
+2. Make the hash of the panel's own login password (not your TP-Link password). With Vite+ installed:
+
+   ```bash
+   vp install
+   vp run hash-password
+   ```
+
+   With Docker only:
+
+   ```bash
+   docker build --target build -t deco-panel:tools .
+   docker run --rm -it --entrypoint vp deco-panel:tools run hash-password
+   ```
+
+3. Edit `.env`:
+
+   | Variable | Value |
+   |---|---|
+   | `DECO_HOST` | the main Deco's IP, e.g. `192.168.68.1` |
+   | `DECO_EMAIL` | the TP-Link ID that owns the Deco network |
+   | `DECO_PASSWORD` | its password, checked by the Deco itself. Put it in single quotes if it contains `$` or `#` |
+   | `PANEL_PASSWORD_HASH` | the line printed in step 2 |
+   | `SESSION_SECRET` | a random string, e.g. `openssl rand -base64 32` |
+   | `HOST` | this machine's LAN IP. The panel refuses to start on `0.0.0.0` or `::` |
+   | `TZ` | your time zone (IANA name). Panel schedules run on this clock; without it they use UTC |
+   | `DECO_MODE` | leave it at `fake` |
+
+4. Start it:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Then open `http://<LAN IP>:47780` (or your `PORT`).
+
+### Going live
+
+Out of the box the panel runs against a built-in fake Deco, so you can try it without touching your network.
+
+When you are ready for the real one, set `DECO_MODE` on the command line, never in `.env`:
+
+```bash
+DECO_MODE=live docker compose up -d
+```
+
+The container keeps that setting across restarts and reboots. Any later `docker compose up` must include `DECO_MODE=live` again, or the new container goes back to the fake Deco. `docker compose logs deco-panel` shows `mode=live` or `mode=fake` on the start line. Compose would also take `DECO_MODE=live` from `.env`, so keep it out of that file.
+
+Before the first live change, do the steps in [Before the first live write](docs/safety.md#before-the-first-live-write-phase-3-do-once).
+
+## First login
+
+Log in with the panel password. On its first connection the panel pins the Deco's SSH host key. If the Deco later presents a different key (a firmware update does this), the panel refuses to connect and asks you to accept the new key; accept only if you expected the change.
+
+The Deco allows one admin session at a time. Use **Release for the app** in the panel when you want to use the Deco app.
+
+## Turning changes on
+
+The panel is read-only until you enable areas in `DECO_WRITES` in `.env`, a comma-separated list such as `led,clients`. The available names, and those the panel still refuses, are listed in [.env.example](.env.example). Enable one area at a time, then run `docker compose up -d` (with `DECO_MODE=live` if you are live).
+
+## Update
+
+```bash
+git pull
+docker compose up -d --build            # fake Deco
+DECO_MODE=live docker compose up -d --build   # live
+```
+
+If the Deco's firmware changes, the panel becomes read-only. It stays that way until the new firmware has been probed, [docs/capabilities.md](docs/capabilities.md) updated and a panel version that expects it installed.
+
+## Add to Home screen (Android)
+
+In Chrome on your phone, open `http://<LAN IP>:47780`, then menu (⋮) → **Add to Home screen**. This is a browser shortcut, not an installed app: the panel is not a PWA and needs to be reachable on your LAN.
+
+## Backups
+
+Every night, and at start if today's backup is missing, the panel writes two files to `/data/backups` and keeps the newest 14 of each (a panel running the fake Deco writes to `/data/backups/fake` instead):
+
+- `deco-panel-YYYY-MM-DD.sqlite`: a copy of the panel's database (SQLite online backup).
+- `snapshot-YYYY-MM-DD.json`: the latest settings read from the router, as a reference.
+
+Both contain Wi-Fi passwords, like the database itself, so keep the volume private. To copy them off the machine:
+
+```bash
+docker compose cp deco-panel:/data/backups ./backups
+```
+
+To restore the database of a live panel (the fake one is `/data/deco-panel.fake.db`), replace the date and run:
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps deco-panel sh -c \
+  'cp /data/backups/deco-panel-YYYY-MM-DD.sqlite /data/deco-panel.db && rm -f /data/deco-panel.db-wal /data/deco-panel.db-shm'
+DECO_MODE=live docker compose up -d
+```
+
+Restoring also brings back that day's login lock and writes-stopped state, or removes newer ones. Don't use a restore to get around either.
+
+The JSON file is for re-entering settings by hand, in the panel or the Deco app. The panel never sends it to the router.
+
+## Recovery
+
+See the [Recovery runbook](docs/safety.md#recovery-runbook). The two you are most likely to meet:
+
+- **Login locked.** A rejected Deco login is never retried. Check the password in the Deco app, wait 15 minutes, then re-enter it in the panel.
+- **Deco app can't log in.** Press **Release for the app** in the panel.
+
+Keep the official Deco app installed and logged in: it is the fallback for everything.
+
+## Development
+
+Uses [Vite+](https://viteplus.dev) (`vp`) with pnpm; don't call `pnpm` or `npm` directly. Development and tests use the fake Deco.
+
+```bash
+vp install
+vp dev                  # web app and server
+vp check [--fix]        # format, lint, type check
+vp test [<filter>]
+vp build                # web app
+vp run build:server
+vp run start            # built server
+vp run db:generate      # new migration
+```
+
+## Licence and credits
+
+This project ports code and protocol knowledge from other open-source projects. See [NOTICE](NOTICE) and [docs/reuse.md](docs/reuse.md).

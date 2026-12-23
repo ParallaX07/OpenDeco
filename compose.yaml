@@ -1,6 +1,6 @@
 # Deco Panel on server. Host networking is required: TDP discovery is UDP
-# broadcast. Set HOST in .env to the LAN IP so the panel is not bound to every
-# interface, and PORT if 47780 is taken.
+# broadcast. Set HOST in .env to the LAN IP (the panel refuses to start on
+# every interface), and PORT if 47780 is taken. See README.md.
 services:
   deco-panel:
     build: .
@@ -16,9 +16,20 @@ services:
       DATA_DIR: /data
       MIGRATIONS_DIR: /app/drizzle
       CLIENT_DIR: /app/dist/client
+      # Fake Deco unless told otherwise: `DECO_MODE=live docker compose up -d`.
+      DECO_MODE: ${DECO_MODE:-fake}
     volumes:
       - deco-data:/data
     restart: unless-stopped
+    # Reaps the ping and tracepath children.
+    init: true
+    # Time to let go of the Deco's one admin session on stop.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 # Named volume: a missing ./data bind mount is created root-owned, which the
 # non-root node user cannot write to.

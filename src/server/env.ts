@@ -113,7 +113,7 @@ export const envSchema = z.object({
   DATA_DIR: z.string().trim().min(1).default("./data"),
   // Folder with the drizzle-kit migrations; copied next to the server in Docker.
   MIGRATIONS_DIR: z.string().trim().min(1).default("./drizzle"),
-  HOST: z.string().trim().min(1).default("0.0.0.0"),
+  HOST: z.string().trim().min(1, "is empty; set it to the panel host's LAN IP").default("0.0.0.0"),
   PORT: z.coerce.number().int().min(1).max(65535).default(47780),
   CLIENT_DIR: z.string().trim().min(1).default("dist/client"),
   // Secrets: optional until the features that need them land. Never log them
@@ -146,8 +146,16 @@ export const SECRET_KEYS = [
 
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
   const result = envSchema.safeParse(source);
-  if (result.success) return result.data;
-  const lines = result.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`);
+  const lines = result.success
+    ? []
+    : result.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`);
+  // Production binds to one interface only: any all-zero spelling (0.0.0.0, ::, [::]) is refused.
+  if (result.success && source.NODE_ENV === "production" && /^[0:.[\]]+$/.test(result.data.HOST)) {
+    lines.push(
+      `HOST: ${result.data.HOST} listens on every interface; set HOST to the panel host's LAN IP`,
+    );
+  }
+  if (result.success && lines.length === 0) return result.data;
   throw new Error(`Invalid environment:\n${lines.join("\n")}`);
 }
 
