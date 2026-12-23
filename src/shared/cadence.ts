@@ -148,8 +148,9 @@ export const ipv6AutoRevertNote = (ownAccount = false): string =>
 export const IPV6_AUTO_REVERT_NOTE = ipv6AutoRevertNote();
 
 // ceiling: the server answers an expired read with the old value and refreshes behind it, so
-// the client asks once more this long after. 3 s covers the 2 s Overview cycle measured on
-// the fake; raise it if live refreshes take longer and the stale label keeps showing.
-export const STALE_REFETCH_MS = 3000;
+// the client asks once more this long after. 15 s covers the five fast reads on the real M4
+// (13.3 s with the 400 ms gap, live snapshot 2026-12-23; the fake took 2 s). Lower it only if
+// a re-measured live fast cycle is shorter.
+export const STALE_REFETCH_MS = 15_000;
 // How long the stale label waits for that follow-up's reply.
 export const STALE_LABEL_GRACE_MS = STALE_REFETCH_MS + 1000;
