@@ -149,14 +149,25 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   const lines = result.success
     ? []
     : result.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`);
-  // Production binds to one interface only: any all-zero spelling (0.0.0.0, ::, [::]) is refused.
-  if (result.success && source.NODE_ENV === "production" && /^[0:.[\]]+$/.test(result.data.HOST)) {
+  // Production binds to one interface only: every wildcard spelling is refused.
+  if (result.success && source.NODE_ENV === "production" && isWildcard(result.data.HOST)) {
     lines.push(
       `HOST: ${result.data.HOST} listens on every interface; set HOST to the panel host's LAN IP`,
     );
   }
   if (result.success && lines.length === 0) return result.data;
   throw new Error(`Invalid environment:\n${lines.join("\n")}`);
+}
+
+// Any spelling of the all-zero address: "0", "0x0", "::", "[::ffff:0.0.0.0]"...
+function isWildcard(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  try {
+    const { hostname } = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
+    return ["0.0.0.0", "[::]", "[::ffff:0:0]"].includes(hostname);
+  } catch {
+    return false; // not an address: listen() fails on it
+  }
 }
 
 // Load ./.env into process.env without overriding real environment variables.

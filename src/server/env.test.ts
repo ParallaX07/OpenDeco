@@ -34,7 +34,9 @@ describe("DECO_WRITES", () => {
 
 describe("HOST", () => {
   it("refuses a wildcard in production", () => {
-    for (const HOST of [undefined, "", "0.0.0.0", "::", "[::]"]) {
+    const spellings = ["0.0.0.0", "::", "[::]", "0", "0x0", "0:0:0:0:0:0:0:0", "::0.0.0.0"];
+    const mapped = ["::ffff:0.0.0.0", "[::ffff:0.0.0.0]", "::FFFF:0:0"];
+    for (const HOST of [undefined, "", ...spellings, ...mapped]) {
       expect(() => parseEnv({ NODE_ENV: "production", HOST })).toThrow(/HOST: .*LAN IP/);
     }
   });
