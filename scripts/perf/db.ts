@@ -19,6 +19,7 @@ import { snapshotsRepo } from "../../src/server/repos/snapshotsRepo.ts";
 import { speedTestsRepo } from "../../src/server/repos/speedTestsRepo.ts";
 import { writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { percentile, ROOT, round, save } from "./lib.ts";
+import { fillSamples } from "./samples.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "deco-perf-db-"));
 const db = openDb(dir, join(ROOT, "drizzle"));
@@ -83,27 +84,7 @@ const pages = () => {
   return statSync(join(dir, DB_FILE)).size;
 };
 const before = pages();
-const rows = limits.diagHistoryRetentionMs / limits.diagHistoryIntervalMs;
-sqlite.transaction(() => {
-  for (let i = 0; i < rows; i++) {
-    diagSamplesRepo.insert(db, {
-      ts: now - i * limits.diagHistoryIntervalMs,
-      inetStatus: "online",
-      dialStatus: "connected",
-      linkStatus: "plugged",
-      decoMs: 3.2,
-      decoLoss: 0,
-      gatewayMs: 5.4,
-      gatewayLoss: 0,
-      dnsMs: 12.1,
-      dnsLoss: 0,
-      v4Ms: 21.7,
-      v4Loss: 0,
-      v6Ms: 24.3,
-      v6Loss: 0,
-    });
-  }
-})();
+const rows = fillSamples(db, now);
 const bytesPerSample = (pages() - before) / rows;
 const perDay = (24 * 60 * 60_000) / limits.diagHistoryIntervalMs;
 

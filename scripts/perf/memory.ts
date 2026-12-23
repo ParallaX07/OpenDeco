@@ -2,13 +2,13 @@
 // route was hit once, then under load. Linux only (/proc). vp run perf:memory
 import { readFileSync } from "node:fs";
 import { getRoutes, inProcessPanel } from "./app.ts";
-import { round, save, sleep, startPanel } from "./lib.ts";
+import { readFullHistory, round, save, sleep, startPanel } from "./lib.ts";
 
 const inside = await inProcessPanel();
 const routes = await getRoutes(inside);
 await inside.stop();
 
-const panel = await startPanel();
+const panel = await startPanel(undefined, {}, { history: true });
 const pid = panel.child.pid!;
 const rssMB = () =>
   Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
@@ -47,6 +47,7 @@ async function measure(seconds: number, load: number) {
 
 try {
   for (const p of routes) await hit(p);
+  await readFullHistory(panel);
   await sleep(30_000);
   const idle = await measure(60, 0);
   const load = await measure(30, 8);

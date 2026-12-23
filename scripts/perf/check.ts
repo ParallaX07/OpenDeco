@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { request, type IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { getRoutes, inProcessPanel } from "./app.ts";
-import { OUT, percentile, ROOT, round, sleep, startPanel } from "./lib.ts";
+import { OUT, percentile, readFullHistory, ROOT, round, sleep, startPanel } from "./lib.ts";
 
 // docs/performance.md "Budgets" is where these are set and amended.
 const BUDGET = {
@@ -56,7 +56,7 @@ const inside = await inProcessPanel();
 const routes = await getRoutes(inside);
 await inside.stop();
 
-const panel = await startPanel();
+const panel = await startPanel(undefined, {}, { history: true });
 // node:http, so the headers and the body arrive as sent.
 const get = (path: string) =>
   new Promise<{ ms: number; status: number; headers: IncomingHttpHeaders; body: string }>(
@@ -114,10 +114,14 @@ try {
   );
 
   if (process.platform === "linux") {
+    await readFullHistory(panel);
     await sleep(IDLE_SETTLE_MS);
     const status = readFileSync(`/proc/${panel.child.pid}/status`, "utf8");
     const rss = Number(/VmRSS:\s+(\d+)/.exec(status)![1]) / 1024;
-    check(rss <= BUDGET.idleRssMB, `idle RSS <= ${BUDGET.idleRssMB} MB: ${round(rss)} MB`);
+    check(
+      rss <= BUDGET.idleRssMB,
+      `idle RSS <= ${BUDGET.idleRssMB} MB (30 days of history loaded): ${round(rss)} MB`,
+    );
   } else console.log("skip idle RSS: needs /proc (Linux)");
 
   // What index.html loads before anything renders.

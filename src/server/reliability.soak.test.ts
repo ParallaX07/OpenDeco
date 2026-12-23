@@ -20,7 +20,7 @@ import { DEFAULT_BEHAVIOR, startFakeDeco, type FakeDeco } from "./deco/fake/inde
 import { getEntry } from "./deco/registry.ts";
 import { limits } from "./limits.ts";
 import { loginLockRepo } from "./repos/loginLockRepo.ts";
-import { writeJobsRepo } from "./repos/writeJobsRepo.ts";
+import { IN_FLIGHT, writeJobsRepo } from "./repos/writeJobsRepo.ts";
 import { overrideLimits } from "./testing/limits.ts";
 import { panelStack, rng } from "./testing/soak.ts";
 
@@ -47,6 +47,9 @@ let seen: { opcode: number; at: number; writing: boolean }[] = [];
 // A write job reads what it is about to change, every time: not a screen's polling.
 let writing = false;
 let disturbed: number[] = [];
+// Every LED_SET the fake received, tagged with the job the gate was running (writes are
+// serialized, so at most one) and whether that job had moved on to its restore.
+let ledSends: { jobId: number | undefined; restore: boolean }[] = [];
 // Armed for the next LED_SET itself (not the reads before it).
 let onWrite: "handled" | "unhandled" | undefined;
 
@@ -83,6 +86,7 @@ beforeEach(async () => {
   fake.resetStats();
   fake.resetState();
   seen = [];
+  ledSends = [];
   disturbed = [];
   onWrite = undefined;
   writing = false;
@@ -90,6 +94,11 @@ beforeEach(async () => {
     onRequest: (opcode) => {
       seen.push({ opcode, at: performance.now(), writing });
       if (opcode === OP_ALLOC) disturb();
+      if (opcode === OP_LED_SET) {
+        const running = writeJobsRepo.listByStates(t.db, IN_FLIGHT.slice(1));
+        const job = running.length === 1 ? running[0] : undefined;
+        ledSends.push({ jobId: job?.id, restore: job?.restoreAttempted ?? false });
+      }
       if (opcode === OP_LED_SET && onWrite) {
         fake.behavior.dropNextRequest = onWrite;
         onWrite = undefined;
@@ -198,14 +207,13 @@ async function clearStop() {
 
 const tally = { jobs: 0, done: 0, failed: 0, restored: 0, rejections: 0, outages: 0, faults: 0 };
 
-// Submits `n` LED changes at once, waits for the queue, and holds each job to its promise:
-// one terminal state, and one send (plus one restore when the gate says it made one).
+// Submits `n` LED changes at once, waits for the queue, and holds each job to one terminal
+// state. checkSends() holds each to its sends.
 async function writeLed(n: number) {
   const current = await view("/api/led");
   if (!current || !("mode" in current)) return;
   // The one switch run on the M4: Always On <-> Scheduled Off.
   const mode = current.mode === "on" ? "scheduled" : "on";
-  const sent = count(OP_LED_SET);
   writing = true;
   const replies = await Promise.all(
     Array.from({ length: n }, async () =>
@@ -225,9 +233,22 @@ async function writeLed(n: number) {
     tally[row.state as "done" | "failed" | "restored"]++;
   }
   tally.jobs += rows.length;
-  const writes = count(OP_LED_SET) - sent;
-  expect(writes).toBeLessThanOrEqual(rows.length + rows.filter((r) => r.restoreAttempted).length);
-  expect(writes).toBeGreaterThanOrEqual(rows.filter((r) => r.state === "done").length);
+}
+
+// Job by job: sent at most once (exactly once when done), plus at most one restore send and
+// only when that job attempted a restore. Never a send that belongs to no job.
+function checkSends() {
+  expect(ledSends.length).toBe(count(OP_LED_SET));
+  expect(ledSends.filter((s) => s.jobId === undefined)).toEqual([]);
+  for (const row of writeJobsRepo.listAfter(t.db, 0)) {
+    const mine = ledSends.filter((s) => s.jobId === row.id);
+    const forward = mine.filter((s) => !s.restore).length;
+    expect(forward, `job ${row.id} sends`).toBeLessThanOrEqual(1);
+    if (row.state === "done") expect(forward, `job ${row.id} done unsent`).toBe(1);
+    expect(mine.length - forward, `job ${row.id} restore sends`).toBeLessThanOrEqual(
+      row.restoreAttempted ? 1 : 0,
+    );
+  }
 }
 
 // Each read, on an undisturbed link, goes to the Deco no more than once per cache window, and no
@@ -359,6 +380,7 @@ describe("soak on the fault-injecting fake Deco", () => {
     expect((await status()).state).toBe("connected");
     for (const row of writeJobsRepo.listAfter(t.db, 0)) expect(TERMINAL).toContain(row.state);
     expect(writeJobsRepo.listRollbackPending(t.db)).toEqual([]);
+    checkSends();
     checkRate();
     expect(tally.jobs).toBeGreaterThan(0);
     console.info(

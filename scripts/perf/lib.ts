@@ -5,7 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { hashPassword } from "../../src/server/auth/password.ts";
+import { closeDb, dbFileFor, openDb } from "../../src/server/db/client.ts";
+import { limits } from "../../src/server/limits.ts";
 import { CSRF_HEADER } from "../../src/shared/schemas/auth.ts";
+import { fillSamples } from "./samples.ts";
 
 if (process.env.DECO_MODE === "live") {
   console.error("perf scripts run against the fake Deco only; unset DECO_MODE=live");
@@ -32,6 +35,8 @@ export type Panel = { base: string; cookie: string; child: ChildProcess; stop():
 export async function startPanel(
   port = 47799,
   extraEnv: Record<string, string> = {},
+  // Fill the Connection History table first, for realistic memory readings.
+  { history = false } = {},
 ): Promise<Panel> {
   const server = join(ROOT, "dist/server/index.mjs");
   if (!existsSync(server) || !existsSync(join(ROOT, "dist/client/index.html"))) {
@@ -39,6 +44,11 @@ export async function startPanel(
   }
   const dir = mkdtempSync(join(tmpdir(), "deco-perf-"));
   const password = "perf-panel-password";
+  if (history) {
+    const db = openDb(join(dir, "data"), join(ROOT, "drizzle"), dbFileFor("fake"));
+    fillSamples(db);
+    closeDb(db);
+  }
   // A temp cwd so no .env is loaded, and only these variables.
   const child = spawn(process.execPath, [server], {
     cwd: dir,
@@ -90,4 +100,19 @@ export async function startPanel(
     throw new Error(`panel login failed: ${res.status}`);
   }
   return { base, cookie, child, stop };
+}
+
+// Reads the whole retention window of Connection History, as opening the screen on
+// "30 days" does, which loads the server's mirror of the samples.
+export async function readFullHistory(panel: Panel): Promise<void> {
+  const to = Date.now();
+  const from = to - limits.diagHistoryRetentionMs;
+  const res = await fetch(`${panel.base}/api/diagnostics/history?from=${from}&to=${to}`, {
+    headers: { cookie: panel.cookie },
+  });
+  const body = (await res.json()) as { points?: unknown[] };
+  // Fewer than half the points means the table was not filled.
+  if (!res.ok || (body.points?.length ?? 0) < limits.diagHistoryMaxPoints / 2) {
+    throw new Error(`connection history: ${res.status}, ${body.points?.length ?? 0} points`);
+  }
 }
