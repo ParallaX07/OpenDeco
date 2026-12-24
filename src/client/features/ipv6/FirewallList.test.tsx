@@ -11,6 +11,7 @@ const view = (over: Partial<FirewallView> = {}): FirewallView => ({
   stale: false,
   ipv6Enabled: true,
   limit: 32,
+  canEdit: false,
   rules: [{ id: "7", ip: "2001:db8::10", port: 8080, protocol: "tcp", name: "web" }],
   read: { firewall_list: [] },
   ...over,
@@ -19,7 +20,15 @@ const view = (over: Partial<FirewallView> = {}): FirewallView => ({
 describe("FirewallList", () => {
   it("remove and add work while IPv6 is on and writes are on", () => {
     const onRemove = vi.fn();
-    render(<FirewallList view={view()} writesOn onAdd={() => {}} onRemove={onRemove} />);
+    render(
+      <FirewallList
+        view={view()}
+        writesOn
+        onAdd={() => {}}
+        onRemove={onRemove}
+        onEdit={() => {}}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Remove web" }));
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "7", name: "web" }));
     expect((screen.getByRole("button", { name: /Add a rule/ }) as HTMLButtonElement).disabled).toBe(
@@ -35,6 +44,7 @@ describe("FirewallList", () => {
         writesOn
         onAdd={() => {}}
         onRemove={onRemove}
+        onEdit={() => {}}
       />,
     );
     const remove = screen.getByRole("button", { name: "Remove web" }) as HTMLButtonElement;
@@ -48,10 +58,81 @@ describe("FirewallList", () => {
   });
 
   it("is read-only while the ipv6-firewall writes are off", () => {
-    render(<FirewallList view={view()} writesOn={false} onAdd={() => {}} onRemove={() => {}} />);
+    render(
+      <FirewallList
+        view={view()}
+        writesOn={false}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onEdit={() => {}}
+      />,
+    );
     expect((screen.getByRole("button", { name: "Remove web" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     expect(screen.getByTestId("firewall-reason").textContent).toContain("switched off");
+  });
+
+  it("names the device a rule points at, however the address is written", () => {
+    const clients = [{ name: "NAS", ip: "2001:db8::10", type: "computer" as const }];
+    const rules = [
+      { id: "1", ip: "2001:DB8:0:0::10", port: 53, protocol: "all", name: "dns" },
+      { id: "2", ip: "2001:db8::99", port: 22, protocol: "tcp", name: "ssh" },
+    ];
+    render(
+      <FirewallList
+        view={view({ rules })}
+        writesOn
+        clients={clients}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onEdit={() => {}}
+      />,
+    );
+    const text = screen.getByRole("region", { name: "Firewall Rules" }).textContent;
+    expect(text).toContain("NAS · All · port 53");
+    expect(text).toContain("sshTCP · port 22");
+  });
+
+  const list = (over: Partial<FirewallView>, writesOn = true, onEdit = vi.fn()) => {
+    render(
+      <FirewallList
+        view={view(over)}
+        writesOn={writesOn}
+        onAdd={() => {}}
+        onRemove={() => {}}
+        onEdit={onEdit}
+      />,
+    );
+    return onEdit;
+  };
+  const editButton = () => screen.queryByRole("button", { name: /^Edit/ });
+
+  it("opens a rule for editing, also when the list is full", () => {
+    const onEdit = list({ canEdit: true, limit: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Edit web" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "7" }));
+  });
+
+  it.each([
+    ["editing is not verified", { canEdit: false }, true],
+    ["writes are off", { canEdit: true }, false],
+    ["IPv6 is off", { canEdit: true, ipv6Enabled: false }, true],
+  ])("has no edit button while %s", (_, over, writesOn) => {
+    list(over, writesOn);
+    expect(editButton()).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove web" })).toBeTruthy();
+  });
+
+  it.each([
+    { port: "80-90", protocol: "tcp" },
+    { port: 80, protocol: "icmp" },
+  ])("cannot edit a rule with port $port and protocol $protocol", (odd) => {
+    list({
+      canEdit: true,
+      rules: [{ id: "7", ip: "2001:db8::10", name: "web", ...odd }],
+    });
+    expect(editButton()).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove web" })).toBeTruthy();
   });
 });

@@ -12,7 +12,7 @@ import { Item, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClientList } from "@/features/clients/ClientList";
 import { ClearAll, IsolationCard } from "@/features/clients/IsolationCard";
-import { useClients } from "@/hooks/useNetwork";
+import { useClientIpv6, useClients } from "@/hooks/useNetwork";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { BulkBar, ClientDetail, ClientSheet } from "@/features/clients/lazyParts";
 
@@ -45,6 +45,7 @@ function Clients() {
   const navigate = useNavigate({ from: Route.fullPath });
   const desktop = useIsDesktop();
   const { data, error, isPending } = useClients();
+  const ipv6 = useClientIpv6();
   const selected = data?.clients.find((c) => c.mac.toLowerCase() === mac?.toLowerCase());
   const close = () => void navigate({ search: {}, replace: true });
   // The MACs picked for a bulk action; null while not picking.
@@ -93,6 +94,7 @@ function Clients() {
             <div className="flex flex-col gap-3">
               <ClientList
                 clients={data.clients}
+                ipv6={ipv6.data}
                 selectedMac={mac}
                 offlineAction={picked ? null : <ClearAll />}
                 picking={picked ? { picked, toggle } : undefined}

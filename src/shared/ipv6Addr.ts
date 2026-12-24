@@ -10,6 +10,9 @@ export function canonicalV6(v: string): string | null {
   return isV6(v) ? new URL(`http://[${v}]`).hostname.slice(1, -1) : null;
 }
 
+// The Deco may write an address with its network length ("2001:db8::2/64").
+export const strip64 = (v: string): string => v.replace(/\/64$/, "");
+
 // The eight groups, or null.
 function groups(v: string): string[] | null {
   const c = canonicalV6(v);
@@ -29,4 +32,16 @@ export function v6OnNet(net: string, host: string): string | null {
   const n = groups(net);
   const h = groups(host);
   return n && h ? canonicalV6([...n.slice(0, 4), ...h.slice(4)].join(":")) : null;
+}
+
+// A row's short form. The end is what tells devices apart, so it always stays: on `prefix`'s
+// /64 only the last two groups ("…c:d"), off it the first group and those ("fe80…c:d"),
+// unless the address as written is already that short.
+export function shortV6(v: string, prefix: string | null): string {
+  const g = groups(v);
+  if (!g) return v;
+  const end = `${g[6]}:${g[7]}`;
+  if (prefix && v6Net64(prefix) === g.slice(0, 4).join(":")) return `…${end}`;
+  const short = `${g[0]}…${end}`;
+  return short.length < v.length ? short : v;
 }

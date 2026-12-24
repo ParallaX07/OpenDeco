@@ -422,7 +422,8 @@ export const REGISTRY: readonly RegistryEntry[] = [
   write("ROUTE_STATIC_REMOVE", 0x4296, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
   // IPv6 firewall (docs/protocol/ipv6.md). Own area; usable only while IPv6 is on
   // with a prefix. Opens inbound ports, so each call needs the typed word. m4-verified 2026-12-24
-  // (jobs 129-130): one TCP rule added, one id removed; gate/firewallBody.ts refuses any other body.
+  // (jobs 129-134): one TCP, UDP or All rule added, one id removed; gate/firewallBody.ts refuses
+  // any other body.
   write(
     "IPV6_FIREWALL_LIST_ADD",
     0x4231,
@@ -444,8 +445,8 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "m4-verified",
   ),
   // Modify 0x4233 (docs/protocol/wan.md section 6): the app sends the whole rule with its id,
-  // {firewall_list:[{id, ip, name:b64, port:int, protocol}]}. The operation string is inferred
-  // and nothing sends it (the screen edits as remove + add): inferred, so refused until verified.
+  // {firewall_list:[{id, ip, name:b64, port:int, protocol}]}, operation "edit". m4-verified
+  // 2026-12-24 (jobs 135-137): one edit changed the address, port, protocol and name.
   write(
     "IPV6_FIREWALL_LIST_MODIFY",
     0x4233,
@@ -454,7 +455,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
       reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
       confirm: "ipv6-firewall",
     },
-    "inferred",
+    "m4-verified",
   ),
   // WIRELESS_SET is guarded and enabled by amendment (2026-12-09). Area `wifi` covers it and the
   // extras below; the gate sorts a WIRELESS_SET body by content

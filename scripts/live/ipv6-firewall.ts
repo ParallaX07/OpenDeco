@@ -3,17 +3,20 @@
 // are the panel's own (features/ipv6: addRule, removeRule), so a run proves the
 // UI's bodies. Body source: docs/protocol/ipv6.md ("IPv6 firewall writes"):
 //   add    0x4231 {"operation":"add","params":{"firewall_list":[{ip, port:int, protocol, name:b64}]}}
+//   modify 0x4233 {"operation":"edit","params":{"firewall_list":[{id, ip, port:int, protocol, name:b64}]}}
 //   remove 0x4232 {"operation":"remove","params":{"firewall_list":[{"id":"<id>"}]}}
 //
 //   vp run live:ipv6-firewall --link ethernet --confirm ipv6-firewall [--yes] [--dry-run]
-//        [--ip <ipv6>] [--port <1-65535>]
+//        [--ip <ipv6>] [--port <1-65535>] [--protocol tcp|udp|all]
+//        [--edit]   between the add and the remove, change the throwaway rule's name, address,
+//                   port and protocol with one modify (0x4233, editedRule below)
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
 //   app first; the panel host on Ethernet; the user at home; no panel server running.
 //
 // Why this rule is harmless: a rule lets the internet reach ONE IPv6 address on
 // ONE port. The default is the documentation address 2001:db8::dec0, which no
-// network routes (RFC 3849), on TCP port 58210 (a high port nothing here uses),
+// network routes (RFC 3849), on port 58210 (a high port nothing here uses),
 // named "deco-panel-test". Even if the rule stuck, it would open nothing. The
 // doc's own test plan names this address; if the Deco refuses it, pass --ip with
 // the panel host's own IPv6 address instead (still an unused port: nothing listens).
@@ -22,12 +25,12 @@
 // is off, and an add made then could never be removed), so the run refuses
 // otherwise. A remove also needs an IPv6 prefix (upstream saw it fail on a nil one),
 // so the run refuses while the Deco reports no LAN prefix or IPv6 is not online. It
-// refuses when the list already has a rule with this name or is full. Both writes go through the gate (snapshot, typed word `ipv6-firewall`,
+// refuses when the list already has a rule with this name or is full. Every write goes through the gate (snapshot, typed word `ipv6-firewall`,
 // IPv6 still on, expected list length, verify the entry, audit). A failed verify
 // stops all writes: nothing is retried, and a failed remove ends the run as
 // STOPPED with the manual cleanup. IPv4 must be connected and online before the
 // add and after each write. The session is released during the wait after each write,
-// so a full run logs in up to three times; a rejected login is never retried (it sets
+// so a full run logs in up to three times (four with --edit); a rejected login is never retried (it sets
 // the persisted login lock). Run by the orchestrating session only, with the user present.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -49,7 +52,13 @@ import {
   type SessionDeps,
 } from "../../src/server/deco/session.ts";
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
-import { addRule, addRuleBody, removeRule } from "../../src/server/features/ipv6/ipv6.ts";
+import {
+  addRule,
+  addRuleBody,
+  editRule,
+  editRuleBody,
+  removeRule,
+} from "../../src/server/features/ipv6/ipv6.ts";
 import { createReads, ReadsUnavailableError } from "../../src/server/features/reads.ts";
 import { createGate } from "../../src/server/gate/jobs.ts";
 import { createLockout } from "../../src/server/gate/lockout.ts";
@@ -69,6 +78,16 @@ export const DEFAULT_RULE: FirewallRule = {
   name: "deco-panel-test",
 };
 
+// What --edit turns the rule into: every field changes, so one pass proves them all.
+export const editedRule = (rule: FirewallRule): FirewallRule => ({
+  ...rule,
+  // Still the documentation prefix; an --ip the user gave is kept.
+  ip: rule.ip === DEFAULT_RULE.ip ? "2001:db8::dec1" : rule.ip,
+  port: rule.port === 65535 ? 65534 : rule.port + 1,
+  protocol: rule.protocol === "udp" ? "tcp" : "udp",
+  name: `${rule.name}-edited`,
+});
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -87,6 +106,10 @@ export type FirewallDeps = {
   link?: string;
   ip?: string;
   port?: number;
+  // Default tcp.
+  protocol?: string;
+  // Also change the rule in place before removing it.
+  edit?: boolean;
   ask?: (question: string) => Promise<string>;
   outDir?: string;
   now?: () => number;
@@ -95,9 +118,10 @@ export type FirewallDeps = {
 
 export type FirewallResult = { exitCode: number; file: string | null; bodies: unknown[] };
 
-const cleanup = (rule: FirewallRule) =>
-  `Manual cleanup: open the Deco app -> Internet Connection -> IPv6 -> Firewall Rules, find the rule ` +
-  `named "${rule.name}" (port ${rule.port}, TCP) and delete it. If it is not there, nothing is left. ` +
+const cleanup = (rules: readonly FirewallRule[]) =>
+  `Manual cleanup: open the Deco app -> Internet Connection -> IPv6 -> Firewall Rules, find the rule named ` +
+  rules.map((r) => `"${r.name}" (port ${r.port}, ${r.protocol.toUpperCase()})`).join(" or ") +
+  " and delete it. Then compare every other rule with your own list: if one is missing or changed, put it back in the app. " +
   "Check IPv4 internet is still up. Don't retry the script until the list is clean.";
 
 export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResult> {
@@ -115,9 +139,13 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
     ...DEFAULT_RULE,
     ...(deps.ip !== undefined && { ip: deps.ip }),
     ...(deps.port !== undefined && { port: deps.port }),
+    ...(deps.protocol !== undefined && { protocol: deps.protocol }),
   });
   if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "invalid rule");
   const rule = parsed.data;
+  const edited = deps.edit ? editedRule(rule) : null;
+  // Every form our rule may have in the list.
+  const forms = edited ? [rule, edited] : [rule];
   if (!deps.dryRun && !deps.confirm) {
     return refuse(`pass --confirm <word> (${IPV6_FIREWALL_CONFIRM}); there is no default.`);
   }
@@ -152,7 +180,13 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
   let firmware: string | null = null;
   const jobs: { id: number; write: string; state: string; error: string | null }[] = [];
   const bodies: unknown[] = [];
-  const points: { label: string; dial_status?: unknown; inet_status?: unknown }[] = [];
+  const points: {
+    label: string;
+    dial_status?: unknown;
+    inet_status?: unknown;
+    ipv6Online: boolean;
+  }[] = [];
+  let ipv6Online = false;
   const lists: { label: string; count: number | null; ours: boolean | null; entries: unknown[] }[] =
     [];
   let ruleId: string | null = null;
@@ -178,11 +212,14 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
     return { dial_status: r.dial_status, inet_status: r.inet_status };
   };
   // IPv4 must be connected and online at every point.
+  // IPv6 is recorded beside it; it must be back online by the end of the run.
   const checkIpv4 = async (label: string): Promise<boolean> => {
     try {
-      const v = ipv4Of(await inner.read("INTERNET_GET"));
-      points.push({ label, ...v });
-      print(`IPv4 ${label}: ${JSON.stringify(v)}`);
+      const net = await inner.read("INTERNET_GET");
+      const v = ipv4Of(net);
+      ipv6Online = isObj(net) && isObj(net.ipv6) && net.ipv6.inet_status === "online";
+      points.push({ label, ...v, ipv6Online });
+      print(`IPv4 ${label}: ${JSON.stringify(v)}, IPv6 ${ipv6Online ? "online" : "NOT online"}`);
       if (v.dial_status !== "connected" || v.inet_status !== "online") {
         stop(ipv4Down(label, v));
         return false;
@@ -194,10 +231,11 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
     }
   };
   // Our rule in a list read: the add's own name, port and protocol (the id is the router's).
-  const nameB64 = Buffer.from(rule.name, "utf8").toString("base64");
+  const b64 = (v: string) => Buffer.from(v, "utf8").toString("base64");
   const entriesOf = (list: unknown) => firewallReadSchema.parse(list).firewall_list;
-  const isOurs = (e: ReturnType<typeof entriesOf>[number]) =>
-    e.name === nameB64 && Number(e.port) === rule.port && e.protocol === rule.protocol;
+  const is = (e: ReturnType<typeof entriesOf>[number], r: FirewallRule) =>
+    e.name === b64(r.name) && Number(e.port) === r.port && e.protocol === r.protocol;
+  const isOurs = (e: ReturnType<typeof entriesOf>[number]) => forms.some((r) => is(e, r));
   const ours = (list: unknown) => entriesOf(list).filter(isOurs);
   // Every rule that is not ours, content only and in no order: the user's rules must read the
   // same after each write. Their ids are printed apart (the Deco may renumber them).
@@ -222,13 +260,13 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
   // How the Deco stored each rule on our port, without the address itself.
   const stored = (list: unknown) =>
     entriesOf(list)
-      .filter((e) => Number(e.port) === rule.port)
+      .filter((e) => forms.some((r) => Number(e.port) === r.port))
       .map((e) => ({
         id: e.id,
         portType: typeof e.port,
         protocol: e.protocol,
-        ipAsSent: e.ip === rule.ip,
-        nameAsSent: e.name === nameB64,
+        ipAsSent: forms.some((r) => is(e, r) && e.ip === r.ip),
+        nameAsSent: forms.some((r) => e.name === b64(r.name)),
         keys: Object.keys(e).sort(),
       }));
   const record = (label: string, list: unknown) => {
@@ -265,6 +303,32 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
       return false;
     }
     return true;
+  };
+
+  // --edit: one modify of our own rule. The list as read after it, or null when the run stopped.
+  const editStep = async (to: FirewallRule, id: string, basedOn: unknown, first: unknown) => {
+    reads.invalidate("IPV6_FIREWALL_LIST_GET");
+    const ok = await finish(
+      "edit",
+      "IPV6_FIREWALL_LIST_MODIFY",
+      await editRule(
+        { reads, gate, panelPort: deps.env.PORT, anyAddress: true },
+        { id, rule: to, basedOn, confirm: deps.confirm! },
+      ),
+    );
+    const label = ok ? "after the edit" : "after the failed edit";
+    const now = await inner.read("IPV6_FIREWALL_LIST_GET");
+    record(label, now);
+    const mine = ours(now);
+    if (
+      ok &&
+      (mine.length !== 1 || !is(mine[0]!, to) || mine[0]!.ip !== to.ip || mine[0]!.id === undefined)
+    ) {
+      stop("the list does not show exactly the edited rule; nothing more is sent");
+    }
+    const kept = othersKept(label, first, now);
+    const up = await checkIpv4(label);
+    return ok && kept && up && exitCode === 0 ? now : null;
   };
 
   try {
@@ -309,7 +373,7 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
     const before = firewallReadSchema.parse(list);
     if (ours(list).length > 0) {
       stop(
-        `a rule named "${rule.name}" is already in the list; clean it up first. ${cleanup(rule)}`,
+        `a rule named "${rule.name}" is already in the list; clean it up first. ${cleanup(forms)}`,
       );
       return { exitCode, file: null, bodies };
     }
@@ -328,11 +392,22 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
     print(
       'remove: {"operation":"remove","params":{"firewall_list":[{"id":"<the new rule\'s id>"}]}}',
     );
+    if (edited) {
+      const body = editRuleBody("<the new rule's id>", edited);
+      bodies.push(body);
+      print("edit (address redacted):");
+      printJson(body);
+    }
     if (deps.dryRun) {
       print("dry run: nothing was written");
       return { exitCode: 0, file: null, bodies };
     }
     print("This opens, then closes, one inbound IPv6 rule. Before you type the word:");
+    if (edited) {
+      print("  - it also EDITS that rule (0x4233), verified on this Deco 2026-12-24: at worst");
+      print("    the Deco changes or drops one of YOUR rules, and nothing puts it back for you.");
+      print("    Note every existing rule from the Deco app first");
+    }
     print("  - the panel host is on Ethernet; you are at home; no panel server is running");
     print("  - the Deco app is closed during the run, but ready on a phone as the fallback");
     if (!deps.yes) {
@@ -389,29 +464,35 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
           (await checkIpv4("after the add"))
         ) {
           ruleId = String(mine[0]!.id);
-          // 2. remove
-          reads.invalidate("IPV6_FIREWALL_LIST_GET");
-          const basedOn = (await reads.get("IPV6_FIREWALL_LIST_GET")).value;
-          if (
-            await finish(
-              "remove",
-              "IPV6_FIREWALL_LIST_REMOVE",
-              await removeRule({ reads, gate }, { id: ruleId, basedOn, confirm }),
-            )
-          ) {
-            const afterRemove = await inner.read("IPV6_FIREWALL_LIST_GET");
-            record("after the remove", afterRemove);
-            if (ours(afterRemove).length > 0) {
-              stop("the rule is still in the list after the remove");
-            } else if (
-              firewallReadSchema.parse(afterRemove).firewall_list.length !==
-              before.firewall_list.length
+          const held = edited ? await editStep(edited, ruleId, afterAdd, list) : afterAdd;
+          // null: the run is stopped, and nothing else is sent.
+          if (held !== null) {
+            // 3. remove, based on the very read the id came from: a list that changed since is
+            // refused as stale, so a renumbered id can never name another rule.
+            ruleId = String(ours(held)[0]!.id);
+            reads.invalidate("IPV6_FIREWALL_LIST_GET");
+            if (
+              await finish(
+                "remove",
+                "IPV6_FIREWALL_LIST_REMOVE",
+                await removeRule({ reads, gate }, { id: ruleId, basedOn: held, confirm }),
+              )
             ) {
-              stop("the list has a different number of rules than before the run");
-            } else if (!othersKept("after the remove", list, afterRemove)) {
-              // stopped: nothing more to send
-            } else if (await checkIpv4("after the remove")) {
-              print("removed: the list is back to what it was");
+              const afterRemove = await inner.read("IPV6_FIREWALL_LIST_GET");
+              record("after the remove", afterRemove);
+              if (ours(afterRemove).length > 0) {
+                stop("the rule is still in the list after the remove");
+              } else if (
+                firewallReadSchema.parse(afterRemove).firewall_list.length !==
+                before.firewall_list.length
+              ) {
+                stop("the list has a different number of rules than before the run");
+              } else if (!othersKept("after the remove", list, afterRemove)) {
+                // stopped: nothing more to send
+              } else if (await checkIpv4("after the remove")) {
+                print("removed: the list is back to what it was");
+                if (!ipv6Online) stop("IPv6 is not online after the run; check it by hand");
+              }
             }
           }
         }
@@ -448,7 +529,7 @@ export async function runIpv6Firewall(deps: FirewallDeps): Promise<FirewallResul
   writeFileSync(file, `${JSON.stringify(summary, null, 2)}\n`);
   // A stop after the add may have left the rule behind.
   if (exitCode !== 0 && (addTried || ruleId !== null || lists.some((l) => l.ours))) {
-    print(cleanup(rule));
+    print(cleanup(forms));
   }
   print(`results: ${file}`);
   print("session released");
@@ -481,6 +562,9 @@ async function main(): Promise<void> {
       link: arg("--link"),
       ip: arg("--ip"),
       port: port === undefined ? undefined : Number(port),
+      // A bare --protocol must not fall back to tcp.
+      protocol: args.includes("--protocol") ? (arg("--protocol") ?? "") : undefined,
+      edit: args.includes("--edit"),
       outDir: join(env.DATA_DIR, "ipv6-firewall"),
     });
     process.exitCode = exitCode;

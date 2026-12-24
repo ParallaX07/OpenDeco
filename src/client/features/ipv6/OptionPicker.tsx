@@ -11,8 +11,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 export type Option<T extends string> = {
   value: T;
   label: string;
+  icon?: React.ReactNode;
   // Shown under the label; with `disabled` it says why.
-  hint?: string;
+  hint?: React.ReactNode;
   disabled?: boolean;
 };
 
@@ -39,6 +40,7 @@ export function RadioList<T extends string>(p: {
             data-disabled={o.disabled}
             className="min-h-14 items-center px-1 py-2"
           >
+            {o.icon}
             <FieldContent>
               <FieldTitle className="text-base">{o.label}</FieldTitle>
               {o.hint && <FieldDescription className="text-[13px]">{o.hint}</FieldDescription>}

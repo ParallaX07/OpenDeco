@@ -1,11 +1,14 @@
+import { macKey } from "@shared/mac";
 import type { ClientView } from "@shared/schemas/clients";
 import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/ui/item";
+import { useClientIpv6 } from "@/hooks/useNetwork";
 import { formatSpeed } from "@/lib/format";
 import { ClientActions } from "./ClientActions";
 import { ClientDiagnosis } from "./ClientDiagnosis";
+import { ipv6ByMac } from "./ClientList";
 import { bandLabel, MeTag, showMac, signalWord, TYPE_LABEL, TypeIcon } from "./clientUi";
 
 // Later features, shown as read-only rows so the screen matches the app.
@@ -24,6 +27,23 @@ function Fact({ label, value }: { label: string; value: string | null }) {
   return (
     <p className="text-[13px] text-ink-muted">
       {label}: <span className="text-ink select-all">{value ?? "n/a"}</span>
+    </p>
+  );
+}
+
+// Every address in full, one a line. The first line is there while loading.
+function Ipv6Fact({ mac }: { mac: string }) {
+  const { data, isPending } = useClientIpv6();
+  const [first, ...rest] = ipv6ByMac(data).get(macKey(mac)) ?? [];
+  const address = "break-all text-ink select-all";
+  return (
+    <p className="text-[13px] text-ink-muted" data-testid="client-ipv6">
+      IPv6: <span className={address}>{first ?? (isPending ? "\u00a0" : "n/a")}</span>
+      {rest.map((ip) => (
+        <span key={ip} className={`block ${address}`}>
+          {ip}
+        </span>
+      ))}
     </p>
   );
 }
@@ -66,6 +86,7 @@ export function ClientDetail({ client }: { client: ClientView }) {
           </Button>
         </p>
         <Fact label="IP" value={client.ip} />
+        <Ipv6Fact mac={client.mac} />
         <Fact label="Vendor" value={client.vendor} />
       </div>
       <div className="flex gap-2">

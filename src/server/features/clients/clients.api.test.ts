@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   blockedViewSchema,
   clientDetailViewSchema,
+  clientIpv6ViewSchema,
   clientsViewSchema,
   reservationViewSchema,
 } from "../../../shared/schemas/clients.ts";
@@ -1761,5 +1762,64 @@ describe("bulk actions", () => {
     expect(statuses(batch)).toEqual(["done", "unknown", "not_tried"]);
     expect(batch.state).toBe("finished");
     expect(deco.sent).toEqual([]);
+  });
+});
+
+describe("GET /api/client-ipv6", () => {
+  const view = async (api: Api) => {
+    const res = await api("/api/client-ipv6");
+    expect(res.status).toBe(200);
+    return clientIpv6ViewSchema.parse(await res.json());
+  };
+
+  it("needs a panel login", async () => {
+    const { app } = await mk();
+    expect((await app.request("/api/client-ipv6")).status).toBe(401);
+  });
+
+  it("groups each client's addresses in the router's order", async () => {
+    const { api } = await mk();
+    const v = await view(api);
+    expect(v.prefix).toBe("2001:db8::3");
+    expect(v.clients).toEqual([
+      { mac: "MAC-00000012", ips: ["2001:db8::4", "2001:db8::5"] },
+      { mac: "MAC-00000013", ips: ["2001:db8::6"] },
+      { mac: "MAC-00000014", ips: ["2001:db8::7"] },
+    ]);
+  });
+
+  it("tolerates odd entries, strips /64 and keeps off-prefix addresses", async () => {
+    const client_list = [
+      null,
+      "junk",
+      {},
+      { mac: 5, ip: "2001:db8::9" },
+      { mac: "MAC-00000012" },
+      { mac: "MAC-00000012", ip: "not-an-address" },
+      { mac: "MAC-00000012", ip: "2001:DB8:0:0::10/64" },
+      { mac: "mac-00000012", ip: "2001:db8::10" },
+      { mac: "MAC-00000012", ip: "fe80::1" },
+      { mac: "MAC-00000013", ip: "2001:db8::11/48" },
+    ];
+    const { api } = await mk({ initial: { IPV6_CLIENT_LIST_GET: { client_list } } });
+    expect((await view(api)).clients).toEqual([
+      { mac: "MAC-00000012", ips: ["2001:db8::10", "fe80::1"] },
+    ]);
+  });
+
+  it("is empty with IPv6 off, without reading the client list", async () => {
+    const { api, deco } = await mk({ initial: { IPV6_GET: { enable_ipv6: false } } });
+    expect(await view(api)).toMatchObject({ prefix: null, clients: [] });
+    expect(deco.reads).toContain("IPV6_GET");
+    expect(deco.reads).not.toContain("IPV6_CLIENT_LIST_GET");
+  });
+
+  it("answers 503 when the list cannot be read, and the client list still works", async () => {
+    const { api, deco } = await mk();
+    const read = deco.port.read.bind(deco.port);
+    deco.port.read = (name, ...rest) =>
+      name === "IPV6_CLIENT_LIST_GET" ? Promise.reject(new Error("down")) : read(name, ...rest);
+    expect((await api("/api/client-ipv6")).status).toBe(503);
+    expect((await api("/api/clients")).status).toBe(200);
   });
 });

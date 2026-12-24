@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isV6 } from "../ipv6Addr.ts";
+import { clientTypeSchema } from "./clients.ts";
 import { PPPOE_FIELD_MAX } from "./pppoe.ts";
 
 // IPv6 (Advanced -> IPv6): the IPV6_GET read, the status view, the settings
@@ -303,9 +304,9 @@ export const firewallReadSchema = z.looseObject({
 });
 
 // One rule. The name is plain here and base64 on the wire.
-// tcp only: the one protocol whose add has run on the M4 (jobs 129-130, 2026-12-24). `all` is in
-// the app and reads back from the M4, `udp` is app-derived; add them here once their add has run.
-export const FIREWALL_PROTOCOLS = ["tcp"] as const;
+// The app's three, in its order. Which of them the panel may send is graded per protocol in
+// gate/firewallBody.ts.
+export const FIREWALL_PROTOCOLS = ["all", "tcp", "udp"] as const;
 export const firewallRuleSchema = z.object({
   ip: z.string().trim().refine(isV6, "Enter an IPv6 address"),
   port: z
@@ -318,6 +319,7 @@ export const firewallRuleSchema = z.object({
   name: z.string().trim().min(1, "Give the rule a name").max(32, "Name is at most 32 characters"),
 });
 export type FirewallRule = z.infer<typeof firewallRuleSchema>;
+export type FirewallProtocol = FirewallRule["protocol"];
 
 export const firewallViewSchema = z.object({
   readAt: z.number().int(),
@@ -326,6 +328,8 @@ export const firewallViewSchema = z.object({
   // Add and remove are refused while IPv6 is off (docs/protocol/ipv6.md).
   ipv6Enabled: z.boolean(),
   limit: z.number().int().nullable(),
+  // Whether a rule may be edited in place (0x4233): only once that write is m4-verified.
+  canEdit: z.boolean(),
   rules: z.array(
     z.object({
       id: z.string(),
@@ -345,8 +349,27 @@ export const firewallAddRequestSchema = z.object({
   basedOn: firewallReadSchema,
   confirm: z.string(),
 });
+export const firewallEditRequestSchema = firewallAddRequestSchema.extend({ id: z.string().min(1) });
 export const firewallRemoveRequestSchema = z.object({
   id: z.string().min(1),
   basedOn: firewallReadSchema,
   confirm: z.string(),
 });
+
+// 0x4234, the app's IPv6ClientBean. Only an empty list has been recorded on our M4, so every
+// key is optional and an odd value or entry never fails the list.
+const lenient = z.string().optional().catch(undefined);
+export const ipv6ClientsReadSchema = z.looseObject({
+  client_list: z.array(
+    z.looseObject({ name: lenient, mac: lenient, ip: lenient, client_type: lenient }).catch({}),
+  ),
+});
+
+// GET /api/ipv6/clients: the devices a firewall rule can be added for. No MACs.
+export const ipv6ClientsViewSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  refreshing: z.boolean().optional(),
+  clients: z.array(z.object({ name: z.string(), ip: z.string(), type: clientTypeSchema })),
+});
+export type Ipv6ClientsView = z.infer<typeof ipv6ClientsViewSchema>;

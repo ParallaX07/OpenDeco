@@ -4,8 +4,8 @@
 // Write areas the gate knows (src/server/gate/). `led` is the first: the
 // harmless canary. Add an area here only when its Test Gate has passed.
 // `ipv6`: IPV6_SET m4-verified 2026-12-08 (guarded: typed word every call).
-// `ipv6-firewall`: one TCP rule added, one removed: m4-verified 2026-12-24 (jobs 129-130). Edit, UDP
-// and All are refused (gate/firewallBody.ts).
+// `ipv6-firewall`: one TCP, UDP or All rule added, one removed: m4-verified 2026-12-24 (jobs
+// 129-134). Editing a rule in place is verified too (jobs 135-137).
 // `clients` (rename, block, unblock) and `reservations`: m4-verified 2026-12-09
 // (jobs 14-20); Mesh Technology and Specified Connection (Auto, or where the client is now):
 // 2026-12-22 (jobs 105-110). Device type and other pins stay refused. Device Isolation: m4-verified

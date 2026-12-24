@@ -8,11 +8,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { InternetTabs } from "@/features/wan/InternetTabs";
 import { useStatus } from "@/hooks/useStatus";
 import type { FirewallView } from "@shared/schemas/ipv6";
-import { AddRuleFlow, RemoveRuleConfirm } from "./FirewallDialogs";
+import { RemoveRuleConfirm, RuleFlow } from "./FirewallDialogs";
 import { FirewallList } from "./FirewallList";
 import { SettingsForm } from "./SettingsForm";
 import { Card, InfoRow, SectionLabel } from "./rows";
-import { useAddRule, useIpv6, useIpv6Firewall, useRemoveRule, useSaveIpv6 } from "./useIpv6";
+import {
+  useAddRule,
+  useEditRule,
+  useIpv6,
+  useIpv6Clients,
+  useIpv6Firewall,
+  useRemoveRule,
+  useSaveIpv6,
+} from "./useIpv6";
 
 function StatusCard({ view }: { view: Ipv6View }) {
   const { status, lan } = view;
@@ -67,11 +75,26 @@ export function Ipv6Screen() {
   const save = useSaveIpv6(ipv6.data!);
   const add = useAddRule(fw.data!);
   const remove = useRemoveRule(fw.data!);
-  const [adding, setAdding] = useState(false);
+  const edit = useEditRule();
+  // The add or edit sheet; `editing` outlives closing so the title doesn't change on the way out.
+  const [flow, setFlow] = useState<{
+    open: boolean;
+    editing?: { rule: FirewallView["rules"][number]; read: FirewallView["read"] };
+  }>({ open: false });
   const [removing, setRemoving] = useState<FirewallView["rules"][number] | null>(null);
+  const hasRules = !!fw.data?.ipv6Enabled && fw.data.rules.length > 0;
+  const clients = useIpv6Clients(flow.open || hasRules);
 
+  const openFlow = (editing?: {
+    rule: FirewallView["rules"][number];
+    read: FirewallView["read"];
+  }) => {
+    setFlow({ open: true, editing });
+    // Already read for the list: the picker still wants a current one.
+    if (hasRules && clients.isStale) void clients.refetch();
+  };
   const view = ipv6.data;
-  const busy = save.isPending || add.isPending || remove.isPending;
+  const busy = save.isPending || add.isPending || edit.isPending || remove.isPending;
   return (
     <div className="max-w-160">
       <SubPageBar title="IPv6" backTo="/more/internet-connection" />
@@ -108,14 +131,23 @@ export function Ipv6Screen() {
             <FirewallList
               view={fw.data}
               writesOn={fwWritesOn}
-              onAdd={() => setAdding(true)}
+              clients={clients.data?.clients}
+              onAdd={() => openFlow()}
+              onEdit={(rule) => openFlow({ rule, read: fw.data.read })}
               onRemove={setRemoving}
             />
-            <AddRuleFlow
-              open={adding}
-              onOpenChange={setAdding}
+            <RuleFlow
+              open={flow.open}
+              editing={flow.editing?.rule}
+              onOpenChange={(open) => setFlow((f) => ({ ...f, open }))}
               pending={busy}
-              onConfirm={(rule, confirm) => add.mutate({ rule, confirm })}
+              clients={clients.data?.clients}
+              clientsFailed={clients.isError}
+              onConfirm={(rule, confirm) => {
+                const e = flow.editing;
+                if (e) edit.mutate({ id: e.rule.id, rule, basedOn: e.read, confirm });
+                else add.mutate({ rule, confirm });
+              }}
             />
             <RemoveRuleConfirm
               target={removing}

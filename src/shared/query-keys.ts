@@ -7,6 +7,8 @@ export const queryKeys = {
   overviewInternet: ["overview", "internet"] as const,
   overviewNodes: ["overview", "nodes"] as const,
   clients: ["clients"] as const,
+  // Not under "clients": IPv6 has its own, slower read.
+  clientIpv6: ["client-ipv6"] as const,
   clientDetail: (mac: string) => ["clients", "detail", mac.toLowerCase()] as const,
   diagnostics: ["diagnostics"] as const,
   diagnosticsSpeedTest: ["diagnostics", "speedtest"] as const,
@@ -23,6 +25,7 @@ export const queryKeys = {
   schedules: ["schedules"] as const,
   ipv6: ["ipv6"] as const,
   ipv6Firewall: ["ipv6", "firewall"] as const,
+  ipv6Clients: ["ipv6", "clients"] as const,
   ipv4: ["ipv4"] as const,
   macClone: ["mac-clone"] as const,
   wanPort: ["wan-port"] as const,

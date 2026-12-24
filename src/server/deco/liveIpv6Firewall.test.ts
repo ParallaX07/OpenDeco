@@ -150,6 +150,62 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
     expect(fake!.stats.writes).toBe(0);
   });
 
+  it("--protocol sends udp or all as asked, and leaves the user's own rule alone", async () => {
+    const mine = { id: "0", ip: "2001:db8::9", port: "5000", protocol: "all", name: "eA==" };
+    for (const protocol of ["udp", "all"]) {
+      await start({ list: { firewall_list_limit: 32, firewall_list: [mine] } });
+      const r = await run({ protocol });
+      expect(r.exitCode, lines.join("\n")).toBe(0);
+      expect(r.bodies).toMatchObject([{ params: { firewall_list: [{ protocol }] } }]);
+      const saved = JSON.parse(readFileSync(r.file!, "utf8"));
+      expect(saved.lists).toMatchObject([
+        { count: 2, ours: true, entries: [{ protocol }] },
+        { count: 1, ours: false },
+      ]);
+      await fake!.stop();
+      fake = undefined;
+    }
+  });
+
+  it("--edit changes only its own rule in place, then removes it", async () => {
+    const mine = { id: "0", ip: "2001:db8::9", port: "5000", protocol: "all", name: "eA==" };
+    await start({ list: { firewall_list_limit: 32, firewall_list: [mine] } });
+    const r = await run({ edit: true });
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    const saved = JSON.parse(readFileSync(r.file!, "utf8"));
+    expect(saved.jobs.map((j: { write: string; state: string }) => [j.write, j.state])).toEqual([
+      ["IPV6_FIREWALL_LIST_ADD", "done"],
+      ["IPV6_FIREWALL_LIST_MODIFY", "done"],
+      ["IPV6_FIREWALL_LIST_REMOVE", "done"],
+    ]);
+    expect(saved.lists).toMatchObject([
+      { count: 2, entries: [{ id: "1", protocol: "tcp" }] },
+      { count: 2, entries: [{ id: "1", protocol: "udp", nameAsSent: true, ipAsSent: true }] },
+      { count: 1, ours: false },
+    ]);
+    expect(fake!.stats.writes).toBe(3);
+  });
+
+  it("a refused edit stops the run: no remove, the record kept, both names in the cleanup", async () => {
+    await start({ behavior: { rejectOpcodes: { 0x4233: 1 } } });
+    const r = await run({ edit: true });
+    expect(r.exitCode).toBe(1);
+    expect(r.file).not.toBeNull();
+    expect(fake!.stats.requests[0x4233]).toBe(1);
+    expect(fake!.stats.requests[0x4232] ?? 0).toBe(0);
+    expect(policyRepo.stopped(t.db)).toBeTruthy();
+    const text = lines.join("\n");
+    expect(text).toContain('"deco-panel-test" (port 58210, TCP) or "deco-panel-test-edited"');
+  });
+
+  it("refuses an unknown --protocol before login", async () => {
+    await start();
+    for (const protocol of ["", "TCP", "icmp"]) {
+      expect((await run({ protocol })).exitCode, protocol).toBe(2);
+    }
+    expect(fake!.stats.connections).toBe(0);
+  });
+
   it("--dry-run prints the add body and the remove shape and writes nothing", async () => {
     await start();
     const r = await run({ dryRun: true, link: undefined, confirm: undefined });

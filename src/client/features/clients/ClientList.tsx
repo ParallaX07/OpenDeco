@@ -1,5 +1,7 @@
 import { BULK_CLIENT_MAX } from "@shared/cadence";
-import type { ClientView } from "@shared/schemas/clients";
+import { canonicalV6 } from "@shared/ipv6Addr";
+import { macKey } from "@shared/mac";
+import type { ClientIpv6View, ClientView } from "@shared/schemas/clients";
 import { ChevronDown, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -17,12 +19,24 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "up", label: "Upload" },
 ];
 
-// Case-insensitive match on name, IP, MAC, node and vendor.
-export function filterClients(clients: readonly ClientView[], q: string): ClientView[] {
+// Each client's IPv6 addresses by macKey.
+export const ipv6ByMac = (view: ClientIpv6View | undefined) =>
+  new Map(view?.clients.map((c) => [macKey(c.mac), c.ips]));
+
+// Case-insensitive match on name, IP, IPv6, MAC, node and vendor.
+export function filterClients(
+  clients: readonly ClientView[],
+  q: string,
+  ipv6: ReadonlyMap<string, readonly string[]> = new Map(),
+): ClientView[] {
   const needle = q.trim().toLowerCase();
   if (!needle) return [...clients];
-  return clients.filter((c) =>
-    [c.name, c.ip, c.mac, c.nodeName, c.vendor].some((v) => v?.toLowerCase().includes(needle)),
+  // A full address typed in another spelling.
+  const address = canonicalV6(needle) ?? needle;
+  return clients.filter(
+    (c) =>
+      [c.name, c.ip, c.mac, c.nodeName, c.vendor].some((v) => v?.toLowerCase().includes(needle)) ||
+      ipv6.get(macKey(c.mac))?.some((ip) => ip.includes(address)),
   );
 }
 
@@ -37,11 +51,14 @@ export function sortClients(clients: readonly ClientView[], key: SortKey): Clien
 
 export function ClientList({
   clients,
+  ipv6,
   selectedMac,
   offlineAction,
   picking,
 }: {
   clients: readonly ClientView[];
+  // Undefined until its own read answers.
+  ipv6?: ClientIpv6View;
   selectedMac?: string;
   // Sits under the offline list (Clear All).
   offlineAction?: React.ReactNode;
@@ -52,10 +69,11 @@ export function ClientList({
   const [sort, setSort] = useState<SortKey>("name");
   const [offlineOpen, setOfflineOpen] = useState(false);
 
+  const addresses = useMemo(() => ipv6ByMac(ipv6), [ipv6]);
   const { online, offline } = useMemo(() => {
-    const shown = sortClients(filterClients(clients, q), sort);
+    const shown = sortClients(filterClients(clients, q, addresses), sort);
     return { online: shown.filter((c) => c.online), offline: shown.filter((c) => !c.online) };
-  }, [clients, q, sort]);
+  }, [clients, addresses, q, sort]);
   // A search should find offline clients too.
   const showOffline = offlineOpen || q.trim() !== "";
   const selected = (c: ClientView) => c.mac.toLowerCase() === selectedMac?.toLowerCase();
@@ -65,6 +83,7 @@ export function ClientList({
       <ClientRow
         key={c.mac}
         client={c}
+        v6={{ prefix: ipv6?.prefix ?? null, ips: addresses.get(macKey(c.mac)) ?? [] }}
         selected={selected(c)}
         pick={
           picking && {

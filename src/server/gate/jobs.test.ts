@@ -100,7 +100,7 @@ describe("write gate against the fake Deco", () => {
 
   it("a restore write goes through the policy: another area, an unknown write, or a word-guarded one is refused", () => {
     const { gate } = setup({
-      enabledAreas: ["led", "clients", "ipv6-firewall"],
+      enabledAreas: ["led", "clients", "wifi"],
       allowUnverified: true,
     });
     expect(() => gate.submit(ledSpec({ restoreWrite: "BLOCKED_LIST_UNBLOCK" }))).toThrowError(
@@ -109,16 +109,14 @@ describe("write gate against the fake Deco", () => {
     expect(() => gate.submit(ledSpec({ restoreWrite: "NOT_A_WRITE" }))).toThrowError(
       /not a registry write/,
     );
+    // A write without a body template: a templated one is refused earlier, for its missing body.
     const guarded = ledSpec({
-      area: "ipv6-firewall",
-      write: "IPV6_FIREWALL_LIST_ADD",
-      read: "IPV6_FIREWALL_LIST_GET",
-      confirm: "ipv6-firewall",
-      body: {
-        operation: "add",
-        params: { firewall_list: [{ ip: "2001:db8::10", port: 1, protocol: "tcp", name: "eA==" }] },
-      },
-      restoreWrite: "IPV6_FIREWALL_LIST_MODIFY",
+      area: "wifi",
+      write: "BEAMFORMING_SET",
+      read: "BEAMFORMING_GET",
+      confirm: "wifi",
+      body: ledBody(true),
+      restoreWrite: "BEAMFORMING_SET",
     });
     expect(() => gate.submit(guarded)).toThrowError(/disruptive or need a typed word/);
   });

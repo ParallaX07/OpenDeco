@@ -3,6 +3,7 @@ import { NETWORK_POLL_MS } from "@shared/polling";
 import { queryKeys } from "@shared/query-keys";
 import {
   firewallViewSchema,
+  ipv6ClientsViewSchema,
   ipv6ViewSchema,
   jobStartedSchema,
   type FirewallRule,
@@ -33,6 +34,19 @@ export function useIpv6Firewall() {
     queryKey: queryKeys.ipv6Firewall,
     queryFn: ({ signal }) => api("/api/ipv6/firewall", firewallViewSchema, { signal }),
     ...common,
+  });
+}
+
+// Read only while asked for (the add form is open, or rules need device names), never
+// polled. The read makes the Deco ping its neighbours, so focus and reconnect don't repeat it.
+export function useIpv6Clients(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.ipv6Clients,
+    queryFn: ({ signal }) => api("/api/ipv6/clients", ipv6ClientsViewSchema, { signal }),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
@@ -75,6 +89,13 @@ export const useAddRule = (view: FirewallView) =>
     basedOn: view.read,
     confirm: v.confirm,
   }));
+
+// `basedOn` is the list as it was when the rule was opened, so a list that changed since is refused.
+export const useEditRule = () =>
+  useStart<WithConfirm<{ id: string; rule: FirewallRule; basedOn: FirewallView["read"] }>>(
+    "/api/ipv6/firewall/edit",
+    (v) => ({ id: v.id, rule: v.rule, basedOn: v.basedOn, confirm: v.confirm }),
+  );
 
 export const useRemoveRule = (view: FirewallView) =>
   useStart<WithConfirm<{ id: string }>>("/api/ipv6/firewall/remove", (v) => ({

@@ -1,3 +1,28 @@
 {
-  "client_list": []
+  "client_list": [
+    {
+      "name": "RGV2aWNlLTE=",
+      "mac": "MAC-00000012",
+      "ip": "2001:db8::4",
+      "client_type": "pc"
+    },
+    {
+      "name": "RGV2aWNlLTE=",
+      "mac": "MAC-00000012",
+      "ip": "2001:db8::5",
+      "client_type": "pc"
+    },
+    {
+      "name": "RGV2aWNlLTI=",
+      "mac": "MAC-00000013",
+      "ip": "2001:db8::6",
+      "client_type": "phone"
+    },
+    {
+      "name": "RGV2aWNlLTM=",
+      "mac": "MAC-00000014",
+      "ip": "2001:db8::7",
+      "client_type": "tv"
+    }
+  ]
 }

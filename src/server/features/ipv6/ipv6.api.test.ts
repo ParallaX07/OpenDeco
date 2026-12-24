@@ -5,6 +5,7 @@ import {
   IPV6_CONFIRM,
   IPV6_FIREWALL_CONFIRM,
   firewallViewSchema,
+  ipv6ClientsViewSchema,
   ipv6ViewSchema,
   type Ipv6Settings,
 } from "../../../shared/schemas/ipv6.ts";
@@ -59,6 +60,11 @@ function memoryDeco(initial: Record<string, unknown> = {}) {
             ...e,
             ...(flags.mangleAddName && { name: "eA==" }),
           });
+      }
+      if (name === "IPV6_FIREWALL_LIST_MODIFY") {
+        const l = get("IPV6_FIREWALL_LIST_GET");
+        const [e] = body.params.firewall_list as { id: string }[];
+        l.firewall_list = l.firewall_list.map((r: { id: string }) => (r.id === e!.id ? e : r));
       }
       if (name === "IPV6_FIREWALL_LIST_REMOVE") {
         const l = get("IPV6_FIREWALL_LIST_GET");
@@ -775,7 +781,7 @@ describe("IPv6 firewall", () => {
       error: string;
     };
     expect(job.state).toBe("failed");
-    expect(job.error).toMatch(/new rule is not in the list/);
+    expect(job.error).toMatch(/rule as sent is not in the list/);
     expect(gate.writesStopped()).toBeTruthy();
   });
 
@@ -831,6 +837,88 @@ describe("IPv6 firewall", () => {
     expect(deco.sent).toHaveLength(2);
   });
 
+  it.each(["udp", "all"])("sends a %s rule without allowUnverified", async (protocol) => {
+    const { api, deco, gate } = await mk({}, ["ipv6-firewall"], false);
+    const v = await fw(api);
+    const res = await post(api, "add", {
+      rule: { ...rule, protocol },
+      basedOn: v.read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(res.status).toBe(202);
+    await gate.settled();
+    expect(gate.writesStopped()).toBeFalsy();
+    expect(deco.sent[0]!.body).toMatchObject({ params: { firewall_list: [{ protocol }] } });
+  });
+
+  describe("editing a rule", () => {
+    const rules = [
+      { id: "0", ip: "2001:db8::9", port: "57352", protocol: "all", name: "eA==" },
+      { id: "1", ip: "2001:db8::10", port: "8080", protocol: "tcp", name: "d2Vi" },
+    ];
+    const list = () => ({
+      IPV6_FIREWALL_LIST_GET: { firewall_list_limit: 2, firewall_list: structuredClone(rules) },
+    });
+    const edited = { ...rule, port: 8081, protocol: "udp" };
+    const edit = async (m: Awaited<ReturnType<typeof mk>>, over: object = {}) =>
+      post(m.api, "edit", {
+        id: "1",
+        rule: edited,
+        basedOn: (await fw(m.api)).read,
+        confirm: IPV6_FIREWALL_CONFIRM,
+        ...over,
+      });
+
+    it("is offered and accepted without allowUnverified", async () => {
+      const m = await mk(list(), ["ipv6-firewall"], false);
+      expect((await fw(m.api)).canEdit).toBe(true);
+      expect((await edit(m)).status).toBe(202);
+      await m.gate.settled();
+      expect(m.deco.sent).toHaveLength(1);
+    });
+
+    it("stops writes when the Deco changes another rule too", async () => {
+      const m = await mk(list());
+      const send = m.deco.port.write.bind(m.deco.port);
+      m.deco.port.write = async (...a) => {
+        await send(...a);
+        m.deco.get("IPV6_FIREWALL_LIST_GET").firewall_list[0].port = "1";
+      };
+      expect((await edit(m)).status).toBe(202);
+      await m.gate.settled();
+      expect(m.gate.writesStopped()?.reason).toMatch(/another rule changed/);
+    });
+
+    it("sends the whole rule with its id, also in a full list, and leaves the others", async () => {
+      const m = await mk(list());
+      expect((await edit(m)).status).toBe(202);
+      await m.gate.settled();
+      expect(m.gate.writesStopped()).toBeFalsy();
+      expect(m.deco.sent[0]!.body).toEqual({
+        operation: "edit",
+        params: {
+          firewall_list: [
+            { id: "1", ip: "2001:db8::10", port: 8081, protocol: "udp", name: "d2Vi" },
+          ],
+        },
+      });
+      expect((await fw(m.api)).rules).toMatchObject([
+        { id: "0", port: 57352 },
+        { id: "1", ...edited },
+      ]);
+    });
+
+    it("refuses an unknown id and a clash with another rule; a rename is no clash with itself", async () => {
+      const m = await mk(list());
+      expect((await edit(m, { id: "7" })).status).toBe(409);
+      const clash = await edit(m, { rule: { ...rule, ip: "2001:db8::9", port: 57352 } });
+      expect(await clash.json()).toMatchObject({ reason: "duplicate" });
+      expect(m.deco.sent).toHaveLength(0);
+      expect((await edit(m, { rule: { ...rule, name: "web 2" } })).status).toBe(202);
+      await m.gate.settled();
+    });
+  });
+
   it("refuses an address off the Deco's network and a missing prefix, nothing sent", async () => {
     const { api, deco } = await mk();
     const v = await fw(api);
@@ -865,5 +953,60 @@ describe("IPv6 firewall", () => {
     await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
     await gate.settled();
     expect(gate.writesStopped()?.reason).toMatch(/another rule changed/);
+  });
+});
+
+describe("GET /api/ipv6/clients", () => {
+  const b64 = (v: string) => Buffer.from(v).toString("base64");
+  const list = async (initial: Record<string, unknown> = {}) => {
+    const { api } = await mk(initial);
+    const res = await api("/api/ipv6/clients");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toMatch(/MAC-|"mac"/);
+    return ipv6ClientsViewSchema.parse(JSON.parse(text)).clients;
+  };
+
+  it("needs a panel login", async () => {
+    const { app } = await mk();
+    expect((await app.request("/api/ipv6/clients")).status).toBe(401);
+  });
+
+  it("lists each address of each device in the router's order, without MACs", async () => {
+    expect(await list()).toEqual([
+      { name: "Device-1", ip: "2001:db8::4", type: "computer" },
+      { name: "Device-1", ip: "2001:db8::5", type: "computer" },
+      { name: "Device-2", ip: "2001:db8::6", type: "phone" },
+      { name: "Device-3", ip: "2001:db8::7", type: "tv" },
+    ]);
+  });
+
+  it("keeps only addresses a rule could be added for, and tolerates odd entries", async () => {
+    const client_list = [
+      null,
+      "junk",
+      {},
+      { ip: 5, name: 7 },
+      { ip: "not-an-address" },
+      { ip: "2001:db8:9::10", name: b64("off prefix") },
+      { ip: "fe80::10", name: b64("link local") },
+      { ip: "2001:db8::2", name: b64("deco lan") },
+      { ip: "2001:db8::3", name: b64("deco prefix") },
+      { ip: "2001:db8::1", name: b64("deco wan") },
+      { ip: "2001:DB8:0:0::10", name: 7, client_type: 9, mac: "MAC-00000012" },
+      { ip: "2001:db8::10", name: b64("duplicate") },
+    ];
+    expect(await list({ IPV6_CLIENT_LIST_GET: { client_list } })).toEqual([
+      { name: "Unknown device", ip: "2001:db8::10", type: "other" },
+    ]);
+  });
+
+  it("is empty without a prefix or with IPv6 off", async () => {
+    const on = structuredClone(fixtures.reads.get(getEntry("IPV6_GET")!.opcode)) as {
+      lan: { prefix: string };
+    };
+    on.lan.prefix = "";
+    expect(await list({ IPV6_GET: on })).toEqual([]);
+    expect(await list({ IPV6_GET: OFF })).toEqual([]);
   });
 });

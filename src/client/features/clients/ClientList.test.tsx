@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
-import { filterClients, sortClients } from "./ClientList";
+import { filterClients, ipv6ByMac, sortClients } from "./ClientList";
 
 const list = [
   makeClient({ mac: "A", name: "Zed", downKBps: 5, ip: "192.168.68.9" }),
@@ -17,6 +17,20 @@ describe("client list helpers", () => {
     expect(filterClients(list, "  ")).toHaveLength(3);
     const made = [makeClient({ mac: "D", vendor: "Raspberry Pi Trading Ltd" })];
     expect(filterClients(made, "raspberry")).toHaveLength(1);
+  });
+
+  it("finds a client by any of its IPv6 addresses, in full, in part, in any spelling", () => {
+    const byMac = ipv6ByMac({
+      readAt: 1,
+      stale: false,
+      prefix: null,
+      clients: [{ mac: "a", ips: ["2001:db8::4", "2001:db8::abcd:5"] }],
+    });
+    const found = (q: string) => filterClients(list, q, byMac).map((c) => c.mac);
+    expect(found("2001:db8::4")).toEqual(["A"]);
+    expect(found("ABCD:5")).toEqual(["A"]);
+    expect(found("2001:0DB8:0:0:0:0:ABCD:0005")).toEqual(["A"]);
+    expect(found("2001:db8::7")).toEqual([]);
   });
 
   it("sorts by name or speed", () => {

@@ -125,7 +125,8 @@ describe("registry", () => {
           "NETWORK_OPTIMIZATION_OPTIMIZE",
           "DEVICE_LIST_REBOOT", // one satellite (gate/nodeBody.ts)
           "CLIENT_ISOLATION_SET", // jobs 116 and 119
-          "IPV6_FIREWALL_LIST_ADD", // jobs 129-130, one TCP rule (gate/firewallBody.ts)
+          "IPV6_FIREWALL_LIST_ADD", // jobs 129-134, one rule (gate/firewallBody.ts)
+          "IPV6_FIREWALL_LIST_MODIFY", // jobs 135-137
           "IPV6_FIREWALL_LIST_REMOVE",
           "BANDWIDTH_SET", // jobs 124-125, QoS on before and after (gate/qosBody.ts)
         ].includes(w.name)

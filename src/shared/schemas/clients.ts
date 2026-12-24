@@ -317,3 +317,14 @@ export const unavailableSchema = z.object({
   error: z.string(),
   session: z.object({ state: z.string(), retryAt: z.number().int().nullable() }),
 });
+
+// GET /api/client-ipv6: each client's IPv6 addresses (empty while IPv6 is off).
+export const clientIpv6ViewSchema = z.object({
+  readAt: z.number().int(),
+  stale: z.boolean(),
+  refreshing: z.boolean().optional(),
+  // The Deco's IPv6 prefix, to shorten addresses on it.
+  prefix: z.string().nullable(),
+  clients: z.array(z.object({ mac: z.string(), ips: z.array(z.string()) })),
+});
+export type ClientIpv6View = z.infer<typeof clientIpv6ViewSchema>;

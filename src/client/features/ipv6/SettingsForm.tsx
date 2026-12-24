@@ -34,6 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { WritesOffNote } from "@/components/WritesOffNote";
+import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { toastFirstFieldError } from "@/lib/forms";
 import { OptionPicker, type Option } from "./OptionPicker";
 import { Card, ChoiceRow, SectionLabel, SwitchRow } from "./rows";
@@ -101,6 +102,7 @@ export function SettingsForm(p: {
     ? untestedChange(toConfirm, p.view.enabled ? p.view.settings : null)
     : [];
   const w = f.watch();
+  const unsaved = useUnsavedGuard(w, values, f.formState.isDirty);
   // Turning IPv6 on from off: offer what it last ran with, or make the user pick.
   // Turning it back off while the Deco is still off drops the edits.
   const toggle = (on: boolean) => {
@@ -421,10 +423,14 @@ export function SettingsForm(p: {
         pending={p.pending}
         blocked={untestedNames.length > 0 && !accepted}
         onConfirm={(typed) => {
-          if (toConfirm) p.onSave(toConfirm, typed, untestedNames.length > 0 && accepted);
+          if (toConfirm) {
+            unsaved.markSent();
+            p.onSave(toConfirm, typed, untestedNames.length > 0 && accepted);
+          }
           closeConfirm();
         }}
       />
+      {unsaved.prompt}
     </form>
   );
 }

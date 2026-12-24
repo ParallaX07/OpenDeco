@@ -7,19 +7,22 @@ import {
   DIAL_TYPES,
   GET_ADDR_TYPES,
   firewallReadSchema,
+  ipv6ClientsReadSchema,
   ipv6ReadSchema,
   type FirewallRule,
   type FirewallView,
+  type Ipv6ClientsView,
   type Ipv6Read,
   type Ipv6Settings,
   type Ipv6View,
   untestedChange,
 } from "../../../shared/schemas/ipv6.ts";
-import { canonicalV6 } from "../../../shared/ipv6Addr.ts";
+import { canonicalV6, strip64 } from "../../../shared/ipv6Addr.ts";
 import { internetResultSchema } from "../../../shared/schemas/routerReads.ts";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import type { WriteBody } from "../../deco/port.ts";
+import { getEntry } from "../../deco/registry.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import type { WriteJobRow } from "../../repos/writeJobsRepo.ts";
 import { weakIpv6Shapes } from "../../gate/ipv6Body.ts";
@@ -27,9 +30,10 @@ import { stripSnapshotSecrets } from "../../gate/snapshotSecrets.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
 import { registerSecretValue } from "../../log.ts";
 import { leafPaths, sameValue } from "../../gate/verify.ts";
+import { mapClientType } from "../clients/clients.ts";
 import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
-import { checkFirewallRule, localHostV6 } from "./firewallGuard.ts";
+import { checkFirewallRule, lanAddressRefusal, localHostV6 } from "./firewallGuard.ts";
 import { buildSetBody, runsOwnAccount } from "./body.ts";
 
 // A version token for a raw IPV6_GET value: a hash over the key-sorted JSON, with any
@@ -189,6 +193,7 @@ export async function loadFirewall(reads: Reads): Promise<FirewallView> {
     ...readMeta([list, v6]),
     ipv6Enabled: ipv6ReadSchema.parse(v6.value).enable_ipv6,
     limit: read.firewall_list_limit ?? null,
+    canEdit: getEntry("IPV6_FIREWALL_LIST_MODIFY")?.grade === "m4-verified",
     rules: read.firewall_list.flatMap((e) =>
       e.id === undefined
         ? []
@@ -204,6 +209,27 @@ export async function loadFirewall(reads: Reads): Promise<FirewallView> {
     ),
     read,
   };
+}
+
+// The devices a firewall rule can be added for, in the router's order: one row per address
+// (a device may have several). Addresses the add would refuse are left out.
+export async function loadIpv6Clients(reads: Reads): Promise<Ipv6ClientsView> {
+  const v6 = await reads.get("IPV6_GET");
+  registerReadSecrets(v6.value);
+  const read = ipv6ReadSchema.parse(v6.value);
+  // Never read the list with IPv6 off: that read makes the Deco ping its neighbours.
+  if (!read.enable_ipv6) return { ...readMeta([v6]), clients: [] };
+  const list = await reads.get("IPV6_CLIENT_LIST_GET");
+  const clients = new Map<string, Ipv6ClientsView["clients"][number]>();
+  for (const e of ipv6ClientsReadSchema.parse(list.value).client_list) {
+    const ip = canonicalV6(strip64(e.ip ?? ""));
+    if (ip === null || clients.has(ip) || lanAddressRefusal(read, ip)) {
+      continue;
+    }
+    const name = decodeText(e.name).trim() || "Unknown device";
+    clients.set(ip, { name, ip, type: mapClientType(e.client_type) });
+  }
+  return { ...readMeta([list, v6]), clients: [...clients.values()] };
 }
 
 // Why a write was not started. The route maps `kind` to an HTTP status.
@@ -358,8 +384,18 @@ export async function saveSettings(
   return { ok: true, jobId: started.jobId, jobIds: [started.jobId], warning: null, finished };
 }
 
+type FirewallWrite =
+  | "IPV6_FIREWALL_LIST_ADD"
+  | "IPV6_FIREWALL_LIST_MODIFY"
+  | "IPV6_FIREWALL_LIST_REMOVE";
+const LENGTH_CHANGE: Record<FirewallWrite, number> = {
+  IPV6_FIREWALL_LIST_ADD: 1,
+  IPV6_FIREWALL_LIST_MODIFY: 0,
+  IPV6_FIREWALL_LIST_REMOVE: -1,
+};
+
 const firewallSpec = (
-  write: "IPV6_FIREWALL_LIST_ADD" | "IPV6_FIREWALL_LIST_REMOVE",
+  write: FirewallWrite,
   body: WriteBody,
   confirm: string,
   basedOn: unknown,
@@ -375,7 +411,7 @@ const firewallSpec = (
   // checks the entry itself. A failure stops writes (no restore body: a
   // re-added rule gets a new id).
   paths: ["firewall_list.length"],
-  expected: { "firewall_list.length": length + (write === "IPV6_FIREWALL_LIST_ADD" ? 1 : -1) },
+  expected: { "firewall_list.length": length + LENGTH_CHANGE[write] },
   disruptive: true,
   confirm,
   expectedBefore: { read: "IPV6_FIREWALL_LIST_GET", value: basedOn },
@@ -396,7 +432,7 @@ const contentOf = (list: Ipv6FirewallList) =>
 
 async function firewallWrite(
   { reads, gate }: Pick<Deps, "reads" | "gate">,
-  write: "IPV6_FIREWALL_LIST_ADD" | "IPV6_FIREWALL_LIST_REMOVE",
+  write: FirewallWrite,
   body: WriteBody,
   req: { confirm: string; basedOn: unknown },
   length: number,
@@ -464,36 +500,71 @@ export function addRule(
   if (based.firewall_list_limit !== undefined && list.length >= based.firewall_list_limit) {
     return Promise.resolve(refuse("conflict", "The rule list is full.", "full"));
   }
-  const entry = ruleEntry(req.rule);
   return firewallWrite(
     deps,
     "IPV6_FIREWALL_LIST_ADD",
     addRuleBody(req.rule),
     req,
     list.length,
-    (now) => {
-      const at = now.findIndex(
-        (e) =>
-          canonicalV6(e.ip ?? "") === entry.ip &&
-          Number(e.port) === entry.port &&
-          e.protocol === entry.protocol &&
-          e.name === entry.name,
-      );
-      if (at === -1) return "the new rule is not in the list";
-      return sameValue(contentOf(now.toSpliced(at, 1)), contentOf(list))
-        ? null
-        : "another rule changed";
-    },
-    deps.anyAddress
-      ? undefined
-      : (v6, existing) =>
-          checkFirewallRule({
-            rule: req.rule,
-            v6,
-            existing,
-            hostV6: (deps.hostV6 ?? localHostV6)(),
-            panelPort: deps.panelPort,
-          }),
+    holdsRule(req.rule, list),
+    ruleGuard(deps, req.rule),
+  );
+}
+
+// Why a read-back is not `others` plus this one rule, or null when it is.
+const holdsRule = (rule: FirewallRule, others: Ipv6FirewallList) => (now: Ipv6FirewallList) => {
+  const entry = ruleEntry(rule);
+  const at = now.findIndex(
+    (e) =>
+      canonicalV6(e.ip ?? "") === entry.ip &&
+      Number(e.port) === entry.port &&
+      e.protocol === entry.protocol &&
+      e.name === entry.name,
+  );
+  if (at === -1) return "the rule as sent is not in the list";
+  return sameValue(contentOf(now.toSpliced(at, 1)), contentOf(others))
+    ? null
+    : "another rule changed";
+};
+
+// `editing`: the id of the rule being replaced, which is no duplicate of itself.
+const ruleGuard = (deps: FirewallDeps, rule: FirewallRule, editing?: string) =>
+  deps.anyAddress
+    ? undefined
+    : (v6: Ipv6Read, existing: Ipv6FirewallList) =>
+        checkFirewallRule({
+          rule,
+          v6,
+          existing: existing.filter((e) => editing === undefined || String(e.id) !== editing),
+          hostV6: (deps.hostV6 ?? localHostV6)(),
+          panelPort: deps.panelPort,
+        });
+
+// The app's edit (FirewallDetailActivity): the whole rule, with the id it was read with. The app's
+// code shows no operation word; "edit" is what our M4 took for its other list edits (0x40B2,
+// 0x40C2, 0x4297).
+export const editRuleBody = (id: string, rule: FirewallRule): WriteBody => ({
+  operation: "edit",
+  params: { firewall_list: [{ id, ...ruleEntry(rule) }] },
+});
+
+export function editRule(
+  deps: FirewallDeps,
+  req: { id: string; rule: FirewallRule; basedOn: unknown; confirm: string },
+): Promise<Started> {
+  const list = firewallReadSchema.parse(req.basedOn).firewall_list;
+  const others = list.filter((e) => e.id === undefined || String(e.id) !== req.id);
+  if (others.length !== list.length - 1) {
+    return Promise.resolve(refuse("conflict", "That rule is not in the list.", "stale"));
+  }
+  return firewallWrite(
+    deps,
+    "IPV6_FIREWALL_LIST_MODIFY",
+    editRuleBody(req.id, req.rule),
+    req,
+    list.length,
+    holdsRule(req.rule, others),
+    ruleGuard(deps, req.rule, req.id),
   );
 }
 

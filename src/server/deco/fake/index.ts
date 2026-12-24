@@ -242,6 +242,19 @@ export const WRITE_APPLIERS: Readonly<Record<number, Applier>> = {
       return { ...cur, firewall_list: [...have, ...added] };
     },
   },
+  // MODIFY: the whole rule replaces the one with its id.
+  0x4233: {
+    read: 0x4230,
+    apply: (cur, p) => {
+      const [rule] = p.firewall_list as Rows;
+      return {
+        ...cur,
+        firewall_list: listOf(cur, "firewall_list").map((r) =>
+          String(r.id) === rule!.id ? { ...rule } : r,
+        ),
+      };
+    },
+  },
   0x4232: {
     read: 0x4230,
     apply: (cur, p) => ({

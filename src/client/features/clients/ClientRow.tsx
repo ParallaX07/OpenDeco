@@ -1,3 +1,4 @@
+import { shortV6 } from "@shared/ipv6Addr";
 import type { ClientView } from "@shared/schemas/clients";
 import { Link } from "@tanstack/react-router";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,8 +16,11 @@ export function ClientRow({
   selected = false,
   to = "/clients",
   pick,
+  v6,
 }: {
   client: ClientView;
+  // Given (even empty): an online row has the address line.
+  v6?: { prefix: string | null; ips: readonly string[] };
   selected?: boolean;
   to?: "/clients";
   pick?: RowPick;
@@ -61,6 +65,24 @@ export function ClientRow({
         <ItemDescription className="block truncate text-[13px] text-ink-muted">
           {client.online ? <Speeds client={client} /> : "Offline"}
           {sub ? <span className="block truncate">{sub}</span> : null}
+          {/* IPv4 is there from the first paint, so IPv6 arriving moves nothing. */}
+          {v6 && client.online ? (
+            <span className="flex tabular-nums">
+              <span className="shrink-0">{client.ip || "n/a"}</span>
+              {/* Kept out of the row's accessible name; the detail has the full addresses. */}
+              {v6.ips[0] ? (
+                <span aria-hidden className="min-w-0 truncate whitespace-pre">
+                  {` · ${shortV6(v6.ips[0], v6.prefix)}`}
+                </span>
+              ) : null}
+              {/* Outside the truncated part, so a narrow row still shows there are more. */}
+              {v6.ips.length > 1 ? (
+                <span aria-hidden className="shrink-0 whitespace-pre">
+                  {` +${v6.ips.length - 1}`}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </ItemDescription>
       </ItemContent>
       {client.online ? <SignalIcon client={client} /> : null}

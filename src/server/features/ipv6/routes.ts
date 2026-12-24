@@ -5,15 +5,26 @@ import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import {
   firewallAddRequestSchema,
+  firewallEditRequestSchema,
   firewallRemoveRequestSchema,
   firewallViewSchema,
+  ipv6ClientsViewSchema,
   ipv6SaveRequestSchema,
   ipv6ViewSchema,
   jobStartedSchema,
 } from "../../../shared/schemas/ipv6.ts";
 import type { Gate } from "../../gate/jobs.ts";
 import { forScreen, ReadsUnavailableError, unavailableBody, type Reads } from "../reads.ts";
-import { addRule, loadFirewall, loadIpv6, removeRule, saveSettings, type Started } from "./ipv6.ts";
+import {
+  addRule,
+  editRule,
+  loadFirewall,
+  loadIpv6,
+  loadIpv6Clients,
+  removeRule,
+  saveSettings,
+  type Started,
+} from "./ipv6.ts";
 
 export function mountIpv6Routes(
   app: Hono,
@@ -63,11 +74,19 @@ export function mountIpv6Routes(
       c.json(firewallViewSchema.parse(await loadFirewall(forScreen(deps.reads)))),
     ),
   );
+  app.get("/api/ipv6/clients", (c) =>
+    respond(c, async () =>
+      c.json(ipv6ClientsViewSchema.parse(await loadIpv6Clients(forScreen(deps.reads)))),
+    ),
+  );
   app.post("/api/ipv6/settings", (c) =>
     post(c, ipv6SaveRequestSchema, (req) => saveSettings(deps, req)),
   );
   app.post("/api/ipv6/firewall/add", (c) =>
     post(c, firewallAddRequestSchema, (req) => addRule(deps, req)),
+  );
+  app.post("/api/ipv6/firewall/edit", (c) =>
+    post(c, firewallEditRequestSchema, (req) => editRule(deps, req)),
   );
   app.post("/api/ipv6/firewall/remove", (c) =>
     post(c, firewallRemoveRequestSchema, (req) => removeRule(deps, req)),

@@ -72,17 +72,16 @@ describe("gate policy", () => {
   });
 
   it("refuses a write below m4-verified unless the gate allows unverified", () => {
-    const entry = REGISTRY.find((e) => e.name === "IPV6_FIREWALL_LIST_MODIFY")!;
+    const entry = REGISTRY.find((e) => e.name === "DDNS_SET")!;
     expect(entry.grade).not.toBe("m4-verified");
-    const fw = spec({
-      area: "ipv6-firewall",
-      write: "IPV6_FIREWALL_LIST_MODIFY",
-      read: "IPV6_FIREWALL_LIST_GET",
-      confirm: "ipv6-firewall",
+    const ddns = spec({
+      area: "ddns",
+      write: "DDNS_SET",
+      read: "DDNS_GET",
+      body: { operation: "set", params: { ddns_status: false } },
+      paths: ["ddns_status"],
     });
-    expect(refusal(() => gateWith({ enabledAreas: ["ipv6-firewall"] }).submit(fw))).toBe(
-      "unverified",
-    );
+    expect(refusal(() => gateWith({ enabledAreas: ["ddns"] }).submit(ddns))).toBe("unverified");
     expect(touched).toEqual([]);
   });
 

@@ -10,6 +10,7 @@ import {
   blockedViewSchema,
   clearAllRequestSchema,
   clearAllViewSchema,
+  clientIpv6ViewSchema,
   clientIsolationViewSchema,
   clientRenameRequestSchema,
   clientSwitchRequestSchema,
@@ -41,6 +42,7 @@ import {
   type ActionDeps,
   type Who,
 } from "./actions.ts";
+import { loadClientIpv6 } from "./clientIpv6.ts";
 import { loadBlocked, loadContext } from "./context.ts";
 import { currentBatch, dismissBatch, startBatch, stopBatch } from "./bulk.ts";
 import {
@@ -134,6 +136,11 @@ export function mountClientRoutes(app: Hono, deps: ClientRouteDeps): void {
       ]);
       return c.json(reservationViewSchema.parse(reservationView(ctx)));
     }),
+  );
+
+  // Its own route: IPv6 must never delay or fail the client list.
+  app.get("/api/client-ipv6", (c) =>
+    respond(c, async () => c.json(clientIpv6ViewSchema.parse(await loadClientIpv6(screen)))),
   );
 
   app.get("/api/client-isolation", (c) =>

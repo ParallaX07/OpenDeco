@@ -25,7 +25,13 @@ import {
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
 import { classifyWirelessParams, WIRELESS_SHAPE_GRADES } from "./wirelessBody.ts";
-import { firewallAddProblem, firewallRemoveProblem } from "./firewallBody.ts";
+import {
+  FIREWALL_PROTOCOL_GRADES,
+  firewallAddProblem,
+  firewallAddShape,
+  firewallModifyProblem,
+  firewallRemoveProblem,
+} from "./firewallBody.ts";
 import { bandwidthProblem, reportSettingProblem } from "./qosBody.ts";
 import { ECO_SHAPE_GRADES, ecoProblem, possibleEcoShapes } from "./ecoBody.ts";
 import {
@@ -75,10 +81,17 @@ export function classifyExtra(
     const why = reportSettingProblem(params);
     return why ? { refused: why } : { weak: [] };
   }
-  if (name === "IPV6_FIREWALL_LIST_ADD" || name === "IPV6_FIREWALL_LIST_REMOVE") {
+  if (name === "IPV6_FIREWALL_LIST_ADD") {
+    return judge(
+      firewallAddProblem(params),
+      () => [firewallAddShape(params)],
+      FIREWALL_PROTOCOL_GRADES,
+    );
+  }
+  if (name === "IPV6_FIREWALL_LIST_MODIFY" || name === "IPV6_FIREWALL_LIST_REMOVE") {
     const why =
-      name === "IPV6_FIREWALL_LIST_ADD"
-        ? firewallAddProblem(params)
+      name === "IPV6_FIREWALL_LIST_MODIFY"
+        ? firewallModifyProblem(params)
         : firewallRemoveProblem(params);
     return why ? { refused: why } : { weak: [] };
   }
