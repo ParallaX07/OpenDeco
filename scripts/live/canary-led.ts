@@ -16,7 +16,7 @@
 // retried (the persisted login lock stays in force). The script refuses to start
 // when writes have been stopped, the login is locked or a job is in flight.
 //
-// Run by the orchestrating session only, with the user present.
+// Run by hand only, and attended.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

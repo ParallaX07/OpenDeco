@@ -45,7 +45,7 @@ const sessions: DecoSession[] = [];
 beforeEach(async () => {
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-dhcp-"));
-  caps = join(out, "capabilities.md");
+  caps = join(out, "router-state.md");
   writeFileSync(caps, CAPS);
   lines = [];
   restoreLimits = overrideLimits({
@@ -87,7 +87,7 @@ const run = (over: Partial<Parameters<typeof runDhcp>[0]> = {}) =>
     confirm: "dhcp",
     link: "ethernet",
     outDir: out,
-    capabilitiesFile: caps,
+    stateFile: caps,
     probe,
     ask: keep,
     hostNets: () => NETS,
@@ -113,6 +113,17 @@ const dnsNow = () => {
 };
 
 describe("live:dhcp refusals (nothing is read or sent)", () => {
+  it("a DNS change refuses when the router state file is missing", async () => {
+    const r = await run({
+      step: "dhcp-dns",
+      dns1: "1.1.1.1",
+      stateFile: join(out, "no-such-file.md"),
+    });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
+    expect(fake!.stats.writes).toBe(0);
+  });
+
   it("needs the step's arguments, --yes, the registry word, --link ethernet", async () => {
     for (const over of [
       { step: "lan-ip-change" },

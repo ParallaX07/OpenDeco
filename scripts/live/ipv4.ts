@@ -10,7 +10,7 @@
 //     --step pppoe-writeback   the app's PPPoE body with the current values, no credentials
 //     --step dns-manual --dns1 <ip> [--dns2 <ip>]   Manual DNS (needs auto DNS on)
 //     --step dns-auto          back to Auto DNS (only when Manual DNS is still live)
-//   Run the steps in this order, one run each, each with explicit approval.
+//   Run the steps in this order, one run each, each with a go-ahead.
 //   pppoe-writeback comes before both DNS steps: on a PPPoE line they send the same
 //   PPPoE body (without user_info), so the first send of that account-risk body must be
 //   the pure write-back. On a PPPoE line the DNS steps refuse until a done
@@ -18,10 +18,10 @@
 //   dns-auto is only for when you kept Manual DNS, and its answer is revert as well.
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco app
-//   first; the panel host on Ethernet; the user at home; no panel server running.
+//   first; the panel host on Ethernet; someone at home; no panel server running.
 //
 // Safety: IPV4_SET is disruptive, guarded and `inferred`. This script sends nothing
-// unless IPV4_SET is in ENABLED_GUARDED, which needs the user's written approval
+// unless IPV4_SET is in ENABLED_GUARDED, which needs the maintainer's written approval
 // (docs/safety.md); without it a real run does not even log in (only --dry-run
 // logs in, and only to read). It goes through the write gate: snapshot,
 // typed word, rollback watch with the connectivity check and the PPPoE account check,
@@ -198,7 +198,7 @@ export async function runIpv4(deps: Ipv4Deps): Promise<Ipv4Result> {
     // The gate, the port and the session each check this again; nothing here lifts it.
     if (!(deps.enabledGuarded ?? ENABLED_GUARDED).has(entry.opcode)) {
       return refuse(
-        "IPV4_SET is not in ENABLED_GUARDED (src/server/deco/denylist.ts); that needs the user's written approval. Nothing was sent.",
+        "IPV4_SET is not in ENABLED_GUARDED (src/server/deco/denylist.ts); that needs the maintainer's written approval. Nothing was sent.",
       );
     }
   }

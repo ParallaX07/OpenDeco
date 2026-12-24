@@ -50,8 +50,8 @@
 // offline clients `shape` listed). Targets are chosen by the index `shape`
 // printed (offline clients first, then online ones); the full MACs
 // live in a git-ignored local file under data/ and are never printed. One
-// login, never retried (a rejection sets the persisted login lock). Run by the
-// orchestrating session only, with the user present.
+// login, never retried (a rejection sets the persisted login lock). Run
+// by hand only, and attended.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -421,7 +421,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
   }
   if (kindOfRestore) {
     // The newest unrestored record for this MAC, of the matching write. Nothing else is
-    // ever "restored": a state this script did not set is the user's.
+    // ever "restored": a state this script did not set was chosen by someone, so it stays.
     record = pending.findLast((p) => p.kind === kindOfRestore && sameTarget(p)) ?? null;
     if (!record) return refuse(`no finished ${kindOfRestore} to undo.`);
   }
@@ -633,7 +633,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         }
         const link = entry?.link_priority as LinkPriority | undefined;
         if (step === "link-pin" && (!link || isPin(link))) {
-          stop(`target ${target.index} is not on Auto (the user's own choice); nothing sent`);
+          stop(`target ${target.index} is not on Auto (someone set it); nothing sent`);
           return { exitCode, file: null, bodies: [] };
         }
         if (step !== "unblock" && blockedEntry) {
@@ -854,7 +854,7 @@ export async function runClientsVerify(deps: VerifyDeps): Promise<VerifyResult> 
         : "Device Isolation is off and the Deco ignores the flag then: remove it in the Deco app";
     }
     switchLeftOn = !dryRun;
-    // A flag that is already there is the user's, the target's included.
+    // A flag that is already there was set by someone else, the target's included.
     return step === "isolation" && flagged.length > 0
       ? "the isolation list is not empty (ask the user)"
       : null;

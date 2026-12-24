@@ -23,7 +23,7 @@
 //                               (plain or base64: docs/protocol/lan.md's open question).
 //     --step route-edit         only the name -> "deco-panel-test2", on the recorded id
 //     --step route-remove       the recorded id
-//   Run them in this order, one run each, each with explicit approval. There is no DDNS step
+//   Run them in this order, one run each, each with a go-ahead. There is no DDNS step
 //   (DDNS is off on the M4, so turning it off is moot).
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco app first; no
@@ -33,12 +33,11 @@
 // Safety: every write goes through the write gate (snapshot of the list read, send, wait out the
 // lock, read back, verify, audit); the services' guards run first. The throwaway rule and route
 // are only ever edited or removed by the id a done add step recorded, and only while the item
-// still looks like ours. A flip compares the value with the last one in docs/capabilities.md
+// still looks like ours. A flip compares the value with the last one in data/router-state.md
 // ("UPNP state" / "SIP ALG state" rows) and refuses when it differs: the user may have changed
 // it, so ask why first. A restore refuses when the value is no longer the one the flip set.
 // One login attempt, never retried; the session is released at the end.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ipv4ToInt } from "../../src/shared/ipv4.ts";
@@ -85,6 +84,7 @@ import { GateRefusedError, policyRepo } from "../../src/server/gate/policy.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, jobDone, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -129,11 +129,11 @@ const SWITCH = {
   sip: { kind: "sip-alg", label: "SIP ALG", row: "SIP ALG state" },
 } as const;
 
-// The last value docs/capabilities.md records for a switch: a Device facts row whose first cell is
+// The last value data/router-state.md records for a switch: a Device facts row whose first cell is
 // `<row>` (optionally followed by a note) and whose second cell starts with on or off.
-export function recordedSwitch(capabilities: string, row: string): boolean | undefined {
+export function recordedSwitch(stateText: string, row: string): boolean | undefined {
   const esc = row.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const m = new RegExp(`^\\|\\s*${esc}\\b[^|]*\\|\\s*(on|off)\\b`, "im").exec(capabilities);
+  const m = new RegExp(`^\\|\\s*${esc}\\b[^|]*\\|\\s*(on|off)\\b`, "im").exec(stateText);
   return m ? m[1]!.toLowerCase() === "on" : undefined;
 }
 
@@ -152,7 +152,7 @@ export type LanDeps = {
   // The panel host's own addresses (the guards refuse them as a target or a gateway).
   host?: HostSource;
   outDir?: string;
-  capabilitiesFile?: string;
+  stateFile?: string;
   now?: () => number;
   print?: (line: string) => void;
 };
@@ -359,21 +359,18 @@ export async function runLan(deps: LanDeps): Promise<LanResult> {
         print(`${sw.label} is ${onOff(current)} now.`);
         let target = current;
         if (step.endsWith("flip")) {
-          const caps = readFileSync(
-            deps.capabilitiesFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-            "utf8",
-          );
-          const recorded = recordedSwitch(caps, sw.row);
+          const stateText = readRouterState(deps.stateFile);
+          const recorded = recordedSwitch(stateText, sw.row);
           if (recorded === undefined) {
             nothingSent(
-              `docs/capabilities.md has no "${sw.row}" row to compare ${sw.label} with; add one with the value the user last chose`,
+              `data/router-state.md has no "${sw.row}" row to compare ${sw.label} with; add one with the value the user last chose`,
             );
             return { exitCode, file: null, bodies: [] };
           }
-          print(`docs/capabilities.md last recorded ${sw.label} as ${onOff(recorded)}.`);
+          print(`data/router-state.md last recorded ${sw.label} as ${onOff(recorded)}.`);
           if (recorded !== current) {
             nothingSent(
-              `${sw.label} is ${onOff(current)} but docs/capabilities.md recorded ${onOff(recorded)}: the user may have changed it; ask why before flipping`,
+              `${sw.label} is ${onOff(current)} but data/router-state.md recorded ${onOff(recorded)}: the user may have changed it; ask why before flipping`,
             );
             return { exitCode, file: null, bodies: [] };
           }

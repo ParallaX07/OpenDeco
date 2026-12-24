@@ -258,7 +258,7 @@ describe("live:sweep (against the fake Deco)", () => {
     for (const over of [
       { env: parseEnv({ DECO_MODE: "fake" }) },
       { only: ["AUTO_LED_SET"] },
-      { only: ["VPN_SERVER_GET"] }, // answered on our M4 since: no longer a sweep read
+      { only: ["VPN_SERVER_GET"] }, // answered on the test M4 since: no longer a sweep read
       { only: undefined },
     ]) {
       expect((await run({ ...over, makeSession: none })).exitCode).toBe(2);

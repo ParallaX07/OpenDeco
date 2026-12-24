@@ -16,7 +16,7 @@
 // (status 12) opcode is recorded and the run goes on; anything else (timeout, bad frame,
 // dropped link, rejected login) stops it. Nothing is retried, no second login.
 //
-// Run by the orchestrating session only, with explicit approval.
+// Run attended, with the owner's go-ahead.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

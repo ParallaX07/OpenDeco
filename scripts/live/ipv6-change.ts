@@ -5,8 +5,8 @@
 //
 //   vp run live:ipv6-change --step off --link ethernet --confirm ipv6 [--yes] [--dry-run]
 //   vp run live:ipv6-change --step on --allow-ipv6-on ...   (off -> on with the last on-snapshot's settings)
-//                          REFUSED without --allow-ipv6-on: turning IPv6 on took this line's IPv4
-//                          PPPoE offline on 19 Dec 2026. The flag needs the user's explicit
+//                          REFUSED without --allow-ipv6-on: turning IPv6 on has taken a live line's IPv4
+//                          PPPoE offline. The flag needs an explicit
 //                          go-ahead that names the outage risk, and a watched run (below).
 //   vp run live:ipv6-change --step assigned --to <slaac|dhcpv6> ...
 //   vp run live:ipv6-change --step pd-off ...                  Prefix Delegation off
@@ -17,7 +17,7 @@
 //   the dry run lists the names. These four steps are CYCLES, see below.)
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco
-//   app first; the panel host on Ethernet; the user at home; no panel server running.
+//   app first; the panel host on Ethernet; someone at home; no panel server running.
 //
 // Steps (each needs the Deco to be in the state shown):
 //   off       on  -> off   {enable_ipv6:false}
@@ -49,8 +49,8 @@
 // after an idle release, lock probes and the post-step reads may log in again,
 // each one guarded by that lock. After the step the script waits out the lock
 // and reads INTERNET_GET and IPV6_GET again; those reads must succeed and IPv4 must still
-// be connected and online, or the run ends as STOPPED. Run by the orchestrating
-// session only, with the user present.
+// be connected and online, or the run ends as STOPPED. Run by
+// hand only, and attended.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -189,8 +189,8 @@ export type ChangeDeps = {
   ask?: Ask;
   // The connectivity check's probes (ping and DNS from this host). Tests inject one.
   probe?: Probe;
-  // --allow-ipv6-on: lets --step on turn IPv6 on from off. Needs the user's explicit
-  // go-ahead that names the outage risk (19 Dec 2026).
+  // --allow-ipv6-on: lets --step on turn IPv6 on from off. Needs an explicit
+  // go-ahead that names the outage risk.
   allowIpv6On?: boolean;
   outDir?: string;
   now?: () => number;
@@ -248,7 +248,7 @@ export async function runIpv6Change(deps: ChangeDeps): Promise<ChangeResult> {
   if (deps.env.DECO_MODE !== "live") return refuse("set DECO_MODE=live.");
   if (step === "on" && !deps.allowIpv6On) {
     return refuse(
-      "turning IPv6 on took this line's IPv4 PPPoE offline on 19 Dec 2026. --allow-ipv6-on lifts this, and needs the user's explicit go-ahead naming the outage risk.",
+      "turning IPv6 on has taken a live line's IPv4 PPPoE offline. --allow-ipv6-on lifts this, and needs an explicit go-ahead naming the outage risk.",
     );
   }
   if (!deps.dryRun && !deps.confirm) {

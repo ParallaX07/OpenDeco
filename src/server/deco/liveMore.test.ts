@@ -38,7 +38,7 @@ describe("runMore", () => {
   beforeEach(() => {
     t = makeTempDb();
     dir = mkdtempSync(join(tmpdir(), "deco-more-"));
-    writeFileSync(join(dir, "caps.md"), CAPS);
+    writeFileSync(join(dir, "router-state.md"), CAPS);
     lines = [];
     restoreLimits = overrideLimits({
       minRequestGapMs: 0,
@@ -75,7 +75,7 @@ describe("runMore", () => {
       confirm: step,
       link: "ethernet",
       outDir: dir,
-      capsFile: join(dir, "caps.md"),
+      stateFile: join(dir, "router-state.md"),
       print: (l) => lines.push(l),
       panelRunning: async () => false,
       checkLink: async () => null,
@@ -108,6 +108,13 @@ describe("runMore", () => {
     for (const step of ["report-on", "qos-off"] as const) {
       expect((await run(step)).exitCode).toBe(2);
     }
+  });
+
+  it("refuses when the router state file is missing", async () => {
+    await start();
+    const r = await run("report-off", { stateFile: join(dir, "no-such-file.md") });
+    expect([r.exitCode, r.sent]).toEqual([1, false]);
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
   });
 
   it("report: off then on, printing month names and no client data", async () => {
@@ -145,7 +152,9 @@ describe("runMore", () => {
     const on = await run("priority-on", { macHash: hash });
     expect(on.exitCode, lines.join("\n")).toBe(0);
     expect((await run("priority-off", { macHash: hash })).exitCode, lines.join("\n")).toBe(0);
-    expect((await run("qos-off")).exitCode, lines.join("\n")).toBe(0);
+    // An undo compares no recorded row, so it works without the router state file.
+    const off = await run("qos-off", { stateFile: join(dir, "no-such-file.md") });
+    expect(off.exitCode, lines.join("\n")).toBe(0);
     expect((fake!.readState(0x4219) as { enable: boolean }).enable).toBe(false);
     expect(`${lines.join("\n")}\n${records()}`).not.toContain(DEVICE);
   }, 20_000); // five script runs in a row
@@ -160,9 +169,9 @@ describe("runMore", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
-  it("qos-writeback sends the user's own QoS back unchanged, and only that", async () => {
+  it("qos-writeback sends the Deco's own QoS back unchanged, and only that", async () => {
     await start();
-    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    writeFileSync(join(dir, "router-state.md"), CAPS.replace("| off |", "| on |"));
     const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
     Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
     const other = await run("qos-writeback", { down: "150", up: "100" });
@@ -184,7 +193,7 @@ describe("runMore", () => {
 
   it("the check still has its link when the session would go idle before a full lock ends", async () => {
     await start();
-    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    writeFileSync(join(dir, "router-state.md"), CAPS.replace("| off |", "| on |"));
     const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
     Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
     // As on the real Deco: idle release (2 min) before the full lockout, port never closed.
@@ -201,7 +210,7 @@ describe("runMore", () => {
 
   it("qos-rates only follows a kept write-back, and a revert puts the old rates back", async () => {
     await start();
-    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    writeFileSync(join(dir, "router-state.md"), CAPS.replace("| off |", "| on |"));
     const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
     Object.assign(fake!.readState(0x4219) as object, own, { has_set_bandwidth: true });
     const next = { down: "800", up: "250" };
@@ -224,7 +233,7 @@ describe("runMore", () => {
 
   it.each(["no answer", "changed later"])("qos-writeback stops writes on: %s", async (how) => {
     await start();
-    writeFileSync(join(dir, "caps.md"), CAPS.replace("| off |", "| on |"));
+    writeFileSync(join(dir, "router-state.md"), CAPS.replace("| off |", "| on |"));
     const state = fake!.readState(0x4219) as Record<string, unknown>;
     const own = { enable: true, upstream_bandwidth: 153_600, downstream_bandwidth: 153_600 };
     Object.assign(state, own, { has_set_bandwidth: true });

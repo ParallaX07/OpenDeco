@@ -13,7 +13,7 @@
 // lock message and exits non-zero; nothing is retried. If the link drops half
 // way the script stops: it never logs in a second time.
 //
-// Run by the orchestrating session only, with explicit approval.
+// Run attended, with the owner's go-ahead.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

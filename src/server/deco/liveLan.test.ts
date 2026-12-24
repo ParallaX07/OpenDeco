@@ -35,7 +35,7 @@ const capabilities = (upnp: string, sip = "on") =>
 beforeEach(() => {
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-lan-"));
-  caps = join(out, "capabilities.md");
+  caps = join(out, "router-state.md");
   writeFileSync(caps, capabilities("on"));
   lines = [];
   restoreLimits = overrideLimits({
@@ -80,7 +80,7 @@ const run = (over: Partial<Parameters<typeof runLan>[0]> = {}) =>
     step: "upnp-writeback",
     yes: true,
     outDir: join(out, "lan-verify"),
-    capabilitiesFile: caps,
+    stateFile: caps,
     host,
     print: (line) => lines.push(line),
     makeSession: () => {
@@ -177,6 +177,14 @@ describe("live:lan switches", () => {
     expect(fake!.stats.writes).toBe(0);
     // nothing was queued, so no stop was set
     expect(policyRepo.stopped(t.db)).toBeFalsy();
+  });
+
+  it("a flip refuses when the router state file is missing", async () => {
+    await start();
+    const r = await run({ step: "upnp-flip", stateFile: join(out, "no-such-file.md") });
+    expect(r.exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
+    expect(fake!.stats.writes).toBe(0);
   });
 
   it("a restore refuses when the value is no longer the one the flip set", async () => {
@@ -338,8 +346,11 @@ describe("recordedSwitch", () => {
     expect(recordedSwitch(md, "SIP ALG state")).toBe(true);
     expect(recordedSwitch(md, "DDNS state")).toBeUndefined();
   });
-  it("the real docs/capabilities.md has both rows", () => {
-    const real = readFileSync(join(import.meta.dirname, "../../../docs/capabilities.md"), "utf8");
+  it("docs/router-state.example.md has both rows", () => {
+    const real = readFileSync(
+      join(import.meta.dirname, "../../../docs/router-state.example.md"),
+      "utf8",
+    );
     expect(recordedSwitch(real, "UPNP state")).toBeTypeOf("boolean");
     expect(recordedSwitch(real, "SIP ALG state")).toBeTypeOf("boolean");
   });

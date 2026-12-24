@@ -7,7 +7,7 @@
 //   vp run live:nodes -- --step <step> --yes      sends that one body
 //
 //     --step location-writeback  NICKNAME_SET with the satellite's current location (no change)
-//     --step location-change     the satellite's location master_bedroom -> office
+//     --step location-change     the satellite's location -> office
 //     --step location-restore    the location before the last location-change (data/nodes-verify/)
 //     --step schedule-writeback  REBOOT_SCHEDULE_SET echoing the read, only while the schedule is
 //                                off (guarded: needs --confirm reboot)
@@ -15,14 +15,13 @@
 //                                DEVICE_LIST_REBOOT with the satellite's id only (guarded). The
 //                                main Deco and the whole network are never rebooted here.
 //
-// Both guarded writes are enabled (ENABLED_GUARDED, amendment 2026-12-22) and still `inferred`, so
+// Both guarded writes are enabled (ENABLED_GUARDED, 2026-12-22) and still `inferred`, so
 // only this script sends them.
 // Safety: every write goes through the write gate (snapshot, send, read back or watch, audit). A
-// change refuses when the Deco differs from the value docs/capabilities.md last recorded: the
+// change refuses when the Deco differs from the value data/router-state.md last recorded: the
 // user may have changed it, so ask why first. One login attempt, never retried; a run that ends
 // STOPPED after a send stops writes; the session is released at the end.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -61,6 +60,7 @@ import { GateRefusedError, policyRepo } from "../../src/server/gate/policy.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { jobDone, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -81,13 +81,13 @@ export const RUNBOOK =
   "online, the satellite's Location and More -> System -> Reboot Schedule. Put back what differs " +
   "by hand, then clear the stop in the panel. Don't retry the write.";
 
-// Device facts rows in docs/capabilities.md: what the user last chose.
-export function recordedLocation(capabilities: string): string | undefined {
-  return /^\|\s*Satellite location\b[^|]*\|\s*([a-z_]+)\b/im.exec(capabilities)?.[1];
+// Rows of data/router-state.md: what the owner last chose.
+export function recordedLocation(stateText: string): string | undefined {
+  return /^\|\s*Satellite location\b[^|]*\|\s*([a-z_]+)\b/im.exec(stateText)?.[1];
 }
-export function recordedSchedule(capabilities: string): string | undefined {
+export function recordedSchedule(stateText: string): string | undefined {
   return /^\|\s*Reboot Schedule state\b[^|]*\|\s*((?:on|off), every_(?:day|week), \d\d:\d\d)\b/im.exec(
-    capabilities,
+    stateText,
   )?.[1];
 }
 const scheduleText = (s: ScheduleFields) =>
@@ -106,7 +106,7 @@ export type NodesDeps = {
   // Tests only: what stands in for the gate's guarded tier.
   enabledGuarded?: ReadonlySet<number>;
   outDir?: string;
-  capabilitiesFile?: string;
+  stateFile?: string;
   // Tests: stands in for the panel host's ping of the rebooting satellite.
   ping?: Probe["ping"];
   now?: () => number;
@@ -235,11 +235,7 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
     stop(`${why}; nothing sent`);
     return { exitCode, file: null, bodies: [] };
   };
-  const caps = () =>
-    readFileSync(
-      deps.capabilitiesFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-      "utf8",
-    );
+  const stateText = () => readRouterState(deps.stateFile);
   const theSatellite = async () => {
     reads.invalidate("DEVICE_LIST_GET");
     const view = await loadNodes(reads);
@@ -270,8 +266,8 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
           time: view.time,
         };
         const text = scheduleText(current);
-        const recorded = recordedSchedule(caps());
-        print(`Reboot Schedule is ${text} now; docs/capabilities.md last recorded ${recorded}.`);
+        const recorded = recordedSchedule(stateText());
+        print(`Reboot Schedule is ${text} now; data/router-state.md last recorded ${recorded}.`);
         if (recorded !== text) {
           return nothingSent(
             "the Reboot Schedule differs from the recorded one (or there is no row): ask the user why before writing",
@@ -313,8 +309,8 @@ export async function runNodes(deps: NodesDeps): Promise<NodesResult> {
           let target = before;
           print(`The satellite's location is ${before} now.`);
           if (step === "location-change") {
-            const recorded = recordedLocation(caps());
-            print(`docs/capabilities.md last recorded it as ${recorded}.`);
+            const recorded = recordedLocation(stateText());
+            print(`data/router-state.md last recorded it as ${recorded}.`);
             if (recorded !== before) {
               return nothingSent(
                 "the location differs from the recorded one (or there is no row): ask the user why before changing it",

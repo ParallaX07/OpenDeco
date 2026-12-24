@@ -33,8 +33,8 @@
 // retried, and guarded by the persisted login lock (a rejection sets it).
 // --link ethernet is checked: the route to the Deco must leave through a wired interface. After each
 // write the control port is probed (never faster than limits.lockedPortProbeGapMs)
-// and its closing and reopening are recorded. Run by the orchestrating session
-// only, with the user present.
+// and its closing and reopening are recorded. Run by hand
+// only, and attended.
 
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

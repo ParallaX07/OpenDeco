@@ -33,7 +33,7 @@ const capabilities = (low = "off", high = "on") =>
 beforeEach(async () => {
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-optimization-"));
-  caps = join(out, "capabilities.md");
+  caps = join(out, "router-state.md");
   writeFileSync(caps, capabilities());
   lines = [];
   restoreLimits = overrideLimits({
@@ -74,7 +74,7 @@ const run = (over: Partial<OptimizationDeps> = {}) =>
     link: "ethernet",
     checkLink: () => null,
     outDir: join(out, "optimization-verify"),
-    capabilitiesFile: caps,
+    stateFile: caps,
     print: (line) => lines.push(line),
     makeSession: (extra) => {
       const session = new DecoSession({
@@ -111,6 +111,12 @@ describe("live:optimization", () => {
     expect(policyRepo.stopped(t.db)).toBeUndefined();
   });
 
+  it("refuses when the router state file is missing", async () => {
+    expect((await run({ stateFile: join(out, "no-such-file.md") })).exitCode).toBe(1);
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
+    expect(sent(SCAN) + sent(OPTIMIZE)).toBe(0);
+  });
+
   it("scans and prints the reply and its timing", async () => {
     fake.set({ scanDelayMs: 50 });
     const r = await run({ step: "scan", confirm: "scan" });
@@ -131,7 +137,7 @@ describe("live:optimization", () => {
     async (step) => {
       expect((await run({ step, confirm: step, print: movedAfterScan })).exitCode).toBe(1);
       expect([sent(SCAN), sent(OPTIMIZE)]).toEqual([1, 0]);
-      expect(policyRepo.stopped(t.db)?.reason).toContain("docs/capabilities.md");
+      expect(policyRepo.stopped(t.db)?.reason).toContain("data/router-state.md");
     },
   );
 

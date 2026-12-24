@@ -12,15 +12,15 @@
 //     --step lan-ip-writeback  LAN_IP_SET with the current ip and mask (nothing should change)
 //                              --confirm lan-ip
 //   There is no step that changes the LAN IP. Run the steps in this order, one run each, each
-//   with explicit approval. --dry-run logs in once, only reads, and prints the exact body.
+//   with a go-ahead. --dry-run logs in once, only reads, and prints the exact body.
 //
 //   needs DECO_MODE=live, DECO_HOST, DECO_EMAIL, DECO_PASSWORD; close the Deco app first; the
-//   panel host on Ethernet; the user at home; no panel server running. A real run needs --yes
+//   panel host on Ethernet; someone at home; no panel server running. A real run needs --yes
 //   (the go-ahead), --confirm <the registry word> and --link ethernet.
 //
 // Safety: DHCP_SET and LAN_IP_SET are disruptive, guarded and `inferred`. This script sends
 // nothing unless the step's opcode is in ENABLED_GUARDED (src/server/deco/denylist.ts), which
-// needs the user's written approval (docs/safety.md); without it a real run does not even log
+// needs the maintainer's written approval (docs/safety.md); without it a real run does not even log
 // in (only --dry-run logs in, and only to read, and says the opcode is not enabled). Writes go
 // through the write gate: snapshot, typed word, the range and network checks (this computer's
 // networks are passed to the gate), rollback watch with the connectivity check, send, wait out the
@@ -28,7 +28,6 @@
 // lets the gate's timer revert. One login attempt, never retried; the session is released at
 // the end.
 
-import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -62,6 +61,7 @@ import { redact, registerSecrets } from "../../src/server/log.ts";
 import { localHostNets } from "../../src/server/hostNets.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, jobDone, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -89,12 +89,12 @@ const dnsOf = (r: Rec | undefined, key: string): Dns | undefined => {
     : undefined;
 };
 
-// The DNS servers docs/capabilities.md last recorded for the DHCP server: a Device facts row
+// The DNS servers data/router-state.md last recorded for the DHCP server: a Device facts row
 // "DHCP DNS (last recorded)" whose value reads `Primary <ip|auto> / Secondary <ip|auto>`.
-export function recordedDns(capabilities: string): Dns | undefined {
+export function recordedDns(stateText: string): Dns | undefined {
   const m =
     /^\|\s*DHCP DNS \(last recorded\)\s*\|\s*Primary\s+(\S+)\s*\/\s*Secondary\s+(\S+?)\s*\|/im.exec(
-      capabilities,
+      stateText,
     );
   const one = (v: string) => (v.toLowerCase() === "auto" ? "" : v);
   return m ? { dns1: one(m[1]!), dns2: one(m[2]!) } : undefined;
@@ -121,7 +121,7 @@ export type DhcpDeps = {
   // This computer's networks (default: its real interfaces).
   hostNets?: () => HostNet[];
   outDir?: string;
-  capabilitiesFile?: string;
+  stateFile?: string;
   now?: () => number;
   print?: (line: string) => void;
   // The connectivity check's probes (ping and DNS from this host). Tests inject one.
@@ -173,7 +173,7 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
     // The gate, the port and the session each check this again; nothing here lifts it.
     if (!guardedOn) {
       return refuse(
-        `${writeName} (0x${entry.opcode.toString(16)}) is not in ENABLED_GUARDED (src/server/deco/denylist.ts); that needs the user's written approval. Nothing was sent.`,
+        `${writeName} (0x${entry.opcode.toString(16)}) is not in ENABLED_GUARDED (src/server/deco/denylist.ts); that needs the maintainer's written approval. Nothing was sent.`,
       );
     }
   }
@@ -328,7 +328,7 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
       print(
         guardedOn
           ? `${writeName} is in the enabled guarded tier.`
-          : `${writeName} (0x${entry.opcode.toString(16)}) is NOT in ENABLED_GUARDED: a real run sends nothing (needs the user's written approval).`,
+          : `${writeName} (0x${entry.opcode.toString(16)}) is NOT in ENABLED_GUARDED: a real run sends nothing (needs the maintainer's written approval).`,
       );
       if (before.line.dial_status !== "connected" || before.line.inet_status !== "online") {
         return nothingSent(ipv4Down("before the step", before.line));
@@ -359,20 +359,15 @@ export async function runDhcp(deps: DhcpDeps): Promise<DhcpResult> {
           if (JSON.stringify(settings) === JSON.stringify(view.settings)) {
             return nothingSent("those DNS servers are already set");
           }
-          const recorded = recordedDns(
-            readFileSync(
-              deps.capabilitiesFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-              "utf8",
-            ),
-          );
+          const recorded = recordedDns(readRouterState(deps.stateFile));
           if (!recorded) {
             return nothingSent(
-              'docs/capabilities.md has no "DHCP DNS (last recorded)" row to compare the DNS servers with',
+              'data/router-state.md has no "DHCP DNS (last recorded)" row to compare the DNS servers with',
             );
           }
           if (recorded.dns1 !== before.dns.dns1 || recorded.dns2 !== before.dns.dns2) {
             return nothingSent(
-              "the Deco's DNS servers differ from the last recorded in docs/capabilities.md: the user may have changed them; ask why before changing them",
+              "the Deco's DNS servers differ from the last recorded in data/router-state.md: the user may have changed them; ask why before changing them",
             );
           }
           const facts = await loadLanFacts(reads);

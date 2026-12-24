@@ -66,7 +66,7 @@ afterEach(async () => {
   rmSync(out, { recursive: true, force: true });
 });
 
-// The shipped fixture is our M4's on-read.
+// The shipped fixture is the test M4's on-read.
 async function start(
   ipv6: unknown = ON,
   opts: { behavior?: Partial<FakeBehavior>; internet?: unknown } = {},
@@ -294,7 +294,7 @@ describe("live:ipv6-change (against the fake Deco)", () => {
     expect(r.exitCode).toBe(2);
     expect(fake!.stats.writes).toBe(0);
     expect(fake!.stats.connections).toBe(0);
-    expect(lines.join("\n")).toMatch(/offline on 19 Dec 2026/);
+    expect(lines.join("\n")).toMatch(/offline.*--allow-ipv6-on lifts this/);
   });
 
   it("a failed connectivity check reverts the change on its own and exits 1", async () => {

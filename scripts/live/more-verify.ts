@@ -11,7 +11,7 @@
 //   qos-set --down <Mbps> --up <Mbps>   (rates with QoS off; the Deco then remembers that a
 //       bandwidth is set, which cannot be undone)
 //   qos-writeback --down <Mbps> --up <Mbps>   (sends back what the Deco holds: the rates name
-//       what the user confirmed, and any other value on the Deco is refused)
+//       what the owner confirmed, and any other value on the Deco is refused)
 //   qos-rates --down <Mbps> --up <Mbps>   (new rates with QoS left on, only from the rates the
 //       last kept qos-writeback confirmed; a revert or no answer puts those back)
 //   qos-on | qos-off   (qos-off only after this script's qos-on)
@@ -22,12 +22,11 @@
 //
 // Every write to BANDWIDTH_SET is watched: answer keep or revert, no answer reverts. Except
 // qos-off: nothing turns QoS back on by itself, so with no answer it stays off and writes stop. A change is refused unless the setting reads as
-// docs/capabilities.md last recorded it. A rejected login is never retried (a dropped link can
+// data/router-state.md last recorded it. A rejected login is never retried (a dropped link can
 // cause a second login); a run that stops after
 // sending sets the gate's writes-stopped flag.
 
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
@@ -57,6 +56,7 @@ import { limits } from "../../src/server/limits.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { maskMac } from "./clients-verify.ts";
 import { recordedSwitch } from "./lan.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -114,7 +114,7 @@ export type MoreDeps = {
   up?: string;
   macHash?: string;
   outDir?: string;
-  capsFile?: string;
+  stateFile?: string;
   print?: (line: string) => void;
   now?: () => number;
   panelRunning?: () => Promise<boolean>;
@@ -236,15 +236,13 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
   };
 
   // What the step would send, or why it may not. Null: only a list was printed.
-  async function plan(
-    caps: string,
-  ): Promise<{ body: WriteBody; run: () => Promise<Started> } | string | null> {
+  async function plan(): Promise<{ body: WriteBody; run: () => Promise<Started> } | string | null> {
     const asRecorded = (row: string, current: boolean) => {
-      const recorded = recordedSwitch(caps, row);
-      if (recorded === undefined) return `docs/capabilities.md has no "${row}" row`;
+      const recorded = recordedSwitch(readRouterState(deps.stateFile), row);
+      if (recorded === undefined) return `data/router-state.md has no "${row}" row`;
       return current === recorded
         ? null
-        : `it reads ${current ? "on" : "off"} but docs/capabilities.md recorded ${recorded ? "on" : "off"}: ` +
+        : `it reads ${current ? "on" : "off"} but data/router-state.md recorded ${recorded ? "on" : "off"}: ` +
             "the user may have changed it; ask why before changing it";
     };
     if (area === "report") {
@@ -409,11 +407,7 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
 
   try {
     const run = async () => {
-      const caps = readFileSync(
-        deps.capsFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-        "utf8",
-      );
-      const planned = await plan(caps);
+      const planned = await plan();
       if (planned === null) return;
       if (typeof planned === "string") return stop(`${planned}; nothing sent`);
       body = planned.body;
@@ -451,7 +445,7 @@ export async function runMore(deps: MoreDeps): Promise<MoreResult> {
         print(`rollback state: ${String(d.state)}${d.reason ? ` (${d.reason})` : ""}`);
         if (d.reverted || d.state === "reverted" || d.state === "expired") state = "reverted";
         if (d.problem) stop(d.problem);
-        // The user's own setting: anything but Keep or a typed Revert is looked at first.
+        // The owner's setting: anything but Keep or a typed Revert is looked at first.
         else if (watchedOwn && d.state !== "kept" && d.reason !== "user") {
           stop("the change was not kept: check QoS in the Deco app");
         }

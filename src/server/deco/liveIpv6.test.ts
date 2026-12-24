@@ -180,7 +180,7 @@ afterEach(async () => {
 });
 
 // Defaults to IPv6 off (the X60-verified write-back case); the shipped fixture
-// is our M4's on-read.
+// is the test M4's on-read.
 async function start(ipv6: unknown = { enable_ipv6: false }) {
   const base = loadFixtures();
   const reads = new Map(base.reads);

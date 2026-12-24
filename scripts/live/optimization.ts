@@ -12,12 +12,11 @@
 //       change and there is NO undo. The user must be present with the Deco app on a phone.
 //
 // Safety: both opcodes are `inferred`, so only this script sends them. The main network's band
-// switches are compared with docs/capabilities.md before and after (the user may have changed
+// switches are compared with data/router-state.md before and after (the user may have changed
 // them: ask why first). Never resent; a run that ends STOPPED after sending stops writes. One
 // login attempt, never retried; the session is released at the end. The scan counts as sent for
 // the stop too.
 
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -52,6 +51,7 @@ import { policyRepo } from "../../src/server/gate/policy.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { recordedSwitch } from "./lan.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { writeRecord } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -79,7 +79,7 @@ export type OptimizationDeps = {
   checkLink?: (host: string) => string | null | Promise<string | null>;
   makeSession?: (extra: Pick<SessionDeps, "singleLogin">) => DecoSession;
   outDir?: string;
-  capabilitiesFile?: string;
+  stateFile?: string;
   // Tests: stands in for the panel host's pings of the Decos.
   ping?: Probe["ping"];
   now?: () => number;
@@ -184,14 +184,10 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
     const halted = haltIfSent(why);
     if (halted) print(halted);
   };
-  const caps = () =>
-    readFileSync(
-      deps.capabilitiesFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-      "utf8",
-    );
-  // The main network's band switches against what docs/capabilities.md last recorded.
+  const stateText = () => readRouterState(deps.stateFile);
+  // The main network's band switches against what data/router-state.md last recorded.
   const bandProblem = (bands: BandChannel[]): string | null => {
-    const text = caps();
+    const text = stateText();
     for (const [band, row] of [
       ["band2_4", "Main network 2.4 GHz"],
       ["band5_1", "Main network 5 GHz"],
@@ -199,10 +195,10 @@ export async function runOptimization(deps: OptimizationDeps): Promise<Optimizat
       const recorded = recordedSwitch(text, row);
       const current = bands.find((b) => b.band === band)?.enabled;
       if (recorded === undefined || current === undefined || current === null) {
-        return `${row} cannot be compared with docs/capabilities.md`;
+        return `${row} cannot be compared with data/router-state.md`;
       }
       if (current !== recorded) {
-        return `${row} is ${current ? "on" : "off"} but docs/capabilities.md records ${recorded ? "on" : "off"}: ask the user why`;
+        return `${row} is ${current ? "on" : "off"} but data/router-state.md records ${recorded ? "on" : "off"}: ask the user why`;
       }
     }
     return null;

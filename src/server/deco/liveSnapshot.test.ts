@@ -165,7 +165,7 @@ describe("live:snapshot (against the fake Deco)", () => {
         {
           role: "master",
           software_ver: EXPECTED_FIRMWARE,
-          device_id: "DEC0DE00A1B2C3D4E5F60718293A4B5C6D7E8F90",
+          device_id: "BAADF00DA1B2C3D4E5F60718293A4B5C6D7E8F90",
           mac: "AA:BB:CC:11:22:33",
           nickname: Buffer.from("Hall Deco").toString("base64"),
           ip: "192.168.68.1",
@@ -217,7 +217,7 @@ describe("live:snapshot (against the fake Deco)", () => {
           ),
         )
         .join("\n");
-      for (const leak of ["DEC0DE00", "AA:BB", "Hall", "49.12.7.99", "8.8.8.8", "s3cret"]) {
+      for (const leak of ["BAADF00D", "AA:BB", "Hall", "49.12.7.99", "8.8.8.8", "s3cret"]) {
         expect(exported).not.toContain(leak);
       }
       expect(exported).toContain(EXPECTED_FIRMWARE);

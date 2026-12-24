@@ -150,7 +150,7 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
     expect(fake!.stats.writes).toBe(0);
   });
 
-  it("--protocol sends udp or all as asked, and leaves the user's own rule alone", async () => {
+  it("--protocol sends udp or all as asked, and leaves an existing rule alone", async () => {
     const mine = { id: "0", ip: "2001:db8::9", port: "5000", protocol: "all", name: "eA==" };
     for (const protocol of ["udp", "all"]) {
       await start({ list: { firewall_list_limit: 32, firewall_list: [mine] } });

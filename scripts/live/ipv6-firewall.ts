@@ -31,7 +31,7 @@
 // STOPPED with the manual cleanup. IPv4 must be connected and online before the
 // add and after each write. The session is released during the wait after each write,
 // so a full run logs in up to three times (four with --edit); a rejected login is never retried (it sets
-// the persisted login lock). Run by the orchestrating session only, with the user present.
+// the persisted login lock). Run by hand only, and attended.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -28,11 +28,11 @@
 //   panel host on Ethernet and wired to the main Deco; no panel server running.
 //
 // Every step but schedule-disable (the way back on) is refused unless the main network's band
-// switches read as docs/capabilities.md records them; every step STOPS if either differs after
+// switches read as data/router-state.md records them; every step STOPS if either differs after
 // a write.
 //
 // Order per setting: write-back, change, restore, each with its own go-ahead. A write-back or a
-// change is refused unless the setting reads as docs/capabilities.md last recorded it (the user
+// change is refused unless the setting reads as data/router-state.md last recorded it (the user
 // may have changed it). A restore only undoes what this script's own change step set, to the
 // values it recorded then.
 //
@@ -41,7 +41,6 @@
 // Passwords are masked in everything printed and never written to a record.
 
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { deviceListResultSchema } from "../../src/shared/schemas/deviceList.ts";
@@ -90,6 +89,7 @@ import { policyRepo } from "../../src/server/gate/policy.ts";
 import { redact, registerSecrets, registerSecretValue } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { recordedSwitch } from "./lan.ts";
+import { readRouterState } from "./lib/routerState.ts";
 import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
@@ -104,7 +104,7 @@ const ROWS = {
 } as const;
 type Setting = keyof typeof ROWS | "wps";
 
-// The user keeps one main band off by choice.
+// One main band may be off by the owner's choice.
 const MAIN_ROWS = { band2_4: "Main network 2.4 GHz", band5_1: "Main network 5 GHz" } as const;
 
 export const IOT_TEST_SSID = "DecoPanel-IoT-test";
@@ -164,7 +164,7 @@ export type ExtrasDeps = {
   end?: string;
   device?: string;
   outDir?: string;
-  capsFile?: string;
+  stateFile?: string;
   print?: (line: string) => void;
   now?: () => number;
   panelRunning?: () => Promise<boolean>;
@@ -445,20 +445,18 @@ export async function runWifiExtras(deps: ExtrasDeps): Promise<ExtrasResult> {
 
   try {
     const run = async () => {
-      const caps = readFileSync(
-        deps.capsFile ?? join(import.meta.dirname, "../../docs/capabilities.md"),
-        "utf8",
-      );
+      // Turning the schedule off needs no recorded state: it is how Wi-Fi comes back.
+      const stateText = step === "schedule-disable" ? "" : readRouterState(deps.stateFile);
       const wireless = await port.read("WIRELESS_GET");
       const main = wirelessReadSchema.safeParse(wireless);
       for (const b of WIFI_BANDS) {
-        const recorded = recordedSwitch(caps, MAIN_ROWS[b]);
+        const recorded = recordedSwitch(stateText, MAIN_ROWS[b]);
         const is = main.success ? main.data[b]?.host?.enable : undefined;
-        // Turning the schedule off is never refused: it is how Wi-Fi comes back.
+        // Turning the schedule off is never refused.
         if (step !== "schedule-disable" && (recorded === undefined || is !== recorded)) {
           return stop(
             `the main network's ${b} switch does not read as the "${MAIN_ROWS[b]}" row of ` +
-              "docs/capabilities.md records it: ask the user; nothing sent",
+              "data/router-state.md records it: ask the user; nothing sent",
           );
         }
       }
@@ -466,7 +464,7 @@ export async function runWifiExtras(deps: ExtrasDeps): Promise<ExtrasResult> {
       const current = setting === "wps" ? undefined : currentState(setting, read);
       if (setting !== "wps") {
         if (current === undefined) return stop(`could not tell the current state; nothing sent`);
-        const recorded = recordedSwitch(caps, ROWS[setting]);
+        const recorded = recordedSwitch(stateText, ROWS[setting]);
         if (action === "restore") {
           if (!stillOurs(setting, read, current)) {
             return stop(
@@ -482,10 +480,10 @@ export async function runWifiExtras(deps: ExtrasDeps): Promise<ExtrasResult> {
           // A second iot-on would record the test name as the one to put back.
           return stop("an earlier iot-on is not undone: run iot-restore; nothing sent");
         } else if (recorded === undefined) {
-          return stop(`docs/capabilities.md has no "${ROWS[setting]}" row; nothing sent`);
+          return stop(`data/router-state.md has no "${ROWS[setting]}" row; nothing sent`);
         } else if (current !== recorded) {
           return stop(
-            `it reads ${current ? "on" : "off"} but docs/capabilities.md recorded ${recorded ? "on" : "off"}: ` +
+            `it reads ${current ? "on" : "off"} but data/router-state.md recorded ${recorded ? "on" : "off"}: ` +
               "the user may have changed it; ask why before changing it; nothing sent",
           );
         } else if (action === "change" && current) {

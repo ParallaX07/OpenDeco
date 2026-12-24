@@ -33,13 +33,13 @@ let lines: string[];
 const sessions: DecoSession[] = [];
 const extras: (boolean | undefined)[] = [];
 
-const capabilities = (location = "master_bedroom", schedule = "off, every_day, 03:00") =>
+const capabilities = (location = "living_room", schedule = "off, every_day, 03:00") =>
   `| Fact | Value | Source |\n|---|---|---|\n| Satellite location (last recorded) | ${location} | x |\n| Reboot Schedule state (last recorded) | ${schedule} | x |\n`;
 
 beforeEach(async () => {
   t = makeTempDb();
   out = mkdtempSync(join(tmpdir(), "deco-nodes-"));
-  caps = join(out, "capabilities.md");
+  caps = join(out, "router-state.md");
   writeFileSync(caps, capabilities());
   lines = [];
   restoreLimits = overrideLimits({
@@ -72,7 +72,7 @@ const run = (over: Partial<NodesDeps> = {}) =>
     step: "location-writeback",
     yes: true,
     outDir: join(out, "nodes-verify"),
-    capabilitiesFile: caps,
+    stateFile: caps,
     print: (line) => lines.push(line),
     makeSession: (extra) => {
       extras.push(extra.singleLogin);
@@ -91,9 +91,28 @@ const run = (over: Partial<NodesDeps> = {}) =>
 const nickname = (nick: string) => ({ device_id: SATELLITE, nickname: nick });
 
 describe("live:nodes", () => {
-  it("reads the recorded rows of docs/capabilities.md", () => {
+  it("reads the recorded rows of the router state file", () => {
     expect(recordedLocation(capabilities("office"))).toBe("office");
     expect(recordedSchedule(capabilities())).toBe("off, every_day, 03:00");
+  });
+
+  it("refuses a change when the router state file is missing", async () => {
+    const stateFile = join(out, "no-such-file.md");
+    expect(
+      (
+        await run({
+          step: "schedule-writeback",
+          confirm: "reboot",
+          enabledGuarded: GUARDED,
+          stateFile,
+        })
+      ).exitCode,
+    ).toBe(1);
+    expect(fake.stats.writes).toBe(0);
+    expect((await run()).exitCode).toBe(0); // location-writeback, which a change needs first
+    expect((await run({ step: "location-change", stateFile })).exitCode).toBe(1);
+    expect(fake.stats.writes).toBe(1);
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
   });
 
   it("is a dry run without --yes", async () => {
@@ -106,9 +125,9 @@ describe("live:nodes", () => {
 
   it("writes the location back, changes it and restores it, one write each", async () => {
     for (const [step, sent] of [
-      ["location-writeback", "master_bedroom"],
+      ["location-writeback", "living_room"],
       ["location-change", "office"],
-      ["location-restore", "master_bedroom"],
+      ["location-restore", "living_room"],
     ] as const) {
       const r = await run({ step });
       expect(r.exitCode, lines.join("\n")).toBe(0);

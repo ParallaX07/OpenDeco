@@ -1,5 +1,5 @@
-// live:diagnostics -- READ-ONLY run for the Network Diagnostics Test Gate: the user pulls
-// the Deco's WAN cable (or the ONU's fibre) while this watches. It sends no write opcode:
+// live:diagnostics -- READ-ONLY run for the Network Diagnostics Test Gate: someone pulls
+// the Deco's WAN cable (or the modem's line) while this watches. It sends no write opcode:
 // every router read goes through a port that refuses anything but a registry read.
 //
 //   vp run live:diagnostics [-- --max-minutes 20]
@@ -24,7 +24,7 @@
 // unusable the run stops or goes host-only (the read layer backs off: no new login, no
 // read faster than the poll limits).
 //
-// Run by the orchestrating session only, with the user present.
+// Run by hand only, and attended.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -245,7 +245,7 @@ const STOP_STATES: ReadonlySet<SessionState> = new Set([
 ]);
 
 export const READY_CHECKLIST = [
-  "the server panel container is stopped",
+  "every other panel server (a container on another host too) is stopped",
   "the Deco app is closed",
   "the panel host is on Ethernet",
   "the WAN cable is labelled and goes back into the same Deco port",

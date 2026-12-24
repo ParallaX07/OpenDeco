@@ -29,7 +29,7 @@ let restoreLimits: () => void;
 let lines: string[];
 const sessions: DecoSession[] = [];
 
-// The amendment the user has not approved yet: the tests inject their own enabled set.
+// As if IPV4_SET were not enabled yet: the tests inject their own enabled set.
 const ENABLED: ReadonlySet<number> = new Set([OP_SET]);
 const NOTHING: ReadonlySet<number> = new Set();
 
@@ -62,7 +62,7 @@ afterEach(async () => {
   rmSync(out, { recursive: true, force: true });
 });
 
-// Our M4's reads, with a known PPPoE secret in INTERNET_GET (the fixture masks it).
+// The test M4's reads, with a known PPPoE secret in INTERNET_GET (the fixture masks it).
 async function start(opts: { ipv4?: (v: any) => any; firmware?: string } = {}) {
   const base = loadFixtures();
   const reads = new Map(base.reads);

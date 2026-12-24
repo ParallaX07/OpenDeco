@@ -45,7 +45,7 @@ describe("runWifiExtras", () => {
   beforeEach(() => {
     t = makeTempDb();
     dir = mkdtempSync(join(tmpdir(), "deco-wifix-"));
-    writeFileSync(join(dir, "caps.md"), CAPS);
+    writeFileSync(join(dir, "router-state.md"), CAPS);
     lines = [];
     restoreLimits = overrideLimits({
       minRequestGapMs: 0,
@@ -83,7 +83,7 @@ describe("runWifiExtras", () => {
       confirm: step,
       link: "ethernet",
       outDir: dir,
-      capsFile: join(dir, "caps.md"),
+      stateFile: join(dir, "router-state.md"),
       print: (l) => lines.push(l),
       checkLink: async () => null,
       panelRunning: async () => false,
@@ -115,10 +115,31 @@ describe("runWifiExtras", () => {
     expect(lines.join("\n")).not.toContain(b64("host-pass-123"));
   });
 
+  it("refuses every write when the router state file is missing", async () => {
+    await start();
+    for (const step of ["limit-writeback", "eco-writeback"] as const) {
+      const r = await run(step, { stateFile: join(dir, "no-such-file.md") });
+      expect([r.exitCode, r.sent]).toEqual([1, false]);
+    }
+    expect(lines.join("\n")).toMatch(/router-state\.example\.md/);
+    expect(jobs()).toEqual([]);
+  });
+
+  it("schedule-disable works without the router state file: it is how Wi-Fi comes back", async () => {
+    await start();
+    // As an earlier schedule-enable run left it.
+    writeFileSync(join(dir, "enable.json"), JSON.stringify({ step: "schedule-enable" }));
+    const schedule = () => fake!.readState(0x43c2) as { enable: boolean };
+    schedule().enable = true;
+    const off = await run("schedule-disable", { stateFile: join(dir, "no-such-file.md") });
+    expect(off.exitCode, lines.join("\n")).toBe(0);
+    expect(schedule().enable).toBe(false);
+  });
+
   it("refuses a change when the state differs from the recorded one, and a restore of nothing", async () => {
     await start();
     writeFileSync(
-      join(dir, "caps.md"),
+      join(dir, "router-state.md"),
       CAPS.replace(row("Guest local access", false), "") + `\n${row("Guest local access", true)}`,
     );
     expect((await run("access-on")).exitCode).toBe(1);

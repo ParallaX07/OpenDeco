@@ -1,7 +1,7 @@
 // live:ipv6-writeback -- an IDEMPOTENT IPV6_SET: read IPV6_GET, send back the
 // setting it already has, read back, verify. Nothing about the router's IPv6
 // state is meant to change; it proves the write path (and, with IPv6 on, the
-// on-shape) on our M4. Body source: docs/protocol/ipv6.md.
+// on-shape) on the test M4. Body source: docs/protocol/ipv6.md.
 //
 //   vp run live:ipv6-writeback --link ethernet --confirm ipv6 [--yes] [--dry-run]
 //   vp run live:ipv6-writeback --dry-run --from <redacted IPV6_GET json>   (offline: no login)
@@ -23,7 +23,7 @@
 // never retried (a rejection locks logins); the gate may log in once more
 // after the write if the port closed and reopened, as the canary does.
 // The gate refuses to send if its fresh IPV6_GET differs from the read the
-// body was built from. Run by the orchestrating session only, with the user present.
+// body was built from. Run by hand only, and attended.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
