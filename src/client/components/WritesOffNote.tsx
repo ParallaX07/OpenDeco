@@ -37,16 +37,12 @@ export const writesOffText = (area: WriteArea): string => `Writes for ${AREA_LAB
 export function WritesOffNote({ area, show }: { area: WriteArea; show: boolean }) {
   if (!show) return null;
   return (
-    <Alert
-      role="note"
-      className="rounded-xl border-0 bg-brand-tonal text-brand-ink"
-      data-testid="writes-off-note"
-    >
+    <Alert role="note" data-testid="writes-off-note">
       <Info aria-hidden />
       <AlertTitle>{writesOffText(area)}</AlertTitle>
-      <AlertDescription className="text-[13px] text-brand-ink/80">
-        Add <code className="rounded bg-surface/60 px-1">{area}</code> to DECO_WRITES to switch them
-        on; until then this is read-only.
+      <AlertDescription>
+        Add <code className="rounded bg-app px-1">{area}</code> to DECO_WRITES to switch them on;
+        until then this is read-only.
       </AlertDescription>
     </Alert>
   );

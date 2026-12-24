@@ -9,6 +9,7 @@
   /* Deco Panel semantic tokens (see DESIGN.md). Use these classes outside this file. */
   --color-app: var(--app);
   --color-surface: var(--surface);
+  --color-raised: var(--raised);
   --color-surface-2: var(--surface-2);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
@@ -17,19 +18,10 @@
   --color-brand: var(--brand);
   --color-brand-fg: var(--brand-fg);
   --color-brand-ink: var(--brand-ink);
-  --color-brand-tonal: var(--brand-tonal);
-  --color-down: var(--down);
-  --color-up: var(--up);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
-  --color-tag-main: var(--tag-main);
-  --color-tag-main-fg: var(--tag-main-fg);
   --color-tag-me: var(--tag-me);
-  --color-tag-me-bg: var(--tag-me-bg);
-  --color-hero-from: var(--hero-from);
-  --color-hero-to: var(--hero-to);
-  --color-hero-fg: var(--hero-fg);
   --color-qr-bg: var(--qr-bg);
   --color-qr-fg: var(--qr-fg);
   --font-heading: var(--font-sans);
@@ -65,41 +57,38 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 0.875rem;
+  --radius-3xl: 1rem;
+  --radius-4xl: 1.25rem;
+  /* Motion (DESIGN.md "Motion"): the only easings. Entrances and exits use ease-out,
+     things that move or change size use ease-in-out. No bounce. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
-/* Light: light-grey page, white cards, grey nested blocks, teal accent. */
+/* Light: one white plane, hairlines, grey fields. Colour is for actions, state and problems. */
 :root {
-  --app: oklch(0.965 0.003 250);
+  --app: oklch(1 0 0);
   --surface: oklch(1 0 0);
-  --surface-2: oklch(0.95 0.004 250);
+  /* Sheets, dialogs, popovers and toasts: one step above the page. */
+  --raised: oklch(1 0 0);
+  --surface-2: oklch(0.955 0.003 255);
   --ink: oklch(0.2 0.01 255);
-  --ink-muted: oklch(0.48 0.015 255);
-  --line: oklch(0.91 0.005 255);
+  --ink-muted: oklch(0.49 0.012 255);
+  --line: oklch(0.905 0.004 255);
   /* Behind sheets and dialogs: always darkens, in both themes. */
-  --scrim: oklch(0.2 0.01 255 / 35%);
+  --scrim: oklch(0.2 0.01 255 / 45%);
   --brand: oklch(0.52 0.1 210);
   --brand-fg: oklch(1 0 0);
   --brand-ink: oklch(0.47 0.095 210);
-  --brand-tonal: oklch(0.94 0.03 200);
-  --down: oklch(0.45 0.14 150);
-  --up: oklch(0.5 0.14 50);
   --ok: oklch(0.45 0.14 150);
   --warn: oklch(0.48 0.1 85);
   --danger: oklch(0.52 0.2 27);
-  --tag-main: oklch(0.88 0.17 95);
-  --tag-main-fg: oklch(0.2 0.02 90);
   --tag-me: oklch(0.5 0.09 205);
-  --tag-me-bg: oklch(0.93 0.03 205);
-  --hero-from: oklch(0.42 0.11 250);
-  --hero-to: oklch(0.52 0.09 205);
-  --hero-fg: oklch(1 0 0);
   /* A QR code stays dark on light in both themes so every scanner reads it. */
   --qr-bg: oklch(1 0 0);
   --qr-fg: oklch(0.2 0.01 255);
@@ -108,12 +97,12 @@
   --foreground: var(--ink);
   --card: var(--surface);
   --card-foreground: var(--ink);
-  --popover: var(--surface);
+  --popover: var(--raised);
   --popover-foreground: var(--ink);
-  --primary: var(--brand);
-  --primary-foreground: var(--brand-fg);
-  --secondary: var(--brand-tonal);
-  --secondary-foreground: var(--brand-ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--app);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--ink);
   --muted: var(--surface-2);
   --muted-foreground: var(--ink-muted);
   --accent: var(--surface-2);
@@ -123,49 +112,54 @@
   --input: var(--line);
   --ring: var(--brand);
   --chart-1: var(--brand);
-  --chart-2: var(--down);
-  --chart-3: var(--up);
+  --chart-2: oklch(0.55 0.13 150);
+  --chart-3: oklch(0.6 0.14 50);
   --chart-4: oklch(0.55 0.12 250);
   --chart-5: var(--warn);
-  --radius: 1rem;
+  --radius: 0.75rem;
   --sidebar: var(--surface);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--brand);
   --sidebar-primary-foreground: var(--brand-fg);
-  --sidebar-accent: var(--brand-tonal);
-  --sidebar-accent-foreground: var(--brand-ink);
+  --sidebar-accent: var(--surface-2);
+  --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
   --sidebar-ring: var(--brand);
 }
 
-/* Dark: near-black page, #212124-ish cards, one nested level above. */
+/* Dark: one near-black plane; sheets and fields sit one and two steps above it. */
 .dark {
-  --app: oklch(0 0 0);
-  --surface: oklch(0.245 0.003 285);
-  --surface-2: oklch(0.3 0.004 285);
+  --app: oklch(0.16 0.003 285);
+  --surface: oklch(0.16 0.003 285);
+  --raised: oklch(0.21 0.003 285);
+  --surface-2: oklch(0.255 0.004 285);
   --ink: oklch(0.97 0 0);
   --ink-muted: oklch(0.72 0.01 285);
-  --line: oklch(0.36 0.004 285);
+  --line: oklch(0.3 0.004 285);
   --scrim: oklch(0 0 0 / 65%);
   --brand: oklch(0.72 0.115 208);
   --brand-fg: oklch(0.18 0.03 210);
   --brand-ink: oklch(0.74 0.115 208);
-  --brand-tonal: oklch(0.3 0.035 195);
-  --down: oklch(0.76 0.18 145);
-  --up: oklch(0.74 0.16 55);
   --ok: oklch(0.8 0.2 150);
   --warn: oklch(0.85 0.15 90);
   --danger: oklch(0.7 0.19 25);
-  --tag-main: oklch(0.88 0.17 95);
-  --tag-main-fg: oklch(0.15 0.02 90);
   --tag-me: oklch(0.8 0.12 200);
-  --tag-me-bg: oklch(0.3 0.03 205);
-  --hero-from: oklch(0.38 0.11 250);
-  --hero-to: oklch(0.5 0.09 205);
-  --hero-fg: oklch(1 0 0);
-  --input: oklch(0.36 0.004 285);
+  --input: oklch(0.3 0.004 285);
+  --chart-2: oklch(0.72 0.15 150);
+  --chart-3: oklch(0.74 0.14 55);
   --chart-4: oklch(0.65 0.12 250);
-  --sidebar: oklch(0.18 0.003 285);
+  --sidebar: var(--app);
+}
+
+/* Motion durations. Exits run 20% shorter than their entrance. */
+:root {
+  --dur-press: 100ms;
+  --dur-in: 180ms;
+  --dur-out: 144ms;
+  --dur-move: 200ms;
+  --dur-sheet-in: 300ms;
+  --dur-sheet-out: 240ms;
+  --stagger: 30ms;
 }
 
 @layer base {
@@ -177,5 +171,63 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+/* Rows (and detail blocks) settle one after another, only while the parent has this class:
+   see useEntrance. At most eight steps, so a long list never makes anyone wait. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes confirm-pulse {
+  40% {
+    scale: 1.18;
+  }
+}
+@layer utilities {
+  .settle-children > * {
+    animation: settle var(--dur-in) var(--ease-out) backwards;
+    animation-delay: calc(7 * var(--stagger));
+  }
+  .settle-children > :nth-child(1) {
+    animation-delay: 0ms;
+  }
+  .settle-children > :nth-child(2) {
+    animation-delay: var(--stagger);
+  }
+  .settle-children > :nth-child(3) {
+    animation-delay: calc(2 * var(--stagger));
+  }
+  .settle-children > :nth-child(4) {
+    animation-delay: calc(3 * var(--stagger));
+  }
+  .settle-children > :nth-child(5) {
+    animation-delay: calc(4 * var(--stagger));
+  }
+  .settle-children > :nth-child(6) {
+    animation-delay: calc(5 * var(--stagger));
+  }
+  .settle-children > :nth-child(7) {
+    animation-delay: calc(6 * var(--stagger));
+  }
+  .confirm-pulse {
+    animation: confirm-pulse 360ms var(--ease-in-out) 1;
+  }
+}
+
+/* Reduced motion: no movement and no loops except the spinner; states still change. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
 }

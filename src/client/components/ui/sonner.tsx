@@ -8,6 +8,8 @@ import {
   Loader2Icon,
 } from "lucide-react";
 
+const ICON = "flex animate-in fade-in-0 duration-(--dur-in) ease-out";
+
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useUiStore((s) => s.theme);
 
@@ -15,24 +17,42 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme}
       className="toaster group"
+      // Each icon fades in, so a loading toast that turns into success crossfades; success also
+      // pulses once.
       icons={{
-        success: <CircleCheckIcon className="size-4" />,
-        info: <InfoIcon className="size-4" />,
-        warning: <TriangleAlertIcon className="size-4" />,
-        error: <OctagonXIcon className="size-4" />,
+        success: (
+          <span className={ICON}>
+            <CircleCheckIcon className="confirm-pulse size-4 text-ok" />
+          </span>
+        ),
+        info: (
+          <span className={ICON}>
+            <InfoIcon className="size-4" />
+          </span>
+        ),
+        warning: (
+          <span className={ICON}>
+            <TriangleAlertIcon className="size-4 text-warn" />
+          </span>
+        ),
+        error: (
+          <span className={ICON}>
+            <OctagonXIcon className="size-4 text-danger" />
+          </span>
+        ),
         loading: <Loader2Icon className="size-4 animate-spin" />,
       }}
       style={
         {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          "--normal-bg": "var(--raised)",
+          "--normal-text": "var(--ink)",
+          "--normal-border": "var(--line)",
+          "--border-radius": "var(--radius-xl)",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast shadow-lg!",
         },
       }}
       {...props}

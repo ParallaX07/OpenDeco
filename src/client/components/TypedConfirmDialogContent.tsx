@@ -42,15 +42,15 @@ export function TypedConfirmDialogContent(p: TypedConfirmDialogProps) {
   return (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
       {/* Long texts scroll inside the dialog, so the button stays reachable on a short screen. */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent className="max-md:max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{p.title}</DialogTitle>
           <DialogDescription render={<div />}>{p.description}</DialogDescription>
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor="typed-confirm">
-            Type <code className="break-all rounded bg-surface-2 px-1">{p.expected}</code> to
-            confirm
+            Type <code className="break-all rounded bg-surface-2 px-1 text-ink">{p.expected}</code>{" "}
+            to confirm
           </FieldLabel>
           <Input
             id="typed-confirm"
@@ -60,7 +60,6 @@ export function TypedConfirmDialogContent(p: TypedConfirmDialogProps) {
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            className="h-11"
           />
         </Field>
         <DialogFooter>

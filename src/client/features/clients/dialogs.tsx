@@ -23,7 +23,7 @@ export type ConfirmDialogProps = {
   onConfirm: () => void;
 };
 
-// A form container: a bottom/side sheet on phones, a dialog from lg up.
+// A form container: a bottom sheet on phones, the right panel from md up.
 export const FormDialog = lazyDialog<FormDialogProps>(() =>
   import("./dialogsContent").then((m) => m.FormDialogContent),
 );

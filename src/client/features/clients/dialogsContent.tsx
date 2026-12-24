@@ -9,12 +9,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useIsDesktop } from "@/hooks/useIsDesktop";
+import { useIsWide } from "@/hooks/useIsDesktop";
 import type { ConfirmDialogProps, FormDialogProps } from "./dialogs";
 
-// A form container: a bottom/side sheet on phones, a dialog from lg up.
+// A form container: a bottom sheet on phones, the right panel from md up.
 export function FormDialogContent(p: FormDialogProps) {
-  const desktop = useIsDesktop();
+  const wide = useIsWide();
   const back = p.onBack && (
     <Button
       type="button"
@@ -28,7 +28,7 @@ export function FormDialogContent(p: FormDialogProps) {
       <ChevronLeft className="size-5" />
     </Button>
   );
-  return desktop ? (
+  return wide ? (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
       <DialogContent showCloseButton={!back}>
         <DialogHeader>
@@ -69,12 +69,12 @@ export function ConfirmDialogContent(p: ConfirmDialogProps) {
           <DialogDescription render={<div />}>{p.description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="secondary" size="pill" onClick={() => p.onOpenChange(false)}>
+          <Button variant="ghost" size="pill" onClick={() => p.onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             size="pill"
-            className={p.danger ? "bg-danger text-brand-fg hover:bg-danger/90" : undefined}
+            variant={p.danger ? "destructive" : "default"}
             disabled={p.pending}
             onClick={p.onConfirm}
           >

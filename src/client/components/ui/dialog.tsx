@@ -27,8 +27,10 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      // Also over a sheet or dialog that opened this one.
+      forceRender
       className={cn(
-        "fixed inset-0 isolate z-50 bg-scrim duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-scrim transition-opacity duration-(--dur-in) ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-(--dur-out)",
         className,
       )}
       {...props}
@@ -36,6 +38,8 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
   );
 }
 
+// From md up a panel on the right edge, never a box in the middle of the screen; on
+// phones a small centred box (longer content uses a Sheet there).
 function DialogContent({
   className,
   children,
@@ -50,7 +54,9 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed z-50 grid w-full gap-4 bg-raised p-4 text-sm text-ink shadow-lg ring-1 ring-line outline-none ease-out",
+          "max-md:top-1/2 max-md:left-1/2 max-md:max-w-[min(24rem,calc(100%-2rem))] max-md:-translate-x-1/2 max-md:-translate-y-1/2 max-md:rounded-2xl max-md:transition-[opacity,scale] max-md:duration-(--dur-in) max-md:data-starting-style:scale-95 max-md:data-starting-style:opacity-0 max-md:data-ending-style:scale-95 max-md:data-ending-style:opacity-0 max-md:data-ending-style:duration-(--dur-out)",
+          "md:inset-y-0 md:right-0 md:max-w-105 md:content-start md:gap-5 md:overflow-y-auto md:overscroll-contain md:p-6 md:transition-[translate] md:duration-(--dur-sheet-in) md:data-starting-style:translate-x-full md:data-ending-style:translate-x-full md:data-ending-style:duration-(--dur-sheet-out)",
           className,
         )}
         {...props}
@@ -59,7 +65,13 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+            render={
+              <Button
+                variant="ghost"
+                className="absolute top-2 right-2 md:top-5 md:right-4"
+                size="icon-sm"
+              />
+            }
           >
             <XIcon />
             <span className="sr-only">Close</span>
@@ -87,10 +99,7 @@ function DialogFooter({
   return (
     <div
       data-slot="dialog-footer"
-      className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
-        className,
-      )}
+      className={cn("-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-2xl p-4", className)}
       {...props}
     >
       {children}
@@ -105,7 +114,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-heading text-base leading-none font-medium", className)}
+      className={cn("font-heading text-[17px] leading-snug font-semibold", className)}
       {...props}
     />
   );

@@ -10,31 +10,37 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { cn } from "cn";
 
-// Grouped-list card and rows (DESIGN.md "Grouped list card").
+// A flat full-bleed group: row text lines up with the page title. <Item size="row">
+// draws its own inset divider and hover; this adds the divider under any other
+// child (li, div). Put it on the group element of a list that isn't a <Card>.
+export const groupClass =
+  "-mx-4 flex w-auto flex-col gap-0 *:not-data-[slot=item]:relative *:not-data-[slot=item]:after:pointer-events-none *:not-data-[slot=item]:after:absolute *:not-data-[slot=item]:after:inset-x-4 *:not-data-[slot=item]:after:bottom-0 *:not-data-[slot=item]:after:h-px *:not-data-[slot=item]:after:bg-line *:last:after:hidden";
+
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <ItemGroup
-      className={cn("gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface", className)}
-    >
-      {children}
-    </ItemGroup>
-  );
+  return <ItemGroup className={cn(groupClass, className)}>{children}</ItemGroup>;
 }
 
+const TITLE = "line-clamp-none";
+
+// 28px above in a gap-3 column.
 export function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-1 pt-2 text-[13px] font-semibold text-ink-muted">{children}</h2>;
+  return <h2 className="pt-4 text-sm font-medium text-ink-muted">{children}</h2>;
 }
 
 export function InfoRow({ label, value }: { label: string; value: string | null }) {
   return (
     <Item size="row" className="justify-between gap-4">
-      <ItemTitle className="line-clamp-none text-base">{label}</ItemTitle>
-      <span className="min-w-0 text-right text-sm break-all text-ink-muted tabular-nums">
+      <ItemTitle className={TITLE}>{label}</ItemTitle>
+      <span className="min-w-0 text-right text-[13px] wrap-anywhere text-ink-muted tabular-nums">
         {value ?? "Not set"}
       </span>
     </Item>
   );
 }
+
+// The row whose choices are open, so a dropdown can hang from it and give focus back.
+let opened: HTMLElement | null = null;
+export const openedRow = () => (opened?.isConnected ? opened : null);
 
 // A row that opens a choice list.
 export function ChoiceRow(p: {
@@ -46,12 +52,18 @@ export function ChoiceRow(p: {
   return (
     <Item
       size="row"
-      render={<button type="button" onClick={p.onClick} disabled={p.disabled} />}
-      className="justify-between gap-4 text-left hover:bg-surface-2 disabled:opacity-60 disabled:hover:bg-transparent"
+      render={<button type="button" disabled={p.disabled} />}
+      onClick={(e: React.MouseEvent<HTMLElement>) => {
+        opened = e.currentTarget;
+        p.onClick();
+      }}
+      className="justify-between gap-4 text-left focus-visible:ring-inset disabled:opacity-60"
     >
-      <ItemTitle className="line-clamp-none text-base">{p.label}</ItemTitle>
-      <ItemActions className="min-w-0 gap-1 text-sm text-ink-muted">
-        <span className="truncate">{p.value}</span>
+      <ItemTitle className={TITLE}>{p.label}</ItemTitle>
+      <ItemActions className="min-w-0 gap-1 text-[13px] text-ink-muted">
+        <span className="truncate" title={p.value}>
+          {p.value}
+        </span>
         <ChevronRight className="size-5 shrink-0" aria-hidden />
       </ItemActions>
     </Item>
@@ -68,9 +80,11 @@ export function SwitchRow(p: {
   return (
     <Item size="row" className="justify-between gap-4">
       <ItemContent className="min-w-0 gap-0">
-        <ItemTitle className="line-clamp-none text-base">{p.label}</ItemTitle>
+        <ItemTitle className={TITLE}>{p.label}</ItemTitle>
         {p.helper && (
-          <ItemDescription className="text-[13px] text-ink-muted">{p.helper}</ItemDescription>
+          <ItemDescription className="line-clamp-none text-[13px] text-ink-muted">
+            {p.helper}
+          </ItemDescription>
         )}
       </ItemContent>
       <ItemActions>
@@ -80,9 +94,6 @@ export function SwitchRow(p: {
           onCheckedChange={p.onChange}
           disabled={p.disabled}
           aria-label={p.label}
-          // Tokens only: a visible off track in both themes; a disabled-on switch
-          // goes grey, not teal, so it reads as disabled.
-          className="data-unchecked:bg-ink-muted/40 data-disabled:data-checked:bg-ink-muted"
         />
       </ItemActions>
     </Item>

@@ -6,15 +6,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 export function ComingSoon({ message, rows = 4 }: { message: string; rows?: number }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="px-1 text-sm text-ink-muted">{message}</p>
-      <ItemGroup
-        className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-        aria-hidden
-      >
+      <p className="text-sm text-ink-muted">{message}</p>
+      <ItemGroup variant="bleed" aria-hidden>
         {Array.from({ length: rows }, (_, i) => (
           <Item key={i} size="row">
-            <ItemMedia variant="circle">
-              <Skeleton className="size-10 rounded-full" />
+            <ItemMedia variant="icon">
+              <Skeleton className="size-5" />
             </ItemMedia>
             <Skeleton className="h-4 w-1/2" />
           </Item>

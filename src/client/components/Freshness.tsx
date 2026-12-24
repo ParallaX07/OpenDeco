@@ -16,8 +16,10 @@ export function freshnessOf(...queries: { data?: Meta; isError: boolean }[]) {
   };
 }
 
-// A reserved one-line status under the title, so a stale or refreshed read
-// never shifts the layout.
+// Says when the numbers are old, and nothing while they are fresh. The line is
+// always reserved, so it never shifts the layout.
+// Right after a page header it tucks into the header's bottom padding and lines
+// up with the title (which sits 40px in beside the back arrow below lg).
 export function Freshness(p: { readAt?: number; stale?: boolean; refreshing?: boolean }) {
   const { readAt, stale } = p;
   // Held back while the follow-up fetch (lib/revalidateStale) has a chance to replace the reply.
@@ -32,12 +34,13 @@ export function Freshness(p: { readAt?: number; stale?: boolean; refreshing?: bo
     };
   }, [waiting]);
   return (
-    <p className="mb-2 h-5 px-1 text-[13px] text-ink-muted" aria-live="polite">
-      {readAt === undefined
-        ? ""
-        : stale && (late || !waiting)
-          ? `Showing last known data from ${formatClock(readAt)}`
-          : `Updated ${formatClock(readAt)}`}
+    <p
+      className="mb-2 h-4 truncate text-xs leading-4 text-ink-muted [:has(>[data-slot=page-header])+&]:-mt-2.5 [[data-slot=page-header]+&]:-mt-2.5 [div[data-slot=page-header]+&]:pl-10 lg:[div[data-slot=page-header]+&]:pl-0"
+      aria-live="polite"
+    >
+      {readAt !== undefined && stale && (late || !waiting)
+        ? `Showing last known data from ${formatClock(readAt)}`
+        : ""}
     </p>
   );
 }

@@ -1,15 +1,13 @@
 import { useBlocker, useRouter, type ShouldBlockFn } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { lazyDialog } from "@/lib/lazy";
 import { useJobsStore } from "@/stores/jobs";
+import type { UnsavedDialogProps } from "./UnsavedDialog";
+
+// In its own chunk: a form screen does not wait for the dialog library.
+const UnsavedDialog = lazyDialog<UnsavedDialogProps>(() =>
+  import("./UnsavedDialog").then((m) => m.UnsavedDialog),
+);
 
 // Leaving the screen asks; the redirect to login after an expired session does not.
 const leaving: ShouldBlockFn = ({ current, next }) =>
@@ -20,27 +18,11 @@ const leaving: ShouldBlockFn = ({ current, next }) =>
 function Prompt() {
   const b = useBlocker({ shouldBlockFn: leaving, withResolver: true });
   return (
-    <Dialog open={b.status === "blocked"} onOpenChange={(o) => !o && b.reset?.()}>
-      <DialogContent showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Leave without saving?</DialogTitle>
-          <DialogDescription>Your changes on this screen have not been saved.</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button type="button" variant="outline" size="pill" onClick={() => b.reset?.()}>
-            Keep editing
-          </Button>
-          <Button
-            type="button"
-            size="pill"
-            className="bg-danger text-brand-fg hover:bg-danger/90"
-            onClick={() => b.proceed?.()}
-          >
-            Discard changes
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <UnsavedDialog
+      open={b.status === "blocked"}
+      onStay={() => b.reset?.()}
+      onLeave={() => b.proceed?.()}
+    />
   );
 }
 

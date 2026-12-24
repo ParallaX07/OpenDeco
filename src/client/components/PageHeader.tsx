@@ -2,15 +2,21 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft } from "lucide-react";
 
-// Tab roots: large title.
+const TITLE = "text-[26px] leading-8 font-[550] tracking-[-0.025em]";
+
+// Tab roots: the title alone. Screens put their actions beside it.
 export function TabTitle({ children }: { children: React.ReactNode }) {
-  return <h1 className="py-3 text-3xl leading-tight font-bold tracking-tight">{children}</h1>;
+  return (
+    <h1 data-slot="page-header" className={`py-3 ${TITLE}`}>
+      {children}
+    </h1>
+  );
 }
 
-// Sub-pages: app bar with back chevron up to lg (the sidebar replaces it there).
+// Sub-pages: back chevron up to lg (the sidebar replaces it there).
 export function SubPageBar({ title, backTo = "/more" }: { title: string; backTo?: string }) {
   return (
-    <div className="-ml-2 flex items-center gap-1 py-1">
+    <div data-slot="page-header" className="-ml-2 flex min-h-14 items-center gap-1 lg:ml-0">
       <Button
         variant="ghost"
         size="icon-touch"
@@ -21,7 +27,9 @@ export function SubPageBar({ title, backTo = "/more" }: { title: string; backTo?
       >
         <ChevronLeft className="size-6" aria-hidden />
       </Button>
-      <h1 className="min-w-0 truncate text-xl font-semibold lg:ml-2 lg:text-2xl">{title}</h1>
+      <h1 title={title} className={`min-w-0 truncate ${TITLE}`}>
+        {title}
+      </h1>
     </div>
   );
 }

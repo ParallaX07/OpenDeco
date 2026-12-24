@@ -6,6 +6,8 @@ import {
   FieldTitle,
 } from "@/components/ui/field";
 import { FormDialog } from "@/features/clients/dialogs";
+import { useIsWide } from "@/hooks/useIsDesktop";
+import { lazyDialog } from "@/lib/lazy";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 export type Option<T extends string> = {
@@ -16,6 +18,19 @@ export type Option<T extends string> = {
   hint?: React.ReactNode;
   disabled?: boolean;
 };
+
+export type OptionPickerProps<T extends string> = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  options: Option<T>[];
+  value: T;
+  onSelect: (v: T) => void;
+};
+
+const OptionMenu = lazyDialog<OptionPickerProps<string>>(() =>
+  import("./OptionMenu").then((m) => m.OptionMenu),
+);
 
 export function RadioList<T extends string>(p: {
   options: Option<T>[];
@@ -33,16 +48,17 @@ export function RadioList<T extends string>(p: {
       {p.options.map((o) => (
         <FieldLabel
           key={o.value}
-          className="border-line has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0 has-[>[data-slot=field]]:not-last:border-b"
+          // The radio alone marks the choice: no tint or darker line on the row.
+          className="border-line has-data-checked:border-line has-data-checked:bg-transparent dark:has-data-checked:border-line dark:has-data-checked:bg-transparent has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-transparent has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0 has-[>[data-slot=field]]:not-last:border-b"
         >
           <Field
             orientation="horizontal"
             data-disabled={o.disabled}
-            className="min-h-14 items-center gap-3 px-1 py-2 has-[>[data-slot=field-content]]:items-center"
+            className="min-h-14 items-center gap-3 px-0 py-2 has-[>[data-slot=field-content]]:items-center"
           >
             {o.icon}
             <FieldContent>
-              <FieldTitle className="text-base">{o.label}</FieldTitle>
+              <FieldTitle className="text-[15px] font-[550]">{o.label}</FieldTitle>
               {o.hint && <FieldDescription className="text-[13px]">{o.hint}</FieldDescription>}
             </FieldContent>
             <RadioGroupItem
@@ -57,15 +73,10 @@ export function RadioList<T extends string>(p: {
   );
 }
 
-// Radio-list sub-screen: a bottom sheet on phones, a dialog from lg up.
-export function OptionPicker<T extends string>(p: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  options: Option<T>[];
-  value: T;
-  onSelect: (v: T) => void;
-}) {
+// The choices behind a ChoiceRow: a bottom sheet on phones, a dropdown from md up.
+export function OptionPicker<T extends string>(p: OptionPickerProps<T>) {
+  const wide = useIsWide();
+  if (wide) return <OptionMenu {...p} onSelect={(v) => p.onSelect(v as T)} />;
   return (
     <FormDialog open={p.open} onOpenChange={p.onOpenChange} title={p.title}>
       <RadioList
