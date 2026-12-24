@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">@color/page_dark</color>
+    <color name="ink">#F5F5F5</color>
+    <color name="ink_muted">#A6A6AD</color>
+    <color name="line">#6E6E76</color>
+    <color name="error">#F2B8B5</color>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Both sets by name: the area around the page follows the page, not the system. -->
+    <color name="page_light">#FFFFFF</color>
+    <color name="page_dark">#0D0D0E</color>
+
+    <color name="page">@color/page_light</color>
+    <color name="ink">#14161A</color>
+    <color name="ink_muted">#5B616A</color>
+    <color name="line">#868B93</color>
+    <color name="error">#B3261E</color>
+    <color name="ic_background">#0F172A</color>
+</resources>
