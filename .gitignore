@@ -1,9 +1,17 @@
 node_modules/
 dist/
 data/
+# secrets: every .env file but the example
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+# the panel's database and its backups hold Wi-Fi passwords
 *.db
 *.db-*
+*.sqlite
+*.sqlite-*
 tools/probe/probe-out/
 probe-out/
 spike-out/
@@ -21,10 +29,13 @@ deco.env
 .vite/
 
 # local agent config (kept out of the repo)
-the project rules
-the plan
+CLAUDE.md
+build_plan.md
 .claude/
 .agents/
 skills-lock.json
 screenshots/
 .tanstack/
+
+.DS_Store
+*.log
