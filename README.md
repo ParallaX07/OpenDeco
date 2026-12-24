@@ -86,7 +86,7 @@ You need Node 22.19 or newer. One bundle serves every platform. On Linux it need
 Download the bundle and install it in `/opt/opendeco`:
 
 ```bash
-curl -LO https://github.com/ParallaX07/OpenDeco/releases/download/server-latest/opendeco-server.tar.gz
+curl -LO https://github.com/ParallaX07/OpenDeco/releases/latest/download/opendeco-server.tar.gz
 sudo tar -xzf opendeco-server.tar.gz --no-same-owner -C /opt
 cd /opt/opendeco
 sudo npm ci --omit=dev
@@ -278,10 +278,7 @@ The `vp run live:*` scripts talk to the real Deco. They read `data/router-state.
 
 ## Releasing
 
-Merges into `main` publish through GitHub Actions:
-
-- the server, on every merge: the image `ghcr.io/parallax07/opendeco` (`latest` and the commit's short SHA) and the bundle on the `server-latest` release;
-- the Android app, only when `android/` or the release notes change: the APK for the highest version in `releases/`. For a new version add `releases/vX.Y.Z.md` (see [releases/README.md](releases/README.md)).
+Add `releases/vX.Y.Z.md` with the release notes and merge it into `main`. GitHub Actions then tests and builds everything and publishes one release with the APK and the server bundle, and the image `ghcr.io/parallax07/opendeco` tagged `X.Y.Z` and `latest`. Other merges publish nothing. See [releases/README.md](releases/README.md).
 
 Once, in a new repository: run `android/setup-signing.sh` (needs a JDK and a logged-in `gh`) to create the app's signing key and store it in the repository's secrets, back up the files it names, and make the container package public in its settings after the first publish.
 

@@ -1,0 +1,206 @@
+name: Release
+
+# One release holds everything: the Android APK and the no-Docker server bundle as files,
+# and the Docker image of the same version on ghcr.io. A merge to main that adds or edits a
+# notes file in releases/ publishes the highest version there; it can also be started by hand.
+on:
+  push:
+    branches: [main]
+    paths: ["releases/v*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, and never stop one halfway through publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  info:
+    # A manual run can be started from any branch; only main may publish.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      notes: ${{ steps.info.outputs.notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z $ANDROID_KEYSTORE_BASE64 || -z $ANDROID_KEYSTORE_PASSWORD ]]; then
+            echo "::error::Signing secrets are missing. Run android/setup-signing.sh once to create them."
+            exit 1
+          fi
+
+      - name: Read the version
+        id: info
+        run: bash .github/scripts/release-info.sh >> "$GITHUB_OUTPUT"
+
+  server:
+    needs: info
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
+        with:
+          node-version: "22"
+          cache: true
+          run-install: false
+
+      - run: vp install --frozen-lockfile
+      - run: vp check
+      - run: vp test
+      - run: vp build
+      - run: vp run build:server
+      - run: vp run bundle
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: dist/bundle/opendeco-server.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    needs: info
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      # The version code comes from the version (1.2.3 is 10203), so it only ever grows and
+      # phones accept each new release as an update.
+      - name: Test, lint and build the signed APK
+        working-directory: android
+        env:
+          VERSION_NAME: ${{ needs.info.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          IFS=. read -r major minor patch <<< "$VERSION_NAME"
+          if ((minor > 99 || patch > 99)); then
+            echo "::error::$VERSION_NAME: the minor and patch numbers cannot go past 99."
+            exit 1
+          fi
+          export VERSION_CODE=$((major * 10000 + minor * 100 + patch))
+          (umask 077 && base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE")
+          ./gradlew testReleaseUnitTest lintRelease assembleRelease
+
+      - name: Remove the keystore
+        if: always()
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: rm -f "$ANDROID_KEYSTORE_FILE"
+
+      - name: Verify the APK signature
+        env:
+          VERSION: ${{ needs.info.outputs.version }}
+        run: |
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$build_tools/apksigner" verify --print-certs "$apk"
+          cp "$apk" "deco-panel-$VERSION.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: deco-panel-*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    # Nothing is published until both the server and the app have built and passed.
+    needs: [info, server, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Emulation for the arm64 runtime stages; the JS build stays native.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Build and push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.info.outputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --tag "$image:latest" --tag "$image:$VERSION" --push .
+
+  publish:
+    # Last, so the release never shows up without its files or its image.
+    needs: [info, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.info.outputs.version }}
+          NOTES: ${{ needs.info.outputs.notes }}
+        run: |
+          tag="v$VERSION"
+          files=("release-files/deco-panel-$VERSION.apk" release-files/opendeco-server.tar.gz)
+          body="$RUNNER_TEMP/release-notes.md"
+          { cat "$NOTES"; printf '\n\nBuilt from %s.\n' "${GITHUB_SHA::7}"; } > "$body"
+
+          if found=$(gh release view "$tag" --json tagName 2>&1); then
+            # The new files go up before the notes claim them. --draft=false recovers a
+            # draft left behind by an interrupted first publish.
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --notes-file "$body" --draft=false --latest
+          elif [[ $found == *"release not found"* ]]; then
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" \
+              --title "Deco Panel $VERSION" --notes-file "$body" --latest
+          else
+            echo "::error::Could not look up release $tag: $found"
+            exit 1
+          fi
