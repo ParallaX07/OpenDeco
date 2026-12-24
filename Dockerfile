@@ -3,27 +3,28 @@
 # Build stage: the official Vite+ image (Debian bookworm, `vp` preinstalled).
 # It resolves its own Node from `engines`; the runtime stage below uses Node 22,
 # so nothing native is carried over from here: only built JS and static files.
+# It runs on the build machine's own arch, so a multi-arch build does it natively.
 # Pinned by digest (vp v1.9.0) for reproducible builds; bump deliberately.
-FROM ghcr.io/voidzero-dev/vite-plus@sha256:31298f327abbf5956873e1be92ae9f3d94847c1f1c8d9232b5cee713f91fd519 AS build
+FROM --platform=$BUILDPLATFORM ghcr.io/voidzero-dev/vite-plus@sha256:31298f327abbf5956873e1be92ae9f3d94847c1f1c8d9232b5cee713f91fd519 AS build
 WORKDIR /app
 COPY --chown=vp:vp package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN vp install --frozen-lockfile
 COPY --chown=vp:vp . .
 RUN vp build && vp run build:server
 
-# Production dependencies, installed on the runtime's own Node and arch so the
-# native better-sqlite3 binary matches (prebuilt if available, else compiled).
+# Production dependencies, installed on the runtime's own Node and arch.
+# better-sqlite3 ships its prebuilt binaries inside the package, so there is no
+# compiler here (ssh2's optional native speedup is off in pnpm-workspace.yaml).
 FROM node:22-bookworm-slim AS prod-deps
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ \
-  && rm -rf /var/lib/apt/lists/* \
-  && npm install -g pnpm@12.26.0
+RUN npm install -g pnpm@12.26.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 # Runtime: plain Node, non-root, no build tools.
 FROM node:22-bookworm-slim AS runtime
+LABEL org.opencontainers.image.source="https://github.com/ParallaX07/OpenDeco" \
+  org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production \
   DATA_DIR=/data \
   MIGRATIONS_DIR=/app/drizzle \
@@ -40,7 +41,7 @@ COPY --from=build /app/dist/server ./dist/server
 COPY --from=build /app/dist/fixtures ./dist/fixtures
 COPY --from=build /app/dist/client ./dist/client
 COPY --from=build /app/drizzle ./drizzle
-COPY package.json ./
+COPY package.json LICENSE NOTICE ./
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

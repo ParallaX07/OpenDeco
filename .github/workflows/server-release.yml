@@ -1,0 +1,95 @@
+name: Server release
+
+# Every merge to main publishes the server: the Docker image on ghcr.io, and the
+# no-Docker bundle on a rolling release that is never marked "latest" (that badge
+# stays with the Android app).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time, and never stop one halfway.
+concurrency:
+  group: server-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bundle:
+    # A manual run can be started from any branch; only main may publish.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
+        with:
+          node-version: "22"
+          cache: true
+          run-install: false
+
+      - run: vp install --frozen-lockfile
+      - run: vp check
+      - run: vp test
+      - run: vp build
+      - run: vp run build:server
+      - run: vp run bundle
+
+      - name: Publish the bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=server-latest
+          file=dist/bundle/opendeco-server.tar.gz
+          notes="The server without Docker, built from ${GITHUB_SHA::7}. See the README, \"Install without Docker\"."
+
+          if found=$(gh release view "$tag" --json tagName 2>&1); then
+            gh release upload "$tag" "$file" --clobber
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit "$tag" --notes "$notes" --draft=false --latest=false
+          elif [[ $found == *"release not found"* ]]; then
+            gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "Server bundle (latest build)" --notes "$notes" --latest=false
+          else
+            echo "::error::Could not look up release $tag: $found"
+            exit 1
+          fi
+
+  image:
+    # After the bundle job, which runs the checks.
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Emulation for the arm64 runtime stages; the JS build stays native.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Build and push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --tag "$image:latest" --tag "$image:${GITHUB_SHA::7}" --push .
