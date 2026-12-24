@@ -1,11 +1,13 @@
 name: Android release
 
-# Every merge to main publishes the APK for the version named in releases/.
+# A merge to main that touches the app or its release notes publishes the APK for the
+# version named in releases/. Anything else: start it by hand (workflow_dispatch).
 # Renaming this file restarts github.run_number, which is the APK's version code:
 # phones would then refuse to install new builds over the old app.
 on:
   push:
     branches: [main]
+    paths: ["android/**", "releases/v*.md"]
   workflow_dispatch:
 
 permissions:
