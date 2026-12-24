@@ -48,14 +48,14 @@ const flipAndSave = async () => {
 };
 
 describe("SettingsForm: turning IPv6 on or off", () => {
-  it("turning IPv6 on is allowed and the confirmation names the 19 and 20 Dec 2026 outages", async () => {
+  it("turning IPv6 on is allowed and the confirmation warns of an outage", async () => {
     mount(false);
     expect(screen.getByRole("switch", { name: "IPv6" }).getAttribute("aria-disabled")).not.toBe(
       "true",
     );
     await flipAndSave();
     expect(screen.getByTestId("ipv6-on-warning").textContent).toContain(IPV6_ON_WARNING);
-    expect(IPV6_ON_WARNING).toContain("19 and 20 Dec 2026");
+    expect(IPV6_ON_WARNING).toContain("can cut the internet");
     expect(screen.queryByTestId("ipv6-off-note")).toBeNull();
   });
 
@@ -67,7 +67,7 @@ describe("SettingsForm: turning IPv6 on or off", () => {
   });
 });
 
-describe("SettingsForm: untested settings (amendment 2026-12-20)", () => {
+describe("SettingsForm: untested settings (2026-12-20)", () => {
   const mountOn = () => {
     const onSave = vi.fn();
     render(<SettingsForm view={view(true)} writesOn pending={false} onSave={onSave} />);
@@ -118,7 +118,7 @@ describe("SettingsForm: untested settings (amendment 2026-12-20)", () => {
     const pass = screen.getByLabelText("Password") as HTMLInputElement;
     expect(pass.type).toBe("password");
     expect(pass.value).toBe("");
-    fireEvent.change(decided { target: { value: "isp-user" } });
+    fireEvent.change(user, { target: { value: "isp-user" } });
     // No password while the Deco has none for IPv6: refused before the dialog.
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await new Promise((r) => setTimeout(r, 50));

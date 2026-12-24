@@ -1,11 +1,11 @@
 // The bodies of the two LAN writes, checked by the gate as whole templates
-// (docs/protocol/lan.md sections 6 and 8). Both are app-derived (3.10.795). 2026-12-21 on our M4:
+// (docs/protocol/lan.md sections 6 and 8). Both are app-derived (3.10.795). 2026-12-21 on the test M4:
 // `dhcp` was written with a change (Primary DNS) and restored; a pool change (`dhcp-pool`) and
 // `lan-ip` have not been sent with a change (jobs 77-81, docs/capabilities.md). Pure.
 //   DHCP_SET 0x4214   {start_ip, end_ip, dns1, dns2, gateway, ip_amount_in_use}   (read-modify-write;
 //                     no lease_time on the M4: it is never added)
 //   LAN_IP_SET 0x4212 {lan_ip: {ip, mask}}
-// SMART_DHCP_SET 0x4093 is not a registry write at all (amendment 2026-12-21).
+// SMART_DHCP_SET 0x4093 is not a registry write at all (2026-12-21).
 
 import { ipv4ToInt } from "../../shared/ipv4.ts";
 import { deviceListResultSchema } from "../../shared/schemas/deviceList.ts";
@@ -35,7 +35,7 @@ export const LAN_SHAPE_GRADES: Readonly<Record<LanShape, Grade>> = {
   // with the user present and a read-back of the leases and reservations.
   "dhcp-pool": "inferred",
   // ceiling: only a same-value write-back was sent live (job 81, 2026-12-21); a changed LAN IP is
-  // unseen on any Deco, so the panel refuses it. Revisit after a live change
+  // unseen on any Deco, so the panel refuses it (2026-12-21). Revisit after a live change
   // with a read-back of the pool, reservations, forwards and routes.
   "lan-ip": "inferred",
 };

@@ -3,8 +3,8 @@
 // the panel host and the panel's own connection to the Deco get a new address. It is the most
 // disruptive write of the panel, watched (Keep Changes / Revert, the check and the revert run
 // against the new address: the session is retargeted by the gate), app-derived and graded `inferred`: job
-// 81 (2026-12-21) was a same-value write-back only, and real changes are refused (user,
-// 2026-12-21) until a live LAN IP change is tested. Guarded.
+// 81 (2026-12-21) was a same-value write-back only, and real changes are refused
+// (2026-12-21) until a live LAN IP change is tested. Guarded.
 //
 // Open (lan.md question 4): whether the Deco moves the DHCP pool, the reservations, the port
 // forwards and the routes along. The panel does not assume it: a change that would strand a

@@ -173,7 +173,7 @@ describe("IPv6 changes are watched and undone towards off", () => {
     expect(job(id).rollbackState).toBe("revert_failed");
     expect(job(id).rollbackJobId).toBeNull();
     expect(policyRepo.stopped(t.db)!.reason).toMatch(
-      /an automatic revert never turns IPv6 back on .*19 Dec 2026.*Deco app/,
+      /an automatic revert never turns IPv6 back on .*can cut the internet.*Deco app/,
     );
   });
 

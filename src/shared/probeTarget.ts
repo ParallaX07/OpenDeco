@@ -1,6 +1,6 @@
 // What may reach a panel-host probe (ping, tracepath, DNS): an IP literal or a
 // strict hostname. Never an option (a leading "-"), never a TP-Link host
-// (the project rules: the panel never talks to TP-Link). Shared by the env parser, the
+// (the panel never talks to TP-Link). Shared by the env parser, the
 // probes and the diagnostics service, so there is one definition.
 
 import { z } from "zod";

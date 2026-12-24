@@ -1,11 +1,11 @@
-# Deco feasibility probe (Phase 0)
+# Deco feasibility probe
 
 Read-only. It never changes a router setting.
 
-## Run it (Arch)
+## Run it
 
 ```bash
-sudo pacman -S uv            # once
+# needs uv: https://docs.astral.sh/uv/
 cd tools/probe
 export DECO_EMAIL='you@example.com'      # your TP-Link ID (the Deco owner account)
 read -rs DECO_PASSWORD && export DECO_PASSWORD

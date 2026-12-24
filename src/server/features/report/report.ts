@@ -16,7 +16,7 @@ import { readMeta, tryGet, type Reads } from "../reads.ts";
 export type Deps = {
   reads: Reads;
   gate: Pick<Gate, "submit"> & Partial<Pick<Gate, "preflight">>;
-  // Below m4-verified: only the live script, with explicit approval, sets this.
+  // Below m4-verified: only the live script, with a go-ahead, sets this.
   verifiedShapes?: boolean;
 };
 

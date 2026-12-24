@@ -33,7 +33,7 @@ describe("DHCP shapes against the current read", () => {
   it("DNS-only and same-value bodies are `dhcp`; a moved pool or gateway is `dhcp-pool`", () => {
     expect(dhcpShapesAgainst(DHCP, DHCP)).toEqual(["dhcp"]);
     expect(dhcpShapesAgainst({ ...DHCP, dns1: "8.8.8.8" }, DHCP)).toEqual(["dhcp"]);
-    expect(dhcpShapesAgainst({ ...DHCP, start_ip: "192.168.68.20" }, DHCP)).toEqual(["dhcp-pool"]);
+    expect(dhcpShapesAgainst({ ...DHCP, start_ip: "192.168.68.111" }, DHCP)).toEqual(["dhcp-pool"]);
     expect(dhcpShapesAgainst({ ...DHCP, end_ip: "192.168.68.240" }, DHCP)).toEqual(["dhcp-pool"]);
     expect(dhcpShapesAgainst({ ...DHCP, gateway: "192.168.68.2" }, DHCP)).toEqual(["dhcp-pool"]);
     expect(dhcpShapesAgainst(DHCP, undefined)).toEqual(["dhcp-pool"]);
@@ -53,7 +53,7 @@ describe("DHCP_SET body", () => {
     ["a bad address", { ...DHCP, start_ip: "192.168.68.1000" }],
     ["a non-unicast DNS", { ...DHCP, dns1: "224.0.0.1" }],
     ["dns2 without dns1", { ...DHCP, dns2: "8.8.8.8" }],
-    ["a pool under 20 wide", { ...DHCP, end_ip: "192.168.68.20" }],
+    ["a pool under 20 wide", { ...DHCP, end_ip: "192.168.68.111" }],
     ["a text count", { ...DHCP, ip_amount_in_use: "5" }],
   ])("refuses %s", (_n, params) => {
     expect(classifyDhcpParams(params).kind).toBe("refused");
@@ -121,10 +121,10 @@ describe("state checks against the Deco's own reads", () => {
     // static host at .50, pool .100-.250 now: a pool that grows over it is refused
     expect(check("192.168.68.40")).toMatchObject({ ok: false });
     expect((check("192.168.68.40") as { why: string }).why).toMatch(/set by hand/);
-    expect(check("192.168.68.20").ok).toBe(true);
+    expect(check("192.168.68.111").ok).toBe(true);
     // leased host at .120: a pool that drops it is refused
     expect(check("192.168.68.130", [HOST]).ok).toBe(false);
-    expect(check("192.168.68.20", [HOST]).ok).toBe(true);
+    expect(check("192.168.68.111", [HOST]).ok).toBe(true);
   });
   it("keeps this computer and every Deco unit in the pool, wherever they are now", () => {
     // the Deco unit at .250 and this computer at .120

@@ -547,7 +547,7 @@ class Channel:
             self.sess.handshake(self.sock)
             self.hostkey_sha256 = hashlib.sha256(self.sess.hostkey()[0]).hexdigest()
             self.creds_sent = True
-            self.sess.userauth_password(decided password)  # ONE attempt
+            self.sess.userauth_password(user, password)  # ONE attempt
             self.chan = self.sess.direct_tcpip_ex(TMP_LOCAL[0], TMP_LOCAL[1], *TMP_ORIGIN)
         else:
             import paramiko
@@ -557,7 +557,7 @@ class Channel:
             self.tr.start_client(timeout=timeout)
             self.hostkey_sha256 = hashlib.sha256(self.tr.get_remote_server_key().asbytes()).hexdigest()
             self.creds_sent = True
-            self.tr.auth_password(decided password)
+            self.tr.auth_password(user, password)
             self.chan = self.tr.open_channel("direct-tcpip", TMP_LOCAL, TMP_ORIGIN, timeout=timeout)
             self.chan.settimeout(timeout)
 
@@ -748,7 +748,7 @@ def verdict(ports: dict, luci: dict, tmp: dict, out: Out) -> None:
         out.log("- TMP: login rejected. Fix credentials, wait 15 min, rerun with --only tmp.")
     else:
         out.log("- TMP: NOT reachable this way. See errors above; the plan falls back to luci-only "
-                "(or OpenWrt) - consult the advisor before Phase 1.")
+                "(or OpenWrt) - reconsider before building on it.")
     if luci.get("answered"):
         out.log(f"- luci: WORKS over {luci['scheme']} ({luci['answered']}/{luci['total']} reads).")
     else:

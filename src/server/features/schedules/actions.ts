@@ -29,8 +29,8 @@ export type Plan =
   | { kind: "refuse"; why: string }
   | { kind: "send"; send: () => Promise<Started> };
 
-// Actions that may be sent unattended in live mode; changed only by written
-// amendment. These four were approved in writing and tried on our M4 with the user present
+// Actions that may be sent unattended in live mode; changed only with the
+// maintainer's written approval. These four were approved and tried attended on the test M4
 // (22 Dec 2026, jobs 112-115; docs/capabilities.md). The fake Deco runs all.
 export const LIVE_SCHEDULE_ACTIONS: ReadonlySet<ScheduleAction> = new Set([
   "guest_on",

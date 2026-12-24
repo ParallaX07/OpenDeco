@@ -563,7 +563,7 @@ describe("reservations", () => {
     ["the network address", "192.168.68.0", "bad_ip"],
     ["the broadcast address", "192.168.68.255", "bad_ip"],
     ["not an address", "192.168.68", "bad_ip"],
-    ["reserved for another MAC", "192.168.68.20", "bad_ip"],
+    ["reserved for another MAC", "192.168.68.111", "bad_ip"],
     ["used by an online client", "192.168.68.105", "bad_ip"],
   ])("refuses %s", async (_label, ip, reason) => {
     const { api, deco } = await mk();
@@ -1127,7 +1127,7 @@ describe("client settings from the panel", () => {
     expect(deco.sent).toHaveLength(3);
   });
 
-  // The user's own earlier pin of one of the two: a shape the gate never sends.
+  // An earlier pin of one of the two: a shape the gate never sends.
   const ownPin = () => {
     const clients = structuredClone(fixtures.reads.get(0x4012)) as {
       client_list: Record<string, unknown>[];

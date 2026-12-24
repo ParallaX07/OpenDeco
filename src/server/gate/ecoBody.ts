@@ -6,7 +6,7 @@ import type { Grade } from "../deco/registry.ts";
 import { sameValue } from "./verify.ts";
 
 // "off" is ECO Mode off with the power_mode as read (a write-back, or turning it off). "on" is
-// low_power all_day with the power_mode as read. Everything else is "edit", never sent to our M4.
+// low_power all_day with the power_mode as read. Everything else is "edit", never sent to the test M4.
 export type EcoShape = "off" | "edit" | "on";
 export const ECO_SHAPE_GRADES: Readonly<Record<EcoShape, Grade>> = {
   off: "m4-verified", // job 92 (write-back) and job 94 (on to off), 2026-12-22

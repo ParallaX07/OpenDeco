@@ -14,7 +14,7 @@ import {
 
 const fixture = (rel: string) =>
   JSON.parse(readFileSync(new URL(`../../../${rel}`, import.meta.url), "utf8"));
-// M5 reply recorded by Atlantis; M4 reply from our Phase 0 probe (redacted).
+// M5 reply recorded by Atlantis; M4 reply from the feasibility probe (redacted).
 const M5 = fixture("tools/probe/fixtures/tdp_m5_atlantis.json");
 const M4 = fixture("docs/probe/python/tdp.json").raw;
 
@@ -48,7 +48,7 @@ describe("TDP reply", () => {
     });
   });
 
-  it("derives our M4 reply: port 20001, digest, no TPS banner, SSH open", () => {
+  it("derives the test M4 reply: port 20001, digest, no TPS banner, SSH open", () => {
     const info = deriveTdpInfo(parseTdpReply(reply(M4, 5), 5));
     expect(info).toMatchObject({
       model: "M4R",

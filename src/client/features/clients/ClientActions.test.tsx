@@ -19,7 +19,7 @@ const settings = (): ClientDetailView["settings"] => ({
   link: {
     node: null,
     band: null,
-    nodes: [{ id: "n1", name: "Bedroom" }],
+    nodes: [{ id: "n1", name: "Office" }],
     bands: ["band2_4", "band5"],
     current: { node: "n1", band: "band5" },
     writable: OK,
@@ -261,7 +261,7 @@ describe("client settings", () => {
     expect(screen.getByRole("radio", { name: /2\.4 GHz/ }).getAttribute("aria-disabled")).toBe(
       "true",
     );
-    fireEvent.click(await screen.findByRole("radio", { name: /Bedroom/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Office/ }));
     fireEvent.click(btn("Save"));
     const word = await screen.findByLabelText(/to confirm/);
     expect(on.setLink).not.toHaveBeenCalled();

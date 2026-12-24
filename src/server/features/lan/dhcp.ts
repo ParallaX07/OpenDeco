@@ -44,7 +44,7 @@ export function lanWriteState(write: "DHCP_SET" | "LAN_IP_SET"): Writable {
   const entry = getEntry(write);
   if (entry?.grade !== "m4-verified") return { ok: false, reason: NOT_VERIFIED_HINT };
   if (!ENABLED_GUARDED.has(entry.opcode)) {
-    return { ok: false, reason: "This write is not enabled yet (guarded, needs an amendment)" };
+    return { ok: false, reason: "This write is not enabled yet (guarded opcode)" };
   }
   return { ok: true, reason: null };
 }

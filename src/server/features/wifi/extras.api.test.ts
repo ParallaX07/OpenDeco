@@ -200,14 +200,14 @@ describe("the panel's own gate", () => {
       "/api/wifi/eco",
       { enabled: false, scheduleMode: "all_day", timeBegin: 0, timeEnd: 60, confirm: "eco" },
     ],
-  ])("sends %s %j, which our M4 has taken", async (path, body) => {
+  ])("sends %s %j, which the test M4 has taken", async (path, body) => {
     const ctx = await mk({ asPanel: true });
     const job = await ctx.run(path, body);
     expect(job.state, job.error ?? "").toBe("done");
     expect(ctx.deco.sent).toHaveLength(1);
   });
 
-  // The schedule the Deco holds is custom: turning it on is a body never sent to our M4.
+  // The schedule the Deco holds is custom: turning it on is a body never sent to the test M4.
   it("refuses to turn ECO Mode on over a custom time, and still turns it off", async () => {
     const ctx = await mk({ asPanel: true });
     const eco = ctx.deco.get("ECO_MODE_SETTINGS_GET");
@@ -290,7 +290,7 @@ describe("the panel's own gate", () => {
     },
   );
 
-  it("sends the guest limit, which our M4 has taken", async () => {
+  it("sends the guest limit, which the test M4 has taken", async () => {
     const ctx = await mk({ asPanel: true });
     const body = { enabled: true, downstreamMbps: 20, upstreamMbps: 5 };
     expect((await ctx.post("/api/wifi/guest/limit", body)).status).toBe(202);
@@ -470,7 +470,7 @@ describe("IoT Network", () => {
     let once = true;
     const ctx = await mk({
       after: (get) => {
-        // the user's 2.4 GHz off turned on by the write
+        // a 2.4 GHz that was off, turned on by the write
         if (once) get("WIRELESS_GET").band2_4.host.enable = true;
         once = false;
       },

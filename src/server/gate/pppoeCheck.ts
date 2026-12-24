@@ -1,6 +1,6 @@
 // After a PPPoE write the stored account must be as it was and the line must
 // have come back (docs/protocol/wan.md section 1.5 "Plan rule"). INTERNET_GET
-// returns the stored PPPoE password in clear text on our M4, so the check
+// returns the stored PPPoE password in clear text on the test M4, so the check
 // compares a hash of `ipv4.user_info` held in memory only: never stored,
 // logged, returned or put in a body. Pure.
 

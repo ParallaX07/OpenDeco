@@ -404,7 +404,7 @@ export type FakeBehavior = {
   // false: a write is acknowledged but its read does not change (a write that
   // "doesn't stick"), for the gate's verify-mismatch tests.
   writesStick: boolean;
-  // Our M4 (22 Dec 2026): a per-client enable_isolation is acknowledged but not
+  // The test M4 (22 Dec 2026): a per-client enable_isolation is acknowledged but not
   // applied while the Device Isolation switch (0x4302) is off.
   isolationNeedsSwitch: boolean;
   // The 19 Dec 2026 outage: while IPV6_GET says IPv6 is on, INTERNET_GET's IPv4 is

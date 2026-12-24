@@ -54,8 +54,8 @@ export type ActionDeps = {
   // The panel host's own MACs and IPs, read per request; the OS's by default.
   host?: HostSource;
   // The device-type, isolation, Mesh Technology, Specified Connection and remove
-  // shapes are inferred (none has run on our M4). Only the live script, with the
-  // user's go-ahead, sets this; no route does.
+  // shapes are inferred (none has run on the test M4). Only the live script, with a
+  // go-ahead, sets this; no route does.
   verifiedShapes?: boolean;
 };
 // requesterMac: from the panel host's ARP table, when the socket address is there.

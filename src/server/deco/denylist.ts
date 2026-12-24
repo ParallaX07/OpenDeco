@@ -1,8 +1,8 @@
 // The hard denylist. `Transport.request()` calls assertOpcodeAllowed() before it
 // frames anything, so a denied opcode never reaches the router. Nothing
 // bypasses it: not `allowUnverified`, not live scripts, not any flag. Removing
-// an entry needs the user's written approval and a plan amendment
-// (docs/safety.md). Keep this file in step with the table there.
+// an entry needs the maintainer's written approval, recorded in
+// docs/safety.md. Keep this file in step with the table there.
 //
 // Opcode values and names come from the Deco app's own opcode table,
 // averagenative/deco-local `deco-opcodes.json` (MIT License,
@@ -77,10 +77,10 @@ export const NEVER: ReadonlyMap<number, NeverEntry> = new Map<number, NeverEntry
   [0x4283, { name: "LWA_LOGOUT", why: "Amazon account link" }],
 ]);
 
-// Guarded tier (docs/safety.md): refused unless a plan amendment enables that
-// exact opcode. Guarded is not denied: the opcodes are legitimate, they can
+// Guarded tier (docs/safety.md): refused unless the maintainer enables that
+// exact opcode in writing. Guarded is not denied: the opcodes are legitimate, they can
 // just cut the Deco off the internet or the LAN. ENABLED_GUARDED below lists the
-// ones an amendment has enabled.
+// ones that have been enabled.
 export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
   [0x4005, "IPV4_SET"], // enabled by Internet Connection
   [0x4007, "IPV6_SET"], // enabled by the IPv6 feature
@@ -113,7 +113,7 @@ export const GUARDED: ReadonlyMap<number, string> = new Map<number, string>([
 function readOnlySet(items: number[]): ReadonlySet<number> {
   const set = new Set<number>(items);
   const refuse = () => {
-    throw new Error("ENABLED_GUARDED is read-only: it changes by amendment in this file only");
+    throw new Error("ENABLED_GUARDED is read-only: it changes by editing this file only");
   };
   for (const m of ["add", "delete", "clear"] as const) {
     Object.defineProperty(set, m, { value: refuse });
@@ -121,35 +121,35 @@ function readOnlySet(items: number[]): ReadonlySet<number> {
   return Object.freeze(set);
 }
 
-// Guarded opcodes a phase has enabled by amendment. An enabled opcode stays in
+// Guarded opcodes the maintainer has enabled. An enabled opcode stays in
 // the guarded tier: the gate still demands a typed confirmation word for every
 // call (registry `confirmWord`). One body-level exception: a WIRELESS_SET body
 // that classifyWirelessParams (gate/wirelessBody.ts) proves guest-only is a
 // normal write with no word, once 0x4008 is enabled here; every other
 // WIRELESS_SET body keeps the word or is refused.
 export const ENABLED_GUARDED: ReadonlySet<number> = readOnlySet([
-  // IPV6_SET: enabled for the IPv6 feature by amendment, 2026-12-08.
+  // IPV6_SET: enabled for the IPv6 feature, 2026-12-08.
   0x4007,
-  // WIRELESS_SET: enabled for the Wi-Fi feature by amendment, 2026-12-09 (user).
+  // WIRELESS_SET: enabled for the Wi-Fi feature, 2026-12-09.
   // Guest-only partials are normal writes; main-network bodies need the word
   // `wifi`; each shape has its own grade (WIRELESS_SHAPE_GRADES).
   0x4008,
-  // IPV4_SET: enabled for Internet Connection by amendment, 2026-12-19 (decided written approval).
+  // IPV4_SET: enabled for Internet Connection, 2026-12-19.
   // Every call needs the word `wan`; each shape keeps its own grade (gate/ipv4Body.ts
   // IPV4_SHAPE_GRADES). m4-verified: Ignore Ping (jobs 52-54), PPPoE settings and DNS
   // (jobs 55-57, 2026-12-19). MTU changes and the other types stay refused per shape
   // unless scripts/live/ passes allowUnverified.
   0x4005,
-  // DHCP_SET and LAN_IP_SET: enabled for LAN IP and DHCP Server by amendment, 2026-12-21 (user,
-  // written approval). Every call needs the word `dhcp` / `lan-ip` and runs one watched job with
+  // DHCP_SET and LAN_IP_SET: enabled for LAN IP and DHCP Server, 2026-12-21.
+  // Every call needs the word `dhcp` / `lan-ip` and runs one watched job with
   // automatic rollback; each body must match the app's whole template (gate/lanBody.ts) and stays
   // refused below m4-verified unless scripts/live/ passes allowUnverified. A LAN IP change is
   // refused unless this computer already holds an address in the new network.
   0x4214, 0x4212,
-  // DEVICE_LIST_REBOOT, amendment 2026-12-22: satellite only (the gate refuses the main Deco),
+  // DEVICE_LIST_REBOOT, 2026-12-22: satellite only (the gate refuses the main Deco),
   // word `reboot`, go-ahead every time. m4-verified for one satellite (job 111, 2026-12-22).
   0x4016,
-  // REBOOT_SCHEDULE_SET, amendment 2026-12-22: word `reboot`, go-ahead every time. `inferred`.
+  // REBOOT_SCHEDULE_SET, 2026-12-22: word `reboot`, go-ahead every time. `inferred`.
   0x42e1,
 ]);
 

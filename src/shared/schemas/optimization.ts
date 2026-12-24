@@ -1,4 +1,4 @@
-// Network Optimization: the scan reply (the only shape we know is the app's bean,
+// Network Optimization: the scan reply (the only shape we know is the app's data model,
 // docs/protocol/optimization.md) and what the panel shows of it.
 import { z } from "zod";
 import { WIFI_BANDS } from "./wifi.ts";

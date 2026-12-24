@@ -22,9 +22,8 @@
 // One job per user change, even when it takes several requests (IPv6 on the M4:
 // `{enable_ipv6, wan}` then `{enable_ipv6, wan, lan}`, docs/protocol/ipv6.md). One
 // snapshot before; request 2 goes on the same link right after request 1's ACK, as
-// the app does (Deco app 3.10.795, the app D0():
-// s0(...).andThen(J0(...)), no wait between); verify after the last. Where the app
-// only reports an error on request 2 (the app Q()), the gate does better:
+// the app does (Deco app 3.10.795, no wait between); verify after the last. Where the app
+// only reports an error on request 2, the gate does better:
 // a job left part-way (request 1 acknowledged, a later one failed or never sent, or
 // a restart in between) is a failed disruptive write, and the snapshot is sent back
 // at once as its rollback; writes stop if that fails too.
@@ -240,7 +239,7 @@ export type WriteSpec = {
   // The job that sends a rollback restore: names the job it undoes. Set by the
   // gate only; a restore is never watched itself.
   rollbackOf?: number;
-  // The user accepted untested settings for this change (amendment 2026-12-20): its
+  // The user accepted untested settings for this change: its
   // IPV6_SET body shapes below m4-verified are let through, with the typed word. Only
   // IPV6_SET in the "ipv6" area may carry it (the policy refuses it anywhere else); the
   // job's own undo carries it too. Never the entry grade, the guarded tier or the word.
@@ -1819,7 +1818,7 @@ export function createGate(deps: GateDeps): Gate {
       }
     }
     if (job.name === "AUTO_LED_SET" && !deps.allowUnverified) {
-      // Against the Deco's own fresh read: only the night-mode switch has run on our M4.
+      // Against the Deco's own fresh read: only the night-mode switch has run on the test M4.
       const other = ledUnverifiedKeys((JSON.parse(job.requestJson) as WriteBody).params, snapshot);
       if (other.length > 0) {
         return fail(job, `AUTO_LED_SET changing ${other.join(", ")} is below m4-verified`);
@@ -2555,7 +2554,7 @@ export function createGate(deps: GateDeps): Gate {
       if (job && revertTurnsIpv6On(job) && opts.confirm !== getEntry("IPV6_SET")?.confirmWord) {
         throw new GateRefusedError(
           "unconfirmed",
-          "Reverting turns IPv6 back on, which took this line's internet down on 19 Dec 2026: type the confirmation word to revert",
+          "Reverting turns IPv6 back on, which can cut the internet on some lines: type the confirmation word to revert",
         );
       }
       // Only a Revert with the word may send enable_ipv6: true without IPv6 being on

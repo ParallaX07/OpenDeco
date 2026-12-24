@@ -69,7 +69,7 @@ function memoryDeco(opts: { bothBandsOn?: boolean } = {}) {
 
 let t: ReturnType<typeof makeTempDb>;
 let restore: () => void;
-// WIRELESS_SET's opcode is not enabled in denylist.ts yet (amendment pending):
+// WIRELESS_SET's opcode may not be enabled in denylist.ts:
 // the tests enable it through the gate's test hook.
 beforeEach(() => {
   t = makeTempDb();

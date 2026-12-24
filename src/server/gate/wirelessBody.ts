@@ -262,7 +262,7 @@ function classifyIot(bands: string[], nets: Obj[]): WirelessClass {
   return { kind: "iot", shapes: ["iot"] };
 }
 
-// The only IoT setup written on our M4 (jobs 95-98): WPA2, no WPA3, no VLAN.
+// The only IoT setup written on the test M4 (jobs 95-98): WPA2, no WPA3, no VLAN.
 export const iotAsTried = (iot: Record<string, unknown>) =>
   iot.encryption_mode === "wpa2" && iot.enable_wpa3 === false && iot.need_set_vlan === false;
 

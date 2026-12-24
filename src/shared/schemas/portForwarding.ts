@@ -14,7 +14,7 @@ export const PF_PROTOCOL_LABELS: Record<PfProtocol, string> = {
   tcp: "TCP",
   udp: "UDP",
 };
-// The app's own limit on the service name (the app).
+// The app's own limit on the service name (PortForwardingAddFragment).
 export const PF_NAME_MAX = 32;
 // The app's default when the read has no `port_forwarding_list_max_count`.
 export const PF_DEFAULT_MAX = 16;

@@ -1,5 +1,5 @@
 // The opcode registry: every named read and write the panel may send, with the
-// evidence grade for our M4 (see docs/capabilities.md for the evidence).
+// evidence grade for a Deco M4 (see docs/capabilities.md for the evidence).
 // Feature services call the registry by name and never build frames.
 
 import type { z } from "zod";
@@ -12,10 +12,10 @@ import { GUARDED } from "./denylist.ts";
 // read-only until the probe is rerun and both are updated.
 export const EXPECTED_FIRMWARE = "1.8.2 Build 20251027 Rel. 36869";
 
-// m4-verified: written, read back and restored on our M4. m4-read: a read
-// answered on our M4. upstream-verified: verified live by an upstream project
-// on another model. inferred: APK bean or opcode pattern only.
-// absent: status 12 on our M4. rejected: error_code 1 to an empty read body.
+// m4-verified: written, read back and restored on the test M4. m4-read: a read
+// answered on the test M4. upstream-verified: verified live by an upstream project
+// on another model. inferred: app data model or opcode pattern only.
+// absent: status 12 on the test M4. rejected: error_code 1 to an empty read body.
 export type Grade =
   | "m4-verified"
   | "m4-read"
@@ -29,7 +29,7 @@ export type RegistryEntry = {
   opcode: number;
   kind: "read" | "write";
   grade: Grade;
-  // Guarded tier (docs/safety.md): refused until a phase enables the opcode.
+  // Guarded tier (docs/safety.md): refused until the maintainer enables the opcode.
   guarded: boolean;
   // Writes only. The write area (a DECO_WRITES entry) the gate checks the ticket
   // and the caller against, whether the write can cut the user off or change the
@@ -79,7 +79,7 @@ const read = (name: string, opcode: number, bodySchema?: z.ZodType): RegistryEnt
   ...(bodySchema && { bodySchema }),
 });
 
-// A read not yet answered on our M4 (grade `inferred`, from the APK). The session refuses it
+// A read not yet answered on the test M4 (grade `inferred`, app-derived). The session refuses it
 // unless it was built with `inferredReads`, which only scripts/live/sweep.ts does.
 const sweepRead = (
   name: string,
@@ -126,7 +126,7 @@ const write = (
 
 // Names are the app's own (deco-opcodes.json minus the TMP_APPV2_OP_ prefix).
 export const REGISTRY: readonly RegistryEntry[] = [
-  // --- Reads: every opcode of the 2026-12-08 sweep that answered on our M4. ---
+  // --- Reads: every opcode of the 2026-12-08 sweep that answered on the test M4. ---
   // Not registered although m4-read: 0x4061 (network/mac_clone/read), 0x4063
   // (network/vlan/read) and 0x4240 (cwmp/cwmp/get). They are not in the app's
   // opcode table (opcodes.json), so the denylist refuses them.
@@ -191,25 +191,25 @@ export const REGISTRY: readonly RegistryEntry[] = [
   read("ECO_MODE_SETTINGS_GET", 0x43c0), // device/eco_mode/read
   read("WIFI_SCHEDULE_SETTINGS_GET", 0x43c2), // wireless/wifi_schedule/read
 
-  // --- Parity reads answered on our M4 (live:sweep, 2026-12-22). Fixed bodies from the app's
-  // beans (3.10.795); the session wraps them as the app does, {config_version, params}. ---
+  // --- Parity reads answered on the test M4 (live:sweep, 2026-12-22). Fixed bodies from the app
+  // (3.10.795); the session wraps them as the app does, {config_version, params}. ---
   // Monthly Report (cloud/message/report) holds client names, MACs and usage: read it when a
   // screen asks, never in a poll loop.
   { ...read("MONTHLY_REPORT_GET", 0x40e0), onDemand: true },
   { ...read("MONTHLY_REPORT_MGR_GET", 0x4222), onDemand: true },
-  // Only the OpenVPN type answers on our M4 (the other three of the app's VPNServerType are
+  // Only the OpenVPN type answers on the test M4 (the other three of the app's VPNServerType are
   // refused), so it is the only body the panel can send.
   // It answered null: no undo data for any write.
   { ...read("VPN_SERVER_GET", 0x4361), params: [{ type: "openvpn" }], onDemand: true },
 
-  // The Deco's clock: absent (status 12) on our M4, so the Wi-Fi Schedule's window guard cannot
+  // The Deco's clock: absent (status 12) on the test M4, so the Wi-Fi Schedule's window guard cannot
   // pass there. Kept for that guard; never polled.
   { ...read("SYSTEM_TIME_GET", 0x427c), grade: "absent" },
 
   // --- Unverified reads (`vp run live:sweep --only <name>` only). ---
   // `cloud/message/read`: not a plain read, it may mark messages as read.
   sweepRead("MESSAGE_LIST_GET", 0x4028),
-  // The app's first request (the app F, F0, c1).
+  // The app's first request.
   sweepRead("DEFAULT_WEBSITE_APP_GET", 0x403a, {
     version: 4390,
     start_index: 0,
@@ -225,8 +225,8 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // it. Below m4-verified a write needs `allowUnverified` (live scripts only).
   // IPV6_GET is the verify read; INTERNET_GET (IPv4 dial
   // status) and the firewall list are diagnostic snapshots only, never compared.
-  // Watched (Keep Changes / Revert): turning IPv6 on took the PPPoE line down on
-  // 19 Dec 2026. A revert toward IPv6 off runs on its own; one that would turn IPv6
+  // Watched (Keep Changes / Revert): turning IPv6 on has taken a live PPPoE line
+  // down. A revert toward IPv6 off runs on its own; one that would turn IPv6
   // on only on the user's own Revert (gate/ipv6Body.ts ipv6RevertTurnsOn).
   write(
     "IPV6_SET",
@@ -247,7 +247,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     "m4-verified",
   ),
   // IPV4_SET (docs/protocol/wan.md; app-derived (3.10.795)): every IPv4 Internet Connection setting, Ignore Ping
-  // from WAN included. Guarded and enabled (ENABLED_GUARDED, amendment 2026-12-19). The entry is
+  // from WAN included. Guarded and enabled (ENABLED_GUARDED, 2026-12-19). The entry is
   // m4-verified (Ignore Ping, jobs 52-54, 2026-12-19) but the grade is per shape
   // (gate/ipv4Body.ts): every other shape is still `inferred` and refused.
   // Re-dials the WAN, so disruptive; watched (Keep Changes / Revert),
@@ -316,7 +316,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // ENABLED_GUARDED since 2026-12-21 (commit bdf2636). DHCP_SET `m4-verified` on 2026-12-21 (jobs
   // 77-80, data/dhcp-verify/): written with a change (Primary DNS) and restored. LAN_IP_SET stays
   // `inferred`: only a same-value write-back was sent (job 81), a changed LAN IP is unseen on any
-  // Deco, and the user chose to keep real changes refused in the panel. Per-shape grades
+  // Deco, so the panel keeps real changes refused. Per-shape grades
   // in gate/lanBody.ts. Each re-addresses the LAN
   // or re-applies the DHCP server, so each is disruptive and watched (Keep Changes / Revert) with a
   // restore built from the snapshot. Smart DHCP 0x4093 stays unregistered.
@@ -354,7 +354,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
   // Location: a preset only (custom names are refused). Cosmetic, restorable.
   write("NICKNAME_SET", 0x4003, { area: "nodes", reads: ["DEVICE_LIST_GET"] }, "m4-verified"),
   // Reboot a Deco ({device_list:[{device_id}]}). Guarded and enabled: one satellite only, proven
-  // on our M4 (job 111, 2026-12-22). The gate refuses the main Deco and longer lists.
+  // on the test M4 (job 111, 2026-12-22). The gate refuses the main Deco and longer lists.
   {
     ...write(
       "DEVICE_LIST_REBOOT",
@@ -457,7 +457,7 @@ export const REGISTRY: readonly RegistryEntry[] = [
     },
     "m4-verified",
   ),
-  // WIRELESS_SET is guarded and enabled by amendment (2026-12-09). Area `wifi` covers it and the
+  // WIRELESS_SET is guarded and enabled (2026-12-09). Area `wifi` covers it and the
   // extras below; the gate sorts a WIRELESS_SET body by content
   // (gate/wirelessBody.ts): a guest-only partial is a normal write, a body with
   // a `host` key needs the typed word, anything else is refused. Every one

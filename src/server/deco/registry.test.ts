@@ -31,7 +31,7 @@ describe("registry", () => {
 
   // Every write that can cut the internet or the LAN is watched (Keep Changes / Revert, with the
   // snapshot sent back on a failed connectivity check or no answer). IPV6_SET was not, and
-  // turning IPv6 on took the user's PPPoE line down (19 Dec 2026). The set is explicit: it is
+  // turning IPv6 on has taken a live PPPoE line down. The set is explicit: it is
   // the guarded writes that re-dial the WAN or re-address the LAN. A write not built yet is
   // skipped here, so adding its registry entry without `rollback: true` fails this test.
   const CUTS_THE_LINE = [
@@ -91,7 +91,7 @@ describe("registry", () => {
     }
   });
 
-  it("registers the priority writes as upstream-verified, only the writes verified on our M4 as m4-verified", () => {
+  it("registers the priority writes as upstream-verified, only the writes verified on the test M4 as m4-verified", () => {
     const writes = REGISTRY.filter((e) => e.kind === "write");
     expect(writes.map((w) => w.name)).toEqual(
       expect.arrayContaining(["AUTO_LED_SET", "CLIENT_LIST_SET", "IPV6_SET", "WIRELESS_SET"]),

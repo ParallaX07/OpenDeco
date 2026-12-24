@@ -222,7 +222,7 @@ describe("DHCP Server", () => {
     expect(v.gateway).toBe("192.168.68.1");
     expect(v.inUse).toBe(5);
     expect(v.keep.map((k: any) => k.ip).sort()).toEqual(
-      ["192.168.68.101", "192.168.68.20", "192.168.68.120", "192.168.68.250"].sort(),
+      ["192.168.68.101", "192.168.68.111", "192.168.68.120", "192.168.68.250"].sort(),
     );
     expect(v.leases).toHaveLength(5);
     expect(v.leases[0]).not.toHaveProperty("expires");
@@ -322,7 +322,7 @@ describe("DHCP Server", () => {
     expect(covers.status).toBe(400);
     expect(await refusal(covers)).toMatch(/192\.168\.68\.50 \(this computer\)/);
     expect(a.deco.sent).toHaveLength(0);
-    expect((await dhcp(a.api, { startIp: "192.168.68.20" })).status).toBe(202);
+    expect((await dhcp(a.api, { startIp: "192.168.68.111" })).status).toBe(202);
     const b = await mk({ initial: none });
     const drops = await dhcp(b.api, { startIp: "192.168.68.130" });
     expect(drops.status).toBe(400);
@@ -383,7 +383,7 @@ describe("LAN IP", () => {
       ip: "192.168.68.1",
       mask: "255.255.255.0",
       masks: ["255.255.255.0", "255.255.252.0", "255.255.0.0", "255.0.0.0"],
-      reservedIps: ["192.168.68.20", "192.168.68.101"],
+      reservedIps: ["192.168.68.111", "192.168.68.101"],
       pool: { start: "192.168.68.100", end: "192.168.68.250" },
       hostIps: ["192.168.68.120"],
       writable: { ok: false, reason: "Not verified on this Deco yet" },

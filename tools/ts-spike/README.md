@@ -1,6 +1,6 @@
-# TypeScript-backend spike (Phase 0)
+# TypeScript-backend spike
 
-Read-only. It checks whether the planned Node + `ssh2` backend can do TDP discovery, log in once over SSH, open the TMP channel, ALLOC and read 11 key opcodes on the M4.
+Read-only. It checks whether a Node + `ssh2` backend can do TDP discovery, log in once over SSH, open the TMP channel, ALLOC and read 11 key opcodes on the M4.
 
 ```bash
 cd tools/ts-spike

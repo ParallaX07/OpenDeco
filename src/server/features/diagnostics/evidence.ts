@@ -187,7 +187,7 @@ function judge({ router, host }: Inputs): DiagCheck[] {
   // No answer from the PPPoE server and no address: the cable to the ONU, the ONU or the ISP.
   const noReply =
     !v4?.ip_info?.ip && (masterMsg === PPPOE_NO_REPLY_MSG || v4?.error_code === PPPOE_NO_REPLY);
-  // Our M4 reads "plugged" with the ONU cable pulled out, so while there is no session the
+  // The test M4 reads "plugged" with the ONU cable pulled out, so while there is no session the
   // port's state says nothing about the cable.
   const portUnproven = noReply || (!!v4 && !v4.ip_info?.ip && v4.dial_status !== "connected");
 

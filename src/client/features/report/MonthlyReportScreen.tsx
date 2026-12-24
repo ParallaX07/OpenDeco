@@ -29,7 +29,7 @@ import { useJobActive } from "../wifi/useWifi";
 const fetchReport = (path = "/api/report", signal?: AbortSignal) =>
   api(path, reportViewSchema, { signal });
 
-// The Deco's figures are KB in 1024 steps as the app reads them; not yet confirmed on our M4.
+// The Deco's figures are KB in 1024 steps as the app reads them; not yet confirmed on the test M4.
 export function formatKb(kb: number): string {
   if (kb < 1024) return `${Math.round(kb)} KB`;
   if (kb < 1024 ** 2) return `${(kb / 1024).toFixed(1)} MB`;

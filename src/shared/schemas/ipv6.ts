@@ -11,15 +11,15 @@ import { PPPOE_FIELD_MAX } from "./pppoe.ts";
 export const IPV6_CONFIRM = "ipv6";
 export const IPV6_FIREWALL_CONFIRM = "ipv6-firewall";
 
-// What the panel says around turning IPv6 on or off. Turning it on took this line's
-// IPv4 PPPoE offline both times it was tried (19 and 20 Dec 2026), so the panel
+// What the panel says around turning IPv6 on or off. Turning it on has taken a live line's
+// IPv4 PPPoE offline, so the panel
 // watches every IPv6 change and an automatic revert only ever goes towards IPv6 off.
 export const IPV6_ON_WARNING =
-  "Turning IPv6 on has broken this line's internet both times it was tried (19 and 20 Dec 2026). After the change the panel checks the internet; if it does not come back, the panel turns IPv6 off again.";
+  "Turning IPv6 on can cut the internet on some lines. After the change the panel checks the internet; if it does not come back, the panel turns IPv6 off again.";
 export const IPV6_OFF_NOTE =
   "If the internet drops after turning IPv6 off, the panel does not turn IPv6 back on by itself: writes stop and you check the Deco app.";
 export const IPV6_REVERT_ON_WARNING =
-  "Reverting turns IPv6 back on. Turning IPv6 on took this line's internet down on 19 Dec 2026. Keep the Deco app ready on a phone.";
+  "Reverting turns IPv6 back on. Turning IPv6 on can cut the internet on some lines. Keep the Deco app ready on a phone.";
 
 // Bridge passes the ISP's IPv6 through: the Deco no longer routes or filters it.
 export const IPV6_BRIDGE_WARNING =
@@ -35,7 +35,7 @@ export const ASSIGNED_TYPES = ["nd_proxy", "slaac", "dhcpv6", "rdnss"] as const;
 // address, prefix delegation on, auto DNS, Assigned Type slaac / dhcpv6). The
 // other options have a body (docs/protocol/wan.md section 5, app-derived) that
 // the gate sends only when the user accepts untested settings (acceptUnverified,
-// amendment 2026-12-20; gate/ipv6Body.ts). ceiling: widen a list here and in
+// decided 2026-12-20; gate/ipv6Body.ts). ceiling: widen a list here and in
 // IPV6_SHAPE_GRADES only after that shape has run on the M4 and been recorded
 // in docs/capabilities.md.
 export const VERIFIED_DIAL_TYPES: readonly (typeof DIAL_TYPES)[number][] = ["pppoev6"];
@@ -84,8 +84,8 @@ export const ipv6ReadSchema = z.looseObject({
       enable_auto_dns: z.boolean().optional(),
       enable_share_ipv4: z.boolean().optional(),
       ip_info: wanIpInfo.optional(),
-      // PPPoE with its own account. The username may be base64 (the app's
-      // Base64TypeAdapter); the password is never read into a view.
+      // PPPoE with its own account. The username may be base64 (the app
+      // decodes it); the password is never read into a view.
       user_info: z.looseObject({ username: z.string().optional() }).optional(),
     })
     .optional(),
@@ -277,7 +277,7 @@ export const ipv6SaveRequestSchema = z.object({
   settings: ipv6SettingsSchema,
   version: z.string(),
   confirm: z.string(),
-  // The user ticked "Send untested settings" (amendment 2026-12-20): IPV6_SET shapes below
+  // The user ticked "Send untested settings" (2026-12-20): IPV6_SET shapes below
   // m4-verified may be sent, still with the word and as one watched job. IPv6 settings only.
   acceptUnverified: z.boolean().optional(),
 });
@@ -356,7 +356,7 @@ export const firewallRemoveRequestSchema = z.object({
   confirm: z.string(),
 });
 
-// 0x4234, the app's IPv6ClientBean. Only an empty list has been recorded on our M4, so every
+// 0x4234, the app's IPv6 client model. Only an empty list has been recorded on the test M4, so every
 // key is optional and an odd value or entry never fails the list.
 const lenient = z.string().optional().catch(undefined);
 export const ipv6ClientsReadSchema = z.looseObject({

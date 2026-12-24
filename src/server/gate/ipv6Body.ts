@@ -62,7 +62,7 @@ const sameKeys = (o: Obj, keys: readonly string[]) =>
   Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
 
 // The wan keys the app sends per connection type (Deco app 3.10.795,
-// the app x2 :1205, y2 :1221, z2 :1233, A2 :1301; docs/protocol/ipv6.md).
+// InternetIPv6SettingFragment x2 :1205, y2 :1221, z2 :1233, A2 :1301; docs/protocol/ipv6.md).
 const WAN_KEYS: Readonly<Record<(typeof DIAL_TYPES)[number], readonly string[]>> = {
   dynamic_ipv6: [
     "dial_type",
@@ -83,7 +83,7 @@ const WAN_KEYS: Readonly<Record<(typeof DIAL_TYPES)[number], readonly string[]>>
   "6to4": ["dial_type", "enable_auto_dns", "ip_info"],
   bridge: ["dial_type"],
 };
-// Base64TypeAdapter.read's pattern (app-dex6 libtpnetwork/mesh/repository/bo).
+// The base64 pattern the app accepts when it reads these fields.
 const APP_BASE64 = /^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)$/;
 const WAN_BOOLS = ["enable_auto_dns", "enable_prefix_delegation", "enable_share_ipv4"];
 
@@ -152,7 +152,7 @@ export function ipv6ApkProblem(params: unknown): string | null {
     ) {
       return "wan.user_info may hold only a username and a password (strings)";
     }
-    // The app's Base64TypeAdapter always encodes them: plain text is not the app's body.
+    // The app always encodes them: plain text is not the app's body.
     if (Object.values(u).some((v) => !APP_BASE64.test(v as string))) {
       return "wan.user_info values are not base64";
     }
@@ -248,7 +248,7 @@ export function ipv6Shapes(params: unknown): Ipv6Shape[] {
 export const weakIpv6Shapes = (params: unknown): Ipv6Shape[] =>
   ipv6Shapes(params).filter((s) => IPV6_SHAPE_GRADES[s] !== "m4-verified");
 
-// The direction rule for an IPV6_SET revert (19 Dec 2026: turning IPv6 on took this line's
+// The direction rule for an IPV6_SET revert (turning IPv6 on has taken a live line's
 // IPv4 PPPoE offline; turning it off in the Deco app brought it back). A revert toward IPv6
 // off may run on its own; a revert that would turn IPv6 ON (the forward write turned it off)
 // never does: only the user's own Revert, after a confirm naming the outage.
@@ -277,4 +277,4 @@ export const ipv6RestoreSetsOn = (
 
 // Why an automatic revert of an on -> off change was not sent (writes stop with it).
 export const IPV6_NO_AUTO_ON =
-  "IPv6 was turned off, and an automatic revert never turns IPv6 back on (turning it on took this line's internet down on 19 Dec 2026). Check the internet and IPv6 in the Deco app; turn IPv6 on there, or with Revert in the panel, only if you need it";
+  "IPv6 was turned off, and an automatic revert never turns IPv6 back on (turning it on can cut the internet on some lines). Check the internet and IPv6 in the Deco app; turn IPv6 on there, or with Revert in the panel, only if you need it";

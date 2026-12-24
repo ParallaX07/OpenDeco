@@ -236,7 +236,7 @@ const values = {
 
   // --- Speed Test (Cloudflare, from the panel host; diagnostics.md 4) ---
   // User-triggered only. Caps per run: bytes moved (both directions, enforced while streaming)
-  // and time. ceiling: 2 GB (user-approved) covers two 5 s directions up to about 1.6 Gb/s; a
+  // and time. ceiling: 2 GB covers two 5 s directions up to about 1.6 Gb/s; a
   // faster line stops at the cap and is measured over a shorter window.
   speedTestMaxBytes: 2_000_000_000,
   speedTestRunTimeoutMs: 30 * SECOND,
@@ -355,7 +355,7 @@ const values = {
 
   // --- Panel login (the panel's own password, not the TP-Link ID) ---
   // Idle expiry of a panel session, renewed while it is used.
-  // ceiling: 7 days; a LAN-only panel on the user's own devices. Shorten if the
+  // ceiling: 7 days; a LAN-only panel on the household's own devices. Shorten if the
   // panel is ever shared between people.
   panelSessionIdleMs: 7 * DAY,
   // Hard cap on a session's life however busy it is. ceiling: 30 days, then the

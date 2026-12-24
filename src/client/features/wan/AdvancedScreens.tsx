@@ -75,7 +75,7 @@ export function Shell(p: {
   );
 }
 
-// MAC Clone, WAN Port and IPTV/VLAN are view only in this panel for good.
+// MAC Clone, WAN Port and IPTV/VLAN are view only in this panel for good (decided 24 Dec 2026).
 function ViewScreen<D extends { readAt: number; stale: boolean; refreshing?: boolean }>(p: {
   title: string;
   q: { isPending: boolean; error: unknown; data?: D };

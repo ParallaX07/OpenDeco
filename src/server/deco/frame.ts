@@ -12,7 +12,7 @@
 import { crc32 as zlibCrc32, inflateSync } from "node:zlib";
 import { limits } from "../limits.ts";
 
-// While the CRC is computed, the CRC field holds this value (the app).
+// While the CRC is computed, the CRC field holds this value.
 export const TMP_CRC_PLACEHOLDER = 0x5a6b7c8d;
 
 // TMP control codes (second-to-last byte of the 4-byte base header).
@@ -36,8 +36,8 @@ const BIZ_VERSION = [1, 2] as const;
 const FLAG_COMPRESSED = 1;
 // ceiling: the length field is 16 bits, so a frame carries at most 65535 bytes.
 const MAX_FRAME_PAYLOAD = 0xffff;
-// ceiling: largest body slice per business packet in the app
-// (the app). Our requests are tiny, so we never fragment.
+// ceiling: largest body slice per business packet in the app.
+// Our requests are tiny, so we never fragment.
 export const MAX_BIZ_FRAGMENT = 8156;
 
 export class FrameError extends Error {

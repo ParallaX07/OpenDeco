@@ -1,6 +1,6 @@
 // Router text fields. Client names are base64 UTF-8, but node nicknames on our
-// M4 (fw 1.8.2) are plain room keys picked in the app ("bedroom",
-// "master_bedroom"). So decode only strict base64 that yields clean UTF-8, and
+// M4 (fw 1.8.2) are plain room keys picked in the app ("office",
+// "living_room"). So decode only strict base64 that yields clean UTF-8, and
 // otherwise keep the text as sent.
 
 const STRICT_B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -20,7 +20,7 @@ export function decodeText(value: string | undefined): string {
 }
 
 // A node's display name: a custom (base64) name as is, a preset room key as
-// words ("master_bedroom" -> "Master Bedroom").
+// words ("living_room" -> "Living Room").
 export function nodeName(nickname: string | undefined, custom?: string): string {
   if (nickname === "custom" && custom) return decodeText(custom);
   const text = decodeText(nickname);

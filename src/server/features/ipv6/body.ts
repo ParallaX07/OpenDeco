@@ -55,7 +55,7 @@ export function buildWritebackBody(read: unknown): BodyResult {
       : no("IPv6 is off but the read carries more than enable_ipv6; not mapped");
   }
 
-  // On. Our M4 (fw 1.8.2, on-read 2026-12-08, docs/capabilities.md) reports
+  // On. The test M4 (fw 1.8.2, on-read 2026-12-08, docs/capabilities.md) reports
   // `lan` and no `wan_version`: "older + lan" for the app (PedroGrilo
   // network.ts:251-252), which sends TWO requests for a change. This builder
   // deliberately sends the single full {enable_ipv6, wan, lan} body: it is only
@@ -121,7 +121,7 @@ export type SetResult =
   | { ok: false; why: string };
 
 // The bodies for a change made in the form, in the app's shape
-// (docs/protocol/wan.md section 5.2; the app's the app A2/x2/y2/z2, Deco
+// (docs/protocol/wan.md section 5.2; the app's InternetIPv6SettingFragment A2/x2/y2/z2, Deco
 // app 3.10.795). Same strictness as buildWritebackBody: only the keys the app sends for the
 // type, never read-only keys, and credentials only the user typed. Every option has a body
 // here; whether the gate sends it is the shape's grade (gate/ipv6Body.ts) and whether the user
@@ -130,19 +130,18 @@ export type SetResult =
 //         enable_prefix_delegation, lan.assigned_type.
 //   6to4 (y2): enable_auto_dns, ip_info when manual, lan.assigned_type.
 //   pppoev6 (z2): as dynamic_ipv6 plus enable_share_ipv4; with it off, user_info with the
-//         username and password base64 (z2's UserInfo goes through wq.a.z to the legacy
-//         the app, whose Base64TypeAdapter encodes both; docs/protocol/ipv6.md): only the fields
+//         username and password base64 (the app encodes both; docs/protocol/ipv6.md): only the fields
 //         that changed while the Deco already runs PPPoE with its own account (none: no
 //         user_info), both when it comes from another type.
 //   bridge (A2): nothing beyond dial_type.
 //   off:  one {enable_ipv6:false}
-//   on:   fw 1.8.2 on our M4 (on-read 2026-12-08, docs/capabilities.md) reports `lan` and no wan_version, which the app treats as
+//   on:   fw 1.8.2 on the test M4 (on-read 2026-12-08, docs/capabilities.md) reports `lan` and no wan_version, which the app treats as
 //         "older + lan" (PedroGrilo network.ts:251-252): first
 //         {enable_ipv6:true, wan}, then the full {enable_ipv6:true, wan, lan}.
 //         A read with wan_version >= 1 takes the single full body.
 //   bridge: the same order, with an EMPTY `lan` object in the full body
 //         ({enable_ipv6:true, wan:{dial_type:"bridge"}, lan:{}}): the app attaches `lan`
-//         whenever the wan component is v2+, which our M4's app shows (wan.md 5.3).
+//         whenever the wan component is v2+, which the test M4's app shows (wan.md 5.3).
 // `base` is the read the form was based on (for wan_version); without it the
 // M4 shape is assumed.
 export function buildSetBody(d: Ipv6Settings, base?: unknown): SetResult {

@@ -271,7 +271,7 @@ describe("POST /api/ipv6/settings", () => {
   });
 
   // Every option has a body, but only the shapes that ran on the M4 are m4-verified. The
-  // panel sends the rest only with acceptUnverified (amendment 2026-12-20); the gate here
+  // panel sends the rest only with acceptUnverified (2026-12-20); the gate here
   // is the panel's own (no allowUnverified).
   const UNTESTED = [
     ["dynamic_ipv6", { connectionType: "dynamic_ipv6" }, /Internet Connection Type: Dynamic IP/],
@@ -309,7 +309,7 @@ describe("POST /api/ipv6/settings", () => {
   );
 
   // The body each untested option sends from IPv6 off on the M4 ("older + lan": two
-  // requests, the second with lan), per the app's the app x2/y2/z2/A2.
+  // requests, the second with lan), per the app's InternetIPv6SettingFragment x2/y2/z2/A2.
   const WAN_PPPOE = {
     dial_type: "pppoev6",
     enable_auto_dns: true,
@@ -684,7 +684,7 @@ describe("POST /api/ipv6/settings", () => {
     expect(job.rollback).toMatchObject({ state: "pending", revertConfirm: IPV6_CONFIRM });
     const refused = await api(`/api/jobs/${jobId}/revert`, { method: "POST", body: {} });
     expect(refused.status).toBe(400);
-    expect(((await refused.json()) as { error: string }).error).toMatch(/19 Dec 2026/);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/can cut the internet/);
     expect(deco.sent).toHaveLength(1);
     const ok = await api(`/api/jobs/${jobId}/revert`, {
       method: "POST",

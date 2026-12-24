@@ -88,7 +88,7 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
-  // The official app under research/ is ~57k files: watching it exhausts the Linux inotify
+  // research/ (git-ignored) is ~57k files: watching it exhausts the Linux inotify
   // limit (ENOSPC). None of these folders is app source.
   server: {
     watch: {

@@ -33,7 +33,7 @@ function writeState(type: string | undefined): Ipv4View["writable"] {
     entry?.grade !== "m4-verified"
       ? NOT_VERIFIED_HINT
       : !ENABLED_GUARDED.has(entry.opcode)
-        ? "IPv4 writes are not enabled yet (guarded, needs an amendment)"
+        ? "IPv4 writes are not enabled yet (guarded opcode)"
         : null;
   const screen = (shapes: Ipv4Shape[]) => {
     const reason =
@@ -99,7 +99,7 @@ function refusal(err: unknown): Started {
   if (!(err instanceof GateRefusedError)) throw err;
   const text: Partial<Record<GateRefusedError["reason"], string>> = {
     unverified: `${NOT_VERIFIED_HINT}: ${err.message}`,
-    guarded: "IPv4 writes are not enabled yet (guarded, needs an amendment).",
+    guarded: "IPv4 writes are not enabled yet (guarded opcode).",
   };
   return refuse(
     err.reason === "unconfirmed" ? "invalid" : "conflict",

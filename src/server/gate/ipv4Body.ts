@@ -30,7 +30,7 @@ import type { Grade } from "../deco/registry.ts";
 // type-pppoe and dns: m4-verified 2026-12-19. Job 55 was a PPPoE write-back (the whole
 // type body with the current values), kept. Job 56 set Manual DNS on PPPoE (read back
 // false); job 57 was the automatic Revert, the same body from the snapshot, which put
-// Auto DNS back (read back true). Both on our M4 over Ethernet, PPPoE online throughout.
+// Auto DNS back (read back true). Both on the test M4 over Ethernet, PPPoE online throughout.
 // mtu, the other types and static-address have never run on any Deco.
 export type Ipv4Shape =
   | "ping"

@@ -121,7 +121,7 @@ async function mk(
   });
   const api = authed(app, await login(app));
   const reads = createReads({ port: deco.port, session });
-  // What the live script does: the unverified shapes, with explicit approval.
+  // What the live script does: the unverified shapes, with a go-ahead.
   const deps = { reads, gate, db: t.db, host: HOST, verifiedShapes: true };
   return { api, deco, gate, deps };
 }

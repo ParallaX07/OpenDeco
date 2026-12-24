@@ -5,7 +5,7 @@ import { writableSchema } from "./nat.ts";
 // Deco nodes: Location, reboot, Reboot Schedule (docs/protocol/nodes.md) and LED Control
 // (docs/protocol/led.md). Router times are minutes after midnight in the router's own zone.
 
-// The app's presets the panel offers, and the only locations it sends (decided 2026-12-22: no custom
+// The app's presets the panel offers, and the only locations it sends (no custom
 // names; one set in the Deco app is still shown). Not offered: garden, garage, front_door, back_yard (the
 // app only sends those plain on some components; not tested on the M4).
 export const LOCATION_PRESETS = [
@@ -20,7 +20,7 @@ export const LOCATION_PRESETS = [
   "family_room",
   "study_room",
 ] as const;
-// "master_bedroom" -> "Master Bedroom".
+// "living_room" -> "Living Room".
 export const locationLabel = (key: string): string =>
   key
     .split("_")

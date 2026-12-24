@@ -1,5 +1,5 @@
-// The Deco app's ISP profile list for IPTV/VLAN (official 3.10.795,
-// vlan/repository/bo/EnumVLANMode). Facts only, for looking VLAN IDs up: the panel
+// The Deco app's ISP profile list for IPTV/VLAN (version 3.10.795).
+// Facts only, for looking VLAN IDs up: the panel
 // never writes them. `internet` and `iptv` are "VLAN ID/priority".
 export type IptvProfile = { name: string; internet?: string; iptv?: string };
 

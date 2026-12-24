@@ -48,7 +48,7 @@ export type WriteOptions = {
   // with the user present. It never lifts the denylist or the guarded tier.
   allowUnverified?: boolean;
   // IPV6_SET only (the gate passes it for a job whose user accepted untested settings,
-  // amendment 2026-12-20): lifts the per-shape grade, never the entry grade. Refused on
+  // decided 2026-12-20): lifts the per-shape grade, never the entry grade. Refused on
   // any other write.
   acceptUnverifiedShapes?: boolean;
 } & LinkOptions;

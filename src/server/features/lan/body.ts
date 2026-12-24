@@ -1,7 +1,7 @@
 // Write bodies for Port Forwarding, UPnP, SIP ALG, DDNS (off only) and Static Routing, exactly as
 // docs/protocol/lan.md gives them: the {"operation","params"} envelope, no config_version.
 // Enum strings are lowercase; `service_name` is base64; ports are strings "N" or "A-B".
-// Evidence: deco-local (X60, sent live) and the Deco app 3.10.795 beans; run on our M4 (jobs 62-76:
+// Evidence: deco-local (X60, sent live) and the Deco app 3.10.795 data models; run on the test M4 (jobs 62-76:
 // UPnP, SIP ALG, Port Forwarding, Static Routing, m4-verified), DHCP (jobs 77-80) and LAN IP (job 81,
 // write-back only). DDNS off was never run.
 

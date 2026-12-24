@@ -71,7 +71,7 @@ function categoryOf(key: string): Category {
   return "device";
 }
 
-// Preset room key, e.g. "master_bedroom"; strict base64 never has "_".
+// Preset room key, e.g. "living_room"; strict base64 never has "_".
 const PRESET_ROOM = /^[a-z]+(?:_[a-z]+)*$/;
 
 const GENERIC_NAME =
@@ -186,7 +186,7 @@ export class Redactor {
 
   #name(value: string, category: Category, path: readonly string[]): string {
     if (this.#isGeneric(value, category)) return value;
-    // M4 node nicknames are plain preset room keys ("bedroom"), not typed text:
+    // M4 node nicknames are plain preset room keys ("office"), not typed text:
     // keep them, so the fake sends the same shape as the real Deco.
     if (category === "node" && PRESET_ROOM.test(value)) return value;
     const cacheKey = `${category}:${value}`;

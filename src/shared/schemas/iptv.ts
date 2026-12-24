@@ -4,7 +4,7 @@ import { jobStartedSchema } from "./ipv6.ts";
 // Advanced -> IPTV/VLAN (docs/protocol/wan.md section 4). 0x4224 (IPTV) and 0x420D
 // (VLAN) are the reads. The M4's app writes this screen with VLAN_SET 0x420E, never
 // IPTV_SET 0x4225 (the panel never sends it). The ids and priority are strings on
-// the wire in the IPTV read; the VLAN bean writes integers.
+// the wire in the IPTV read; the app's VLAN model writes integers.
 // ceiling: the panel only writes the app's own "off" body (a write-back of the
 // current off state, or switching IPTV/VLAN off). The "on" form is not built:
 // wan.md gives the keys but not the ISP-preset rules that choose them, and our
@@ -58,7 +58,7 @@ export const iptvViewSchema = z.object({
   vlanSupported: z.boolean().nullable(),
   // The VLAN read's own IPTV switch (what the off body switches).
   vlanIptvEnabled: z.boolean().nullable(),
-  // The VLAN read's own profile and numbers, as the app's screen shows them. Our M4 reports none
+  // The VLAN read's own profile and numbers, as the app's screen shows them. The test M4 reports none
   // of them while IPTV/VLAN is off.
   profile: z.string().nullable(),
   iptvMode: z.string().nullable(),

@@ -85,9 +85,9 @@ describe("gate policy", () => {
     expect(touched).toEqual([]);
   });
 
-  it("a guarded opcode enabled by amendment still refuses a body it does not accept", () => {
+  it("a guarded opcode that is enabled still refuses a body it does not accept", () => {
     const g = gateWith({ enabledAreas: ["wifi"], allowUnverified: true });
-    // WIRELESS_SET is enabled (amendment 2026-12-09); this spec's body is not a Wi-Fi body.
+    // WIRELESS_SET is enabled (2026-12-09); this spec's body is not a Wi-Fi body.
     expect(
       refusal(() => g.submit(spec({ area: "wifi", write: "WIRELESS_SET", read: "WIRELESS_GET" }))),
     ).toBe("bad_spec");

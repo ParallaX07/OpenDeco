@@ -46,7 +46,7 @@ const TMP_ORIGIN_PORT = 54321;
 // Business status byte: the opcode is not implemented on this firmware.
 const STATUS_NOT_IMPLEMENTED = 12;
 // Bye reasons that mean another admin (the Deco app) took the session:
-// client limit, user count exceeded, kicked out (Atlantis the app).
+// client limit, user count exceeded, kicked out (Atlantis).
 const BYE_APP_HOLDS = new Set([3, 7, 16]);
 const BYE_REASONS: Record<number, string> = {
   0: "no reason",

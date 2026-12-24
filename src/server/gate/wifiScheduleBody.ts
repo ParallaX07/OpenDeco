@@ -12,7 +12,7 @@ import {
 import type { Grade } from "../deco/registry.ts";
 
 // "off" is the write-back of a schedule that is already off; "turn-off" takes it from on to off.
-// Neither is verified on our M4: job 43 sent has_set_wifi_schedule false (the panel sends true),
+// Neither is verified on the test M4: job 43 sent has_set_wifi_schedule false (the panel sends true),
 // was off to off, and ended failed (docs/capabilities.md).
 export type ScheduleShape = "off" | "turn-off" | "edit" | "on";
 export const WIFI_SCHEDULE_SHAPE_GRADES: Readonly<Record<ScheduleShape, Grade>> = {

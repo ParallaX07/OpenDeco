@@ -3,7 +3,7 @@
 // config_version, the MAC and base64 name echoed as the Deco read them.
 // Evidence: rename Atlantis (M5), block/unblock/reservations deco-local (X60);
 // Mesh Technology and Specified Connection (Auto, or where the client is now) are
-// verified on our M4; device type, isolation, other pins and remove are inferred
+// verified on the test M4; device type, isolation, other pins and remove are inferred
 // shapes from the app (docs/protocol/clients.md sections 2 and 9-13).
 
 import type { WriteBody } from "../../deco/port.ts";

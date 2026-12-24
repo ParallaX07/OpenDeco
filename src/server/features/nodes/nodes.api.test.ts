@@ -145,8 +145,8 @@ describe("what the panel may send", () => {
     expect(nodes.writable).toMatchObject({ ok: true });
     expect(nodes.reboot).toMatchObject({ ok: true });
     expect(nodes.nodes.map((n: any) => [n.role, n.name, n.location, n.online])).toEqual([
-      ["main", "Bedroom", "bedroom", true],
-      ["satellite", "Master Bedroom", "master_bedroom", true],
+      ["main", "Office", "office", true],
+      ["satellite", "Living Room", "living_room", true],
     ]);
     const schedule = await json(api, "/api/reboot-schedule");
     expect(schedule).toMatchObject({ enabled: false, mode: "every_day", time: 180 });

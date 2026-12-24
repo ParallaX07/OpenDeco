@@ -100,7 +100,7 @@ export type PolicyInput = {
   enabledAreas: readonly string[];
   // Gate-wide capability, set only by scripts/live/ when it builds a gate.
   allowUnverified: boolean;
-  // Per request, from the panel (amendment 2026-12-20): lets IPV6_SET's body shapes below
+  // Per request, from the panel (2026-12-20): lets IPV6_SET's body shapes below
   // m4-verified through, with the typed word. Nothing else: any other write or area that
   // carries it is refused, and the entry grade, the guarded tier and the word still apply.
   acceptUnverifiedShapes?: boolean;
@@ -108,7 +108,7 @@ export type PolicyInput = {
   confirm?: string;
   // The write's params: WIRELESS_SET is sorted (guest / main / refused) by its body.
   params?: unknown;
-  // Guarded opcodes enabled by amendment. Default: ENABLED_GUARDED. Only tests
+  // Guarded opcodes that are enabled. Default: ENABLED_GUARDED. Only tests
   // pass another set (the gate's `enabledGuarded` dep); the port and the
   // session always use ENABLED_GUARDED.
   enabledGuarded?: ReadonlySet<number>;

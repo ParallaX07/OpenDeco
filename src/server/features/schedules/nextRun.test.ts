@@ -8,14 +8,14 @@ const LONDON = "Europe/London";
 
 describe("nextRun", () => {
   it("is strictly after, in the zone, on the chosen weekdays (0 = Monday)", () => {
-    // 22 Dec 2026 is a Tuesday; Europe/London is UTC+6.
+    // 22 Dec 2026 is a Tuesday; Asia/Omsk is UTC+6.
     const at = (after: string, days: number[]) =>
-      iso(nextRun(days, 23 * 60, "Europe/London", utc(after)));
+      iso(nextRun(days, 23 * 60, "Asia/Omsk", utc(after)));
     expect(at("2026-12-22T10:00", [1])).toBe("2026-12-22T17:00");
     expect(at("2026-12-22T17:00", [1])).toBe("2026-12-29T17:00");
     expect(at("2026-12-22T10:00", [0, 4])).toBe("2026-12-25T17:00");
     // The local date is already Wednesday though UTC is still Tuesday.
-    expect(iso(nextRun([2], 30, "Europe/London", utc("2026-12-22T18:00")))).toBe("2026-12-22T18:30");
+    expect(iso(nextRun([2], 30, "Asia/Omsk", utc("2026-12-22T18:00")))).toBe("2026-12-22T18:30");
   });
 
   it("runs a time skipped by spring forward at the first minute after the gap", () => {

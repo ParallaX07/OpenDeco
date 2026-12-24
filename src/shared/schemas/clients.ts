@@ -214,7 +214,7 @@ export const PRIORITY_CHOICES = [
   { seconds: 7200, label: "2 hours" },
   { seconds: 14_400, label: "4 hours" },
 ] as const;
-// The one time tried on our M4 (job 126): the other choices and Always are refused until tried.
+// The one time tried on the test M4 (job 126): the other choices and Always are refused until tried.
 export const PRIORITY_TESTED_SECONDS = 3600;
 export const PRIORITY_UNTESTED = "Not tested on this Deco: set it in the Deco app.";
 // Mesh Technology, Device Isolation, Specified Connection and rename echo the priority fields.

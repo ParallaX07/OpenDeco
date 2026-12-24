@@ -357,7 +357,7 @@ export const scheduleWriteSchema = z.strictObject({
   time_end: clock,
   enable_band2_4: z.boolean(),
 });
-// 0x427C, from the app's the app: `time` is epoch seconds. Absent (status 12) on our M4.
+// 0x427C, from the app's data model: `time` is epoch seconds. Absent (status 12) on the test M4.
 export const systemTimeReadSchema = z.looseObject({
   tz_region: z.string().min(1),
   time: z.number().int().positive(),

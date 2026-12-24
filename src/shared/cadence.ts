@@ -20,7 +20,7 @@ export const ROLLBACK_CONFIRM_MS = 90_000;
 // POST_WRITE_HOLD_MAX_MS), so measured from the write a bad setting can keep the internet
 // down for several minutes before the automatic undo (revertTiming has the arithmetic).
 // ceiling: 3 min to press Keep and 2 min of failed checks before a revert. Lower them once
-// IPv6 settles on this line. An IPv6 change that sends its own PPPoE login gets the
+// IPv6 bring-up times are measured on more lines. An IPv6 change that sends its own PPPoE login gets the
 // generic windows instead (a wrong login should not be retried at the ISP for minutes).
 export const IPV6_ROLLBACK_CONFIRM_MS = 180_000;
 export const IPV6_ROLLBACK_SETTLE_MS = 120_000;

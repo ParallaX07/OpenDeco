@@ -91,7 +91,7 @@ export function restoreWanPort(snapshot: unknown): WriteBody {
 
 // --- IPTV/VLAN 0x420E ---
 
-// The app's own off body (the app.q3, wan.md 4.2): the toggles off,
+// The app's own off body (VlanWithIPTVSettingFragment.q3, wan.md 4.2): the toggles off,
 // `iptv_port` not carried. `support_tag_802_1q` is the read's own.
 export function vlanOffBody(read: unknown): WriteBody | null {
   const support = getPath(read, "vlan.support_tag_802_1q");

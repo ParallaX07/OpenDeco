@@ -48,7 +48,7 @@ function inputs(over: Over = {}): Inputs {
   const router: RouterFacts = {
     internet: internetResultSchema.parse(base(0x400c)),
     ipv4: ipv4ResultSchema.parse(base(0x4004)),
-    // IPv6 is off in the user's real setup; the base fixture (on, offline) is its own scenario.
+    // The usual setup has IPv6 off; the base fixture (on, offline) is its own scenario.
     ipv6: ipv6ReadSchema.parse(variant("0x4006_IPV6_GET.off.json")),
     devices: deviceListResultSchema.parse(base(0x400f)),
     signals: deviceSignalLevelListResultSchema.parse(base(0x4094)),
@@ -277,7 +277,7 @@ describe("decision table scenarios", () => {
       },
     });
     expect(v).toMatchObject({ outcome: "warning", layer: "mesh", title: "Unstable Connection" });
-    expect(v.explanation).toMatch(/Master Bedroom/);
+    expect(v.explanation).toMatch(/Living Room/);
     expect(v.advice.join(" ")).toMatch(/closer|Ethernet/);
   });
 
@@ -416,7 +416,7 @@ describe("per-client diagnosis", () => {
     band,
     signalLevel: level,
     signalDbm: level === 1 ? -87 : -39,
-    nodeName: "Master Bedroom",
+    nodeName: "Living Room",
   });
 
   it("uses the app's levels: 3 Strong, 2 Medium, else Weak", () => {
@@ -429,11 +429,11 @@ describe("per-client diagnosis", () => {
 
   it("a single weak client gets a Wi-Fi verdict with its dBm and node", () => {
     const d = diagnoseClient(wifi(1), {
-      name: "Master Bedroom",
+      name: "Living Room",
       backhaul: { type: "wired", level: null },
     });
     expect(d).toMatchObject({ level: "weak", title: "Weak signal" });
-    expect(d.explanation).toMatch(/Master Bedroom/);
+    expect(d.explanation).toMatch(/Living Room/);
     expect(d.explanation).toMatch(/-87 dBm/);
     expect(d.advice.join(" ")).toMatch(/5 GHz/);
     expect(d.nodeBackhaul).toEqual({ type: "wired", level: null, weak: false });
@@ -441,12 +441,12 @@ describe("per-client diagnosis", () => {
 
   it("a good signal behind a weak backhaul points at the Deco, not the client", () => {
     const d = diagnoseClient(wifi(3), {
-      name: "Master Bedroom",
+      name: "Living Room",
       backhaul: { type: "wireless", level: 1 },
     });
     expect(d.level).toBe("strong");
     expect(d.title).toBe("Strong signal, weak link behind it");
-    expect(d.advice.join(" ")).toMatch(/Move Master Bedroom/);
+    expect(d.advice.join(" ")).toMatch(/Move Living Room/);
   });
 
   it("wired and offline clients have no Wi-Fi verdict", () => {

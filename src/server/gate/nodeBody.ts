@@ -85,7 +85,7 @@ export function scheduleShape(params: unknown, current: unknown): ScheduleShape 
   return cls.shape === "disabled" && sameValue(params, current) ? "writeback" : cls.shape;
 }
 
-// AUTO_LED_SET echoes the whole read. Only a change of `enable_night_mode` has run on our M4
+// AUTO_LED_SET echoes the whole read. Only a change of `enable_night_mode` has run on the test M4
 // (the LED canary, 2026-12-08), so a body that changes any other key is below m4-verified.
 // Needs the fresh read: the body alone does not show what it changes.
 export function ledUnverifiedKeys(params: unknown, current: unknown): string[] {

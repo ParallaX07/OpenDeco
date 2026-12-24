@@ -79,7 +79,7 @@ const priorityTimeOk = (on: boolean, t: unknown) =>
 const MESH_KEYS =
   "client_mesh,client_type,enable_priority,mac,name,owner_id,remain_time,space_id,user_set_name_type";
 // The whole entry the app holds (section 10). `wire_type`, `access_host` and the other keys of the
-// read are not in the app's bean and are never sent.
+// read are not in the app's data model and are never sent.
 export const LINK_ENTRY_KEYS = [
   "mac",
   "name",

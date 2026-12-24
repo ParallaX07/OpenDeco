@@ -1,7 +1,7 @@
 // More -> Advanced -> NAT Forwarding -> Port Forwarding: the rule list and its add, edit and delete.
 // Each is one gate job on the list read (0x40B0), checked by guards.ts first. Bodies: body.ts
 // (docs/protocol/lan.md section 1). The panel targets an IP only: the app's combined
-// forward-plus-reservation flow is not copied (amendment 2026-12-21).
+// forward-plus-reservation flow is not copied (2026-12-21).
 //
 // Live scripts call these services, never raw specs: the guards in guards.ts run here.
 //

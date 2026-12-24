@@ -46,7 +46,7 @@ const OptionPicker = lazyDialog(() =>
 
 type PickerKey = "connectionType" | "getAddrType" | "assignedType" | "dns";
 
-// Options below m4-verified are offered (amendment 2026-12-20) and say so; sending one
+// Options below m4-verified are offered (2026-12-20) and say so; sending one
 // needs the confirm dialog's "Send untested settings" box.
 const UNTESTED_HINT = "Untested on your Deco";
 const untested = (verified: boolean) => (verified ? undefined : UNTESTED_HINT);

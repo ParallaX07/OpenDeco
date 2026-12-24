@@ -54,7 +54,7 @@ describe("WIRELESS_SET templates", () => {
     }
   });
 
-  it("grades iot and local access as taken by our M4", () => {
+  it("grades iot and local access as taken by the test M4", () => {
     for (const params of [both({ iot }), both({ guest: { host_isolation: false } })]) {
       expect(weakShapeProblem("WIRELESS_SET", params)).toBeNull();
     }

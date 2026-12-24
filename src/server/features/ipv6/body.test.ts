@@ -194,7 +194,7 @@ describe("settingsSummary", () => {
   });
 });
 
-describe("untested settings (amendment 2026-12-20)", () => {
+describe("untested settings (2026-12-20)", () => {
   // The names the confirm dialog lists are exactly the settings whose body shapes the gate
   // grades below m4-verified: none for a tested change, some for every untested one.
   it("untestedSettings agrees with the gate's shape grades for every form combination", () => {

@@ -1,5 +1,5 @@
 // What a saved snapshot must never hold. INTERNET_GET returns the stored PPPoE
-// password in clear text on our M4 (docs/protocol/wan.md section 1.3), and
+// password in clear text on the test M4 (docs/protocol/wan.md section 1.3), and
 // DDNS_GET returns the provider's username and password (base64) inside
 // `ddns_info` (docs/protocol/lan.md section 4). The snapshot table is the gate's
 // undo data, kept unredacted, so those are dropped before a read is saved. The

@@ -117,7 +117,7 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
       enabled: true,
       connectionType: dial,
       syncIpv4Account: dial === "pppoev6" && wan.enable_share_ipv4 === true,
-      // The app shows the username it reads (the app decodes base64); never the password.
+      // The app shows the username it reads (it decodes the base64); never the password.
       username:
         dial === "pppoev6" && wan.enable_share_ipv4 === false
           ? decodeText(wan.user_info?.username)
@@ -136,7 +136,7 @@ export function settingsFromRead(read: Ipv6Read): FromRead {
 
 // `lastOn`: the newest saved IPV6_GET with IPv6 on (from SQLite, never a new
 // router read), used to seed the form while IPv6 is off.
-// The app reads a PPPoE IPv6 password from IPV6_GET (the app i3
+// The app reads a PPPoE IPv6 password from IPV6_GET (InternetIPv6SettingFragment i3
 // :1173-1175, cachePassword), so a read may carry it in clear text or base64: masked in
 // every log line from the first read on, as read and decoded. It is never put in a view,
 // and snapshots drop it (stripSnapshotSecrets).
@@ -348,8 +348,8 @@ export async function saveSettings(
       );
     }
   }
-  // Settings below m4-verified go out only when the user accepted them (amendment
-  // 2026-12-20), in the change or in its undo; the gate and the port check the shapes again.
+  // Settings below m4-verified go out only when the user accepted them
+  // (2026-12-20), in the change or in its undo; the gate and the port check the shapes again.
   const weak = (bodies: WriteBody[]) => bodies.some((b) => weakIpv6Shapes(b.params).length > 0);
   const untested = weak(built.bodies) || (built.kind === "on" && !!restore && weak(restore()));
   if (untested && req.acceptUnverified !== true) {
@@ -541,7 +541,7 @@ const ruleGuard = (deps: FirewallDeps, rule: FirewallRule, editing?: string) =>
         });
 
 // The app's edit (FirewallDetailActivity): the whole rule, with the id it was read with. The app's
-// code shows no operation word; "edit" is what our M4 took for its other list edits (0x40B2,
+// code shows no operation word; "edit" is what the test M4 took for its other list edits (0x40B2,
 // 0x40C2, 0x4297).
 export const editRuleBody = (id: string, rule: FirewallRule): WriteBody => ({
   operation: "edit",

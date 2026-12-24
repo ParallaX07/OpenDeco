@@ -59,7 +59,7 @@ export const NODE_CAUSES: Readonly<Record<string, NodeCause>> = {
   },
 };
 
-// PPPoE `ipv4.error_code` -> the app's message (the app).
+// PPPoE `ipv4.error_code` -> the app's message (InternetConnectionSettingFragment).
 export const PPPOE_ERRORS: Readonly<Record<number, string>> = {
   [-2101]: "Invalid Username or Password.",
   [-2102]: "Unable to connect. Try again later or contact your ISP.",

@@ -165,7 +165,7 @@ export function buildScheduleBody(
   const keys = ["has_set_wifi_schedule", "enable", "time_begin", "time_end", "enable_band2_4"];
   if (!r || keys.some((k) => !(k in r))) return no("The Deco did not report the Wi-Fi schedule");
   // The full 5 keys, `has_set_wifi_schedule` true as the app sends it on save. Turning it off
-  // keeps the times as read, so it is never refused for them. Never sent to our M4 in this form.
+  // keeps the times as read, so it is never refused for them. Never sent to the test M4 in this form.
   return envelope({
     has_set_wifi_schedule: true,
     enable: req.enabled,

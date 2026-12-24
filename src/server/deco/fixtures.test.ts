@@ -26,7 +26,7 @@ function walk(value: unknown, path: string[] = []): [string[], unknown][] {
 describe("fixtures: coverage", () => {
   it("has one file per registered read, the TDP reply, and nothing else", () => {
     // `inferred` reads (live:sweep) have no recorded reply yet: one is added when a read is
-    // answered on our M4 and graded m4-read. An `absent` one (status 12) has none.
+    // answered on the test M4 and graded m4-read. An `absent` one (status 12) has none.
     const want = REGISTRY.filter(
       (e) => e.kind === "read" && e.grade !== "inferred" && e.grade !== "absent",
     ).map((e) => `0x${e.opcode.toString(16).padStart(4, "0")}_${e.name}.json`);
@@ -149,7 +149,7 @@ describe("fixtures: nothing personal", () => {
 
 describe("the redactor", () => {
   const raw = {
-    device_id: "DEC0DE00A1B2C3D4E5F60718293A4B5C6D7E8F90",
+    device_id: "BAADF00DA1B2C3D4E5F60718293A4B5C6D7E8F90",
     oem_id: "a1855f78fa65ee53d1c1bf01f5aa253c",
     mac: "AA:BB:CC:11:22:33",
     bssid_5g: "aa-bb-cc-11-22-34",
@@ -174,13 +174,13 @@ describe("the redactor", () => {
   const json = JSON.stringify(out);
 
   it("keeps a node's preset room key, which is not typed text", () => {
-    const node = new Redactor().redact({ nickname: "master_bedroom" }) as { nickname: string };
-    expect(node.nickname).toBe("master_bedroom");
+    const node = new Redactor().redact({ nickname: "living_room" }) as { nickname: string };
+    expect(node.nickname).toBe("living_room");
   });
 
   it("leaves no raw identifier behind", () => {
     for (const leak of [
-      "DEC0DE00",
+      "BAADF00D",
       "a1855f78",
       "AA:BB",
       "aa-bb",

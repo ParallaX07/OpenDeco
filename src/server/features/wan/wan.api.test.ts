@@ -18,7 +18,7 @@ import { overrideLimits } from "../../testing/limits.ts";
 import { authed, login, panelEnv, stubSession } from "../../testing/panel.ts";
 
 const fixtures = loadFixtures();
-// The real PPPoE password as INTERNET_GET returns it on our M4 (the fixture masks it).
+// The real PPPoE password as INTERNET_GET returns it on the test M4 (the fixture masks it).
 const SECRET = "pppoe-secret-zq9";
 const internetWithPassword = () => {
   const v = structuredClone(fixtures.reads.get(0x400c)) as any;
