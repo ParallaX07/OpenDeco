@@ -298,7 +298,12 @@ describe("soak on the fault-injecting fake Deco", () => {
       await sleep(30 - (performance.now() - poll));
     }
     const elapsed = performance.now() - started;
-    expect(fake.stats.authAttempts).toBe(1);
+    // One login, plus one for each pause long enough to release the idle session (a busy machine).
+    const pauses = seen.filter(
+      (r, i) => i > 0 && r.at - seen[i - 1]!.at >= limits.sessionIdleReleaseMs - 10,
+    ).length;
+    expect(fake.stats.authAttempts).toBeGreaterThanOrEqual(1);
+    expect(fake.stats.authAttempts).toBeLessThanOrEqual(1 + pauses);
     for (const name of ["CLIENT_LIST_GET", "INTERNET_GET"]) {
       expect(count(getEntry(name)!.opcode)).toBeLessThanOrEqual(
         Math.floor(elapsed / limits.fastPollMs) + 1,

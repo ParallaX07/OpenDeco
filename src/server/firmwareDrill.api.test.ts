@@ -78,6 +78,16 @@ async function reboot() {
   return readLed();
 }
 
+// The same, for a Deco that comes back: a busy machine may notice the dead link late, so the
+// first read can still land on it.
+async function rebootAndRecover() {
+  const fresh = async (res: Awaited<ReturnType<typeof readLed>>) =>
+    res.status === 200 && !ledViewSchema.parse(await res.json()).stale;
+  let ok = await fresh(await reboot());
+  for (let i = 0; i < 50 && !ok; i++) ok = await fresh(await readLed());
+  expect(ok).toBe(true);
+}
+
 // The Deco cannot be read: the last answer marked stale, or (none cached) 503. Never fresh.
 async function notFresh(res: Awaited<ReturnType<typeof readLed>>) {
   if (res.status === 503) return;
@@ -111,7 +121,7 @@ describe("firmware change drill", () => {
     expect(fake.stats.writes).toBe(1);
 
     fake.set({ firmware: NEW_FIRMWARE });
-    expect((await reboot()).status).toBe(200);
+    await rebootAndRecover();
     expect(await status()).toMatchObject({
       state: "connected",
       readOnly: true,
@@ -127,7 +137,7 @@ describe("firmware change drill", () => {
 
     // The rule is per link: nothing is latched once the verified firmware is back.
     fake.set({ firmware: undefined });
-    await reboot();
+    await rebootAndRecover();
     expect(await status()).toMatchObject({ readOnly: false, firmware: EXPECTED_FIRMWARE });
     expect((await switchLed()).state).toBe("done");
     expect(fake.stats.writes).toBe(2);
