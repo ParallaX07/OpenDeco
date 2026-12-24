@@ -30,7 +30,11 @@ type Values = z.infer<typeof loginRequestSchema>;
 function Login() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { register, handleSubmit } = useForm<Values>({
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<Values>({
     resolver: zodResolver(loginRequestSchema),
     defaultValues: { password: "" },
   });
@@ -52,29 +56,31 @@ function Login() {
   });
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4 py-8">
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-6 py-8">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Deco Panel</h1>
+        <h1 className="text-[26px] leading-8 font-[550] tracking-[-0.025em]">Deco Panel</h1>
         <p className="mt-1 text-sm text-ink-muted">
           Unofficial local control panel. Sign in to continue.
         </p>
       </div>
       <form
-        className="flex flex-col gap-4 rounded-2xl bg-surface p-4"
+        className="flex flex-col gap-4"
         onSubmit={handleSubmit((v) => login.mutate(v), toastFirstFieldError)}
       >
         <Field>
-          <FieldLabel htmlFor="panel-password">Panel password</FieldLabel>
+          <FieldLabel htmlFor="panel-password" className="text-[13px] font-[550] text-ink-muted">
+            Panel password
+          </FieldLabel>
           <Input
             id="panel-password"
             type="password"
             autoComplete="current-password"
             autoFocus
-            className="h-11"
+            aria-invalid={!!errors.password || login.isError}
             {...register("password")}
           />
         </Field>
-        <Button type="submit" disabled={login.isPending} size="pill" className="w-full text-base">
+        <Button type="submit" disabled={login.isPending} size="pill" className="w-full">
           Sign in
         </Button>
       </form>

@@ -9,7 +9,7 @@ const options: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "dark", label: "Dark", icon: Moon },
 ];
 
-// Segmented control: surface-2 track, surface active pill.
+// The ui segmented control.
 // `iconsOnly`: labels stay for screen readers (the narrow sidebar).
 export function ThemeSelect({
   className,
@@ -26,15 +26,15 @@ export function ThemeSelect({
       value={[theme]}
       // A single choice: clicking the active item must not clear it.
       onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-      spacing={0}
-      className={cn("flex w-full rounded-full bg-surface-2 p-1", className)}
+      spacing={1}
+      className={cn("flex w-full", className)}
     >
       {options.map(({ value, label, icon: Icon }) => (
         <ToggleGroupItem
           key={value}
           value={value}
           aria-label={label}
-          className="min-h-11 flex-1 gap-1.5 rounded-full px-2 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
+          className="flex-1 gap-1.5 px-2"
         >
           <Icon className="size-4" aria-hidden />
           <span className={iconsOnly ? "sr-only" : undefined}>{label}</span>

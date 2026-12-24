@@ -23,7 +23,7 @@ export function Sidebar() {
     <aside
       data-expanded={expanded}
       aria-label="Main"
-      className="group/side fixed inset-y-0 left-0 z-40 hidden w-16 flex-col border-r border-line bg-surface pt-[env(safe-area-inset-top)] data-[expanded=true]:w-64 data-[expanded=true]:shadow-lg md:flex lg:w-64 lg:shadow-none"
+      className="group/side fixed inset-y-0 left-0 z-40 hidden w-16 flex-col border-r border-line bg-app pt-[env(safe-area-inset-top)] data-[expanded=true]:w-64 data-[expanded=true]:shadow-lg md:flex lg:w-64 lg:shadow-none"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3">
         <Button
@@ -39,7 +39,11 @@ export function Sidebar() {
             <PanelLeft className="size-5" aria-hidden />
           )}
         </Button>
-        <span className={cn(SHOW, "truncate px-1 text-lg font-semibold lg:px-2")}>Deco Panel</span>
+        <span
+          className={cn(SHOW, "truncate px-1 text-[17px] font-[550] tracking-[-0.01em] lg:px-2")}
+        >
+          Deco Panel
+        </span>
       </div>
 
       <nav
@@ -55,11 +59,14 @@ export function Sidebar() {
             title={label}
             // The expanded sidebar lists More as a heading with its tree below.
             className={cn(
-              "flex min-h-11 items-center gap-3 rounded-full px-3 text-base font-medium text-ink outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-brand-tonal data-[status=active]:text-brand-ink",
+              "group flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-[15px] text-ink outline-none transition-colors duration-(--dur-in) ease-out hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-surface-2 data-[status=active]:font-[550]",
               to === "/more" && "group-data-[expanded=true]/side:mt-2 lg:mt-2",
             )}
           >
-            <Icon className="size-5 shrink-0" aria-hidden />
+            <Icon
+              className="size-5 shrink-0 text-ink-muted group-data-[status=active]:text-ink"
+              aria-hidden
+            />
             <span className={cn(SHOW, "truncate")}>{label}</span>
           </Link>
         ))}
@@ -78,7 +85,7 @@ export function Sidebar() {
           size="pill"
           onClick={() => logout.mutate()}
           title="Sign out"
-          className="justify-start gap-3 px-3 font-normal text-ink-muted"
+          className="justify-start gap-3 rounded-lg px-3 font-normal text-ink-muted"
         >
           <LogOut className="size-5 shrink-0" aria-hidden />
           <span className={SHOW}>Sign out</span>

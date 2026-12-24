@@ -1,6 +1,6 @@
 import type { Status } from "@shared/schemas/status";
 import { lazy, Suspense, useState } from "react";
-import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
+import { Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "cn";
@@ -14,12 +14,18 @@ const loadPopover = () => import("./NoticePopover");
 const NoticePopover = lazy(loadPopover);
 preloadOnInput(loadPopover);
 
-// One line, fixed height: nothing below it moves when the state changes.
+// Fixed height: nothing below it moves when the state changes.
 export const BANNER_HEIGHT = "h-12";
 
-const ICON: Record<NoticeSeverity, { Icon: typeof Info; cls: string }> = {
-  ok: { Icon: CircleCheck, cls: "text-ok" },
-  info: { Icon: Info, cls: "text-brand-ink" },
+const Dot = ({ className }: { className?: string }) => (
+  <span className={cn("flex h-5 w-2 items-center justify-center", className)} aria-hidden>
+    <span className="size-2 rounded-full bg-current" />
+  </span>
+);
+
+const ICON: Record<NoticeSeverity, { Icon: React.ElementType; cls: string }> = {
+  ok: { Icon: Dot, cls: "text-ok" },
+  info: { Icon: Info, cls: "text-ink-muted" },
   warn: { Icon: TriangleAlert, cls: "text-warn" },
   danger: { Icon: OctagonAlert, cls: "text-danger" },
 };
@@ -50,11 +56,12 @@ export function SessionBannerView(p: SessionBannerViewProps) {
   // Stays mounted once opened, so closing behaves as usual.
   const [opened, setOpened] = useState(p.expanded);
   if (p.expanded && !opened) setOpened(true);
-  const frame = cn("relative flex items-center gap-2 rounded-xl bg-surface px-3", BANNER_HEIGHT);
+  // -mx/px keep the text on the page's column, filled or not.
+  const frame = cn("relative -mx-3 flex items-center gap-2 rounded-lg px-3", BANNER_HEIGHT);
 
   if (!p.status) {
     return p.failed ? (
-      <div data-testid="session-banner" className={frame} role="status">
+      <div data-testid="session-banner" className={cn(frame, "bg-surface-2")} role="status">
         <OctagonAlert className="size-5 shrink-0 text-danger" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm">Panel server unreachable</span>
       </div>
@@ -73,13 +80,19 @@ export function SessionBannerView(p: SessionBannerViewProps) {
   // away when a read-only or stale-jobs notice (no action) is on top.
   const actionNotice = notices.find((n) => n.action);
   const extra = notices.length - 1;
+  // Only something that needs attention gets a filled bar.
+  const quiet = primary.severity === "ok" || primary.severity === "info";
   const actionButton = (n: Notice, compact: boolean) => {
     const a = n.action!;
     const blocked = a === "release" && p.jobInFlight;
     return (
       <Button
-        variant="secondary"
-        className={cn("shrink-0 rounded-full text-sm", compact ? "h-11 px-4" : "h-9 px-3")}
+        variant={compact && quiet ? "ghost" : "secondary"}
+        className={cn(
+          "h-11 shrink-0 text-[13px]",
+          compact && quiet ? "px-2 text-brand-ink" : "px-3",
+          compact && !quiet && "bg-raised",
+        )}
         aria-label={ACTION_LABEL[a].full}
         disabled={blocked || p.actionPending}
         title={blocked ? "A write is in flight" : undefined}
@@ -97,26 +110,26 @@ export function SessionBannerView(p: SessionBannerViewProps) {
     );
   };
 
+  const trigger = (
+    <NoticeTrigger
+      title={primary.text}
+      extra={extra}
+      quiet={quiet}
+      aria-haspopup="dialog"
+      aria-expanded={p.expanded}
+      onClick={p.onToggleExpanded}
+    />
+  );
+
   return (
-    <div data-testid="session-banner" className={frame} role="status">
-      <Icon className={cn("size-5 shrink-0", cls)} aria-hidden />
+    <div data-testid="session-banner" className={cn(frame, !quiet && "bg-surface-2")} role="status">
+      <Icon className={cn(primary.severity !== "ok" && "size-5", "shrink-0", cls)} aria-hidden />
       {opened ? (
-        <Suspense
-          fallback={
-            <NoticeTrigger
-              title={primary.text}
-              extra={extra}
-              aria-haspopup="dialog"
-              aria-expanded={p.expanded}
-              onClick={p.onToggleExpanded}
-            />
-          }
-        >
+        <Suspense fallback={trigger}>
           <NoticePopover
             open={p.expanded}
             onToggle={p.onToggleExpanded}
-            title={primary.text}
-            extra={extra}
+            trigger={<NoticeTrigger title={primary.text} extra={extra} quiet={quiet} />}
           >
             <ul className="flex flex-col gap-3">
               {notices.map((n) => {
@@ -140,13 +153,7 @@ export function SessionBannerView(p: SessionBannerViewProps) {
           </NoticePopover>
         </Suspense>
       ) : (
-        <NoticeTrigger
-          title={primary.text}
-          extra={extra}
-          aria-haspopup="dialog"
-          aria-expanded={p.expanded}
-          onClick={p.onToggleExpanded}
-        />
+        trigger
       )}
       {actionNotice && actionButton(actionNotice, true)}
     </div>

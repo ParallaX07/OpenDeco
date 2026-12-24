@@ -4,7 +4,7 @@ import { IsolationCard } from "@/features/clients/IsolationCard";
 
 export const Route = createFileRoute("/_app/more/device-isolation")({
   component: () => (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Device Isolation" />
       <IsolationCard />
     </div>

@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import {
@@ -14,83 +15,88 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { cn } from "cn";
-import { filterMenu, menuGroups, moreMenu, statusLabel, type MenuItem } from "./menu";
+import { SectionLabel } from "@/features/ipv6/rows";
+import { menuGroups, moreMenu, parentOf, searchMenu, statusLabel, type MenuItem } from "./menu";
 
-function Tag({ item }: { item: MenuItem }) {
-  const label = statusLabel(item.status);
-  return label ? (
-    <Badge variant="muted" className="h-auto text-[13px] font-normal">
-      {label}
-    </Badge>
-  ) : null;
-}
-
-export function MenuRow({ item, link = true }: { item: MenuItem; link?: boolean }) {
+export function MenuRow(p: { item: MenuItem; path?: string; plain?: boolean }) {
+  const { item, path } = p;
   const Icon = item.icon;
-  const muted = item.status === "unavailable" || item.status === "coming";
+  const status = statusLabel(item.status);
   return (
     <Item
       size="row"
-      render={link ? <Link to="/more/$item" params={{ item: item.id }} /> : undefined}
-      className={cn(muted ? "text-ink-muted" : "text-ink", link && "hover:bg-surface-2")}
+      render={<Link to="/more/$item" params={{ item: item.id }} />}
+      // Not working rows stay in place, muted, so the working ones stand out.
+      className={status ? "text-ink-muted" : "text-ink"}
     >
-      <ItemMedia variant="circle" className="bg-brand-tonal text-brand-ink">
-        <Icon aria-hidden />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-none text-base leading-tight">{item.title}</ItemTitle>
+      {!p.plain && (
+        <ItemMedia variant="icon">
+          <Icon aria-hidden />
+        </ItemMedia>
+      )}
+      <ItemContent className="min-w-0 gap-0">
+        <ItemTitle className="line-clamp-none leading-tight">{item.title}</ItemTitle>
+        {path && <ItemDescription className="text-ink-muted">{path}</ItemDescription>}
       </ItemContent>
-      <ItemActions>
-        <Tag item={item} />
-        {link && <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />}
+      <ItemActions className="gap-1">
+        {status && <span className="text-xs whitespace-nowrap text-ink-muted">{status}</span>}
+        <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />
       </ItemActions>
     </Item>
   );
 }
 
-// A card of rows.
+// A flat group of rows. `paths` names each row's parent (search results); `plain` drops the
+// icons, for sub-pages where every row would show the same one.
 export function MenuCard({
   items,
   label,
-  links = true,
+  paths,
+  plain,
 }: {
   items: MenuItem[];
   label?: string;
-  links?: boolean;
+  paths?: boolean;
+  plain?: boolean;
 }) {
   if (!items.length) return null;
   return (
-    <section aria-label={label}>
-      <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
-        {items.map((i) => (
-          <MenuRow key={i.id} item={i} link={links} />
-        ))}
-      </ItemGroup>
-    </section>
+    <ItemGroup variant="bleed" aria-label={label}>
+      {items.map((i) => (
+        <MenuRow
+          key={i.id}
+          item={i}
+          path={paths ? parentOf(i.id)?.title : undefined}
+          plain={plain}
+        />
+      ))}
+    </ItemGroup>
   );
 }
 
 function Tiles({ items }: { items: MenuItem[] }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-2">
       {items.map((i) => {
         const Icon = i.icon;
+        const status = statusLabel(i.status);
         return (
           <Item
             key={i.id}
             render={<Link to="/more/$item" params={{ item: i.id }} />}
-            className="min-h-20 flex-nowrap gap-3 rounded-2xl bg-brand-tonal p-4 text-brand-ink hover:bg-brand-tonal/80"
+            className={cn(
+              "min-h-16 flex-nowrap gap-2.5 rounded-lg bg-surface-2 px-3 [a]:hover:bg-surface-2/70",
+              status ? "text-ink-muted" : "text-ink",
+            )}
           >
             <ItemMedia>
-              <Icon className="size-6" aria-hidden />
+              <Icon className="size-5 text-ink-muted" aria-hidden />
             </ItemMedia>
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="block w-full truncate text-base">{i.title}</ItemTitle>
-              {statusLabel(i.status) && (
-                <ItemDescription className="text-[13px] text-ink-muted">
-                  {statusLabel(i.status)}
-                </ItemDescription>
-              )}
+              <ItemTitle className="line-clamp-none text-[15px] leading-tight font-[550]">
+                {i.title}
+              </ItemTitle>
+              {status && <span className="text-xs text-ink-muted">{status}</span>}
             </ItemContent>
           </Item>
         );
@@ -99,48 +105,74 @@ function Tiles({ items }: { items: MenuItem[] }) {
   );
 }
 
-// The More tab: search, tiles, group 1, group 2, in the app's order.
+// Nothing in it can be used, so it starts closed.
+function Folded({ label, items }: { label: string; items: MenuItem[] }) {
+  return (
+    <Collapsible className="pt-4">
+      <h2>
+        <CollapsibleTrigger
+          render={<Button variant="ghost" size="pill" />}
+          className="group/fold -mx-4 w-[calc(100%+2rem)] justify-between px-4 text-sm text-ink-muted aria-expanded:bg-transparent"
+        >
+          {label}
+          <ChevronDown
+            className="size-5 transition-[rotate] duration-(--dur-move) ease-in-out group-data-panel-open/fold:rotate-180"
+            aria-hidden
+          />
+        </CollapsibleTrigger>
+      </h2>
+      <CollapsibleContent>
+        <MenuCard items={items} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+// The More tab: search, shortcut tiles, then the labelled groups.
 export function MoreMenu() {
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
-  const results = filterMenu([...moreMenu.tiles, ...moreMenu.group1, ...moreMenu.group2], query);
+  const results = searchMenu(query);
   return (
-    <div className="flex flex-col gap-4">
-      <InputGroup className="h-11 rounded-full border-0 bg-surface-2">
+    <div className="flex flex-col gap-3">
+      <InputGroup>
         <InputGroupInput
           type="search"
+          className="[&::-webkit-search-cancel-button]:grayscale"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search for a feature"
           aria-label="Search for a feature"
         />
-        <InputGroupAddon className="pl-3 text-ink-muted">
+        <InputGroupAddon className="text-ink-muted">
           <Search aria-hidden />
         </InputGroupAddon>
       </InputGroup>
       {searching ? (
         results.length ? (
-          <MenuCard items={flatResults(results)} label="Search results" />
+          // Search lists hits flat (children included), so a deep hit is one tap away.
+          <MenuCard items={results} label="Search results" paths />
         ) : (
           <Empty className="p-4">
             <EmptyDescription>No feature matches "{query.trim()}".</EmptyDescription>
           </Empty>
         )
       ) : (
-        <>
-          <Tiles items={moreMenu.tiles} />
-          {menuGroups
-            .filter((g) => g.id !== "tiles")
-            .map((g) => (
-              <MenuCard key={g.id} items={moreMenu[g.id]} label={g.label} />
-            ))}
-        </>
+        menuGroups.map((g) =>
+          g.id === "tiles" ? (
+            <section key={g.id} aria-label={g.label}>
+              <Tiles items={moreMenu[g.id]} />
+            </section>
+          ) : g.id === "unavailable" ? (
+            <Folded key={g.id} label={g.label} items={moreMenu[g.id]} />
+          ) : (
+            <section key={g.id} aria-label={g.label} className="flex flex-col gap-2">
+              <SectionLabel>{g.label}</SectionLabel>
+              <MenuCard items={moreMenu[g.id]} />
+            </section>
+          ),
+        )
       )}
     </div>
   );
-}
-
-// Search lists hits flat (children included), so a deep hit is one tap away.
-function flatResults(items: MenuItem[]): MenuItem[] {
-  return items.flatMap((i) => (i.children?.length ? [i, ...flatResults(i.children)] : [i]));
 }

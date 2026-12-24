@@ -1,33 +1,45 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
-import { ModeChip } from "@/components/shell/ModeChip";
+import { useEffect, useState } from "react";
 import { ThemeSelect } from "@/components/shell/ThemeSelect";
 import { TabTitle } from "@/components/PageHeader";
-import { Item, ItemGroup } from "@/components/ui/item";
+import { Item, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { MoreMenu } from "@/features/more/MenuList";
 import { useLogout } from "@/hooks/useLogout";
 
 export const Route = createFileRoute("/_app/more/")({ component: More });
 
+// Where More was scrolled to when a row was opened, so coming back up from it returns there.
+let leftAt = 0;
+
 function More() {
   const logout = useLogout();
+  const router = useRouter();
+  // Still the previous screen while this one mounts. From another tab, start at the top.
+  const [top] = useState(() =>
+    router.state.resolvedLocation?.pathname.startsWith("/more/") ? leftAt : 0,
+  );
+  useEffect(() => {
+    // After the router's own scroll to the top.
+    const frame = requestAnimationFrame(() => window.scrollTo(0, top));
+    return () => cancelAnimationFrame(frame);
+  }, [top]);
   return (
-    <div className="max-w-160">
-      <div className="flex items-center justify-between gap-3">
-        <TabTitle>More</TabTitle>
-        <ModeChip className="min-w-0 sm:hidden" />
-      </div>
+    <div onClickCapture={() => (leftAt = window.scrollY)}>
+      <TabTitle>More</TabTitle>
       <MoreMenu />
-      <section aria-label="Appearance" className="mt-4 flex flex-col gap-3 md:hidden">
+      <section aria-label="Appearance" className="mt-7 flex flex-col gap-3 md:hidden">
         <ThemeSelect />
-        <ItemGroup className="gap-0 overflow-hidden rounded-2xl bg-surface">
+        <ItemGroup variant="bleed">
           <Item
             size="row"
             render={<button type="button" onClick={() => logout.mutate()} />}
-            className="font-medium text-ink hover:bg-surface-2"
+            className="text-left text-ink"
           >
-            <LogOut className="size-5" aria-hidden />
-            Sign out
+            <ItemMedia variant="icon">
+              <LogOut aria-hidden />
+            </ItemMedia>
+            <ItemTitle>Sign out</ItemTitle>
           </Item>
         </ItemGroup>
       </section>

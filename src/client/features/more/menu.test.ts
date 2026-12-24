@@ -1,93 +1,90 @@
 import { describe, expect, it } from "vite-plus/test";
-import { filterMenu, findMenuItem, flattenMenu, moreMenu, parentOf } from "./menu";
+import { findMenuItem, flattenMenu, menuGroups, moreMenu, parentOf, searchMenu } from "./menu";
 
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
 
-// docs/parity.md "More tab (in app order)" and "More -> Advanced (in app order)".
+// Our own grouping by task.
 describe("more menu", () => {
-  it("keeps the app's order", () => {
-    expect(ids(moreMenu.tiles)).toEqual(["deco-lab", "monthly-report", "eco-mode", "qos"]);
-    expect(ids(moreMenu.group1)).toEqual([
-      "wifi-settings",
-      "guest-network",
-      "iot-network",
-      "wps",
-      "internet-connection",
-      "block-list",
-      "device-isolation",
-      "network-optimization",
-      "network-diagnostics",
-      "connection-history",
-      "vpn",
-      "advanced",
+  it("groups the menu", () => {
+    expect(menuGroups.map((g) => [g.label, ids(moreMenu[g.id])])).toEqual([
+      ["Shortcuts", ["monthly-report", "qos", "eco-mode", "schedules"]],
+      [
+        "Wi-Fi",
+        [
+          "wifi-settings",
+          "guest-network",
+          "iot-network",
+          "wps",
+          "network-optimization",
+          "fast-roaming",
+          "beamforming",
+        ],
+      ],
+      ["Internet", ["internet-connection", "network-diagnostics", "connection-history"]],
+      ["Devices", ["block-list", "device-isolation", "address-reservation"]],
+      ["System", ["system", "led-control", "advanced", "about"]],
+      [
+        "Not available",
+        ["deco-lab", "vpn", "connection-notifications", "managers", "operation-mode"],
+      ],
     ]);
-    expect(ids(moreMenu.group2)).toEqual([
-      "connection-notifications",
-      "managers",
-      "led-control",
-      "system",
-      "schedules",
-      "about",
-    ]);
-    expect(ids(findMenuItem("advanced")?.children ?? [])).toEqual([
-      "operation-mode",
-      "wan-port",
-      "static-routing",
-      "iptv-vlan",
-      "mac-clone",
-      "ddns",
-      "lan-ip",
-      "dhcp-server",
-      "address-reservation",
-      "fast-roaming",
-      "beamforming",
-      "nat-forwarding",
+    expect(findMenuItem("advanced")?.children?.map((c) => [c.section, c.id])).toEqual([
+      ["Port forwarding", "port-forwarding"],
+      ["Port forwarding", "upnp"],
+      ["Port forwarding", "sip-alg"],
+      ["Local network", "lan-ip"],
+      ["Local network", "dhcp-server"],
+      ["Internet", "ddns"],
+      ["Internet", "static-routing"],
+      ["Internet", "wan-port"],
+      ["Internet", "iptv-vlan"],
+      ["Internet", "mac-clone"],
     ]);
   });
 
-  it("marks won't-do items unavailable and builds only About", () => {
-    expect(findMenuItem("connection-notifications")?.status).toBe("unavailable");
-    expect(findMenuItem("managers")?.status).toBe("unavailable");
-    expect(
-      flattenMenu()
-        .filter((i) => i.status === "built")
-        .map((i) => i.id),
-    ).toEqual([
-      "monthly-report",
-      "eco-mode",
-      "qos",
-      "wifi-settings",
-      "guest-network",
-      "iot-network",
-      "wps",
-      "internet-connection",
-      "internet-ipv4",
-      "internet-ipv6",
-      "block-list",
-      "device-isolation",
-      "network-optimization",
-      "network-diagnostics",
-      "connection-history",
-      "advanced",
-      "wan-port",
-      "static-routing",
-      "iptv-vlan",
-      "mac-clone",
-      "ddns",
-      "lan-ip",
-      "dhcp-server",
-      "address-reservation",
-      "fast-roaming",
-      "beamforming",
-      "nat-forwarding",
-      "port-forwarding",
-      "sip-alg",
-      "upnp",
-      "led-control",
-      "system",
-      "schedules",
-      "about",
-    ]);
+  it("keeps every feature once, with its status", () => {
+    const by = (status: string) => ids(flattenMenu().filter((i) => i.status === status)).toSorted();
+    expect(by("coming")).toEqual(["vpn"]);
+    expect(by("unavailable")).toEqual(
+      ["connection-notifications", "deco-lab", "managers", "operation-mode"].toSorted(),
+    );
+    expect(by("built")).toEqual(
+      [
+        "about",
+        "address-reservation",
+        "advanced",
+        "beamforming",
+        "block-list",
+        "connection-history",
+        "ddns",
+        "device-isolation",
+        "dhcp-server",
+        "eco-mode",
+        "fast-roaming",
+        "guest-network",
+        "internet-connection",
+        "internet-ipv4",
+        "internet-ipv6",
+        "iot-network",
+        "iptv-vlan",
+        "lan-ip",
+        "led-control",
+        "mac-clone",
+        "monthly-report",
+        "network-diagnostics",
+        "network-optimization",
+        "port-forwarding",
+        "qos",
+        "schedules",
+        "sip-alg",
+        "static-routing",
+        "system",
+        "upnp",
+        "wan-port",
+        "wifi-settings",
+        "wps",
+      ].toSorted(),
+    );
   });
 
   it("has unique ids", () => {
@@ -96,13 +93,17 @@ describe("more menu", () => {
   });
 
   it("finds parents and filters by title", () => {
-    expect(parentOf("port-forwarding")?.id).toBe("nat-forwarding");
-    const hit = filterMenu(moreMenu.group1, "port forw");
-    expect(ids(hit)).toEqual(["advanced"]);
-    expect(filterMenu(moreMenu.group1, "zzz")).toEqual([]);
-    // The tiles and third-level rows are found too.
-    expect(filterMenu(moreMenu.tiles, "month").map((i) => i.id)).toEqual(["monthly-report"]);
-    expect(filterMenu(moreMenu.tiles, "qos").map((i) => i.id)).toEqual(["qos"]);
-    expect(filterMenu(moreMenu.group1, "upnp")[0]?.children?.[0]?.children?.[0]?.id).toBe("upnp");
+    expect(parentOf("port-forwarding")?.id).toBe("advanced");
+    expect(parentOf("fast-roaming")).toBeUndefined();
+    // Only real matches: not the parent of a hit.
+    expect(ids(searchMenu("port forw"))).toEqual(["port-forwarding"]);
+    expect(ids(searchMenu("month"))).toEqual(["monthly-report"]);
+    expect(ids(searchMenu("internet conn"))).toEqual([
+      "internet-connection",
+      "internet-ipv4",
+      "internet-ipv6",
+    ]);
+    expect(ids(searchMenu("nat"))).toEqual(["port-forwarding", "upnp", "sip-alg"]);
+    expect(searchMenu("zzz")).toEqual([]);
   });
 });

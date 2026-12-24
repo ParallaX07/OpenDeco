@@ -3,21 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { queryKeys } from "@shared/query-keys";
 import { healthSchema } from "@shared/schemas/health";
 import { SubPageBar } from "@/components/PageHeader";
-import { Card, CardContent } from "@/components/ui/card";
-import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
+import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
+import { Card, InfoRow } from "@/features/ipv6/rows";
 import { api } from "@/lib/api";
 import { writesLabel } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/more/about")({ component: About });
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <Item size="row" className="justify-between gap-4">
-      <ItemTitle className="line-clamp-none text-base">{label}</ItemTitle>
-      <span className="min-w-16 text-right text-sm text-ink-muted tabular-nums">{value}</span>
-    </Item>
-  );
-}
 
 function About() {
   const { data } = useQuery({
@@ -25,33 +16,29 @@ function About() {
     queryFn: () => api("/api/health", healthSchema),
   });
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="About" />
-      <div className="mt-2 flex flex-col gap-3">
-        <Card>
-          <CardContent>
-            <h2 className="text-2xl font-bold tracking-tight">Deco Panel</h2>
-            <p className="mt-2 text-sm text-ink-muted">
-              An unofficial local control panel for a TP-Link Deco mesh. It is not affiliated with,
-              endorsed by or supported by TP-Link.
-            </p>
-            <p className="mt-2 text-sm text-ink-muted">
-              It runs on your home network only and talks to the Deco over the LAN. It never
-              contacts TP-Link's cloud.
-            </p>
-          </CardContent>
-        </Card>
-        <ItemGroup
-          aria-label="Server"
-          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-        >
-          <Row label="Deco mode" value={data?.decoMode ?? "…"} />
-          <Row label="Writes" value={data ? writesLabel(data.writes) : "…"} />
-        </ItemGroup>
-        <p className="px-1 text-[13px] text-ink-muted">
-          "fake" means the panel is talking to a built-in test Deco. Writes are off unless a feature
-          area is enabled on the server.
+      <div className="flex flex-col gap-3">
+        <h2 className="pt-2 text-[26px] leading-8 font-[550] tracking-[-0.025em]">Deco Panel</h2>
+        <p className="text-[15px]">
+          An unofficial local control panel for a TP-Link Deco mesh. It is not affiliated with,
+          endorsed by or supported by TP-Link.
         </p>
+        <p className="text-[13px] text-ink-muted">It never contacts TP-Link's cloud.</p>
+        <section aria-label="Server" className="pt-4">
+          <Card>
+            <InfoRow label="Deco mode" value={data?.decoMode ?? "…"} />
+            {/* A long list of areas: under its label, wrapped at the commas. */}
+            <Item size="row">
+              <ItemContent>
+                <ItemTitle>Writes</ItemTitle>
+                <p className="text-[13px] text-ink-muted">
+                  {data ? writesLabel(data.writes) : "…"}
+                </p>
+              </ItemContent>
+            </Item>
+          </Card>
+        </section>
       </div>
     </div>
   );
