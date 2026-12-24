@@ -17,6 +17,7 @@ import { getEntry } from "../../deco/registry.ts";
 import type { Gate, WriteSpec } from "../../gate/jobs.ts";
 import { IPV4_SHAPE_GRADES, type Ipv4Shape } from "../../gate/ipv4Body.ts";
 import { GateRefusedError } from "../../gate/policy.ts";
+import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
 import { refuse, registerReadSecrets, versionOf, type Started } from "../ipv6/ipv6.ts";
 import { pingBody, planSettings, restorePing, settingsFromRead } from "./body.ts";
@@ -74,6 +75,14 @@ export async function loadIpv4(reads: Reads): Promise<Ipv4View> {
     },
     settings,
     settingsNote: note,
+    pppoeService:
+      wan?.dial_type === "pppoe" && wan.service_info?.enable !== undefined
+        ? {
+            enabled: wan.service_info.enable,
+            serviceName: decodeText(wan.service_info.service_name),
+            concentratorName: decodeText(wan.service_info.server_name),
+          }
+        : null,
     ipv6FollowsAccount:
       v6read?.success === true &&
       v6read.data.enable_ipv6 &&

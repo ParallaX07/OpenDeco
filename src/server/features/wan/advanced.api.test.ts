@@ -331,6 +331,24 @@ describe("IPTV/VLAN", () => {
     };
   };
 
+  it("shows the VLAN read's own profile and numbers, null while off", async () => {
+    const off = await json((await mk()).api, "/api/iptv");
+    expect(off).toMatchObject({ profile: null, internetVlanId: null, iptvVlanId: null });
+    const on = onRead();
+    Object.assign(on.vlan, {
+      isp_name: Buffer.from("Malaysia-Maxis 1").toString("base64"),
+      iptv_id: 823,
+      iptv_priority: 0,
+    });
+    expect(await json((await mk({ initial: { VLAN_GET: on } })).api, "/api/iptv")).toMatchObject({
+      profile: "Malaysia-Maxis 1",
+      internetVlanId: "10",
+      internetVlanPriority: "1",
+      iptvVlanId: "823",
+      iptvVlanPriority: "0",
+    });
+  });
+
   it("writes the app's off body back and the Deco keeps iptv_port", async () => {
     const { api, deco, gate } = await mk();
     const v = await json(api, "/api/iptv");

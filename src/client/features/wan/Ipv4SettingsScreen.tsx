@@ -1,9 +1,6 @@
-import { UNSUPPORTED_HINT } from "@shared/schemas/hints";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   IPV4_CONFIRM,
-  IPV4_READONLY_TYPES,
-  IPV4_TYPES,
   IPV4_TYPE_LABELS,
   ipv4Summary,
   ipv4SettingsSchema,
@@ -12,40 +9,26 @@ import {
 } from "@shared/schemas/ipv4";
 import { wanAutoRevertNote } from "@shared/cadence";
 import { useMemo, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
-import { OptionPicker, type Option } from "@/features/ipv6/OptionPicker";
-import { Card, ChoiceRow } from "@/features/ipv6/rows";
+import { OptionPicker } from "@/features/ipv6/OptionPicker";
+import { Card, ChoiceRow, InfoRow } from "@/features/ipv6/rows";
 import { useStatus } from "@/hooks/useStatus";
+import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { toastFirstFieldError } from "@/lib/forms";
 import { useIpv4, useSaveIpv4 } from "./useWan";
+import { ViewOnlyNote } from "./ViewOnlyNote";
 
-const CHANGE_HINT = "Changing the connection type is not supported yet";
-// Only the current type can be kept: a type change could not be restored automatically.
-const typeOptions = (current: string): Option<string>[] => [
-  ...IPV4_TYPES.map((t) => ({
-    value: t as string,
-    label: IPV4_TYPE_LABELS[t]!,
-    ...(t !== current && { disabled: true, hint: CHANGE_HINT }),
-  })),
-  ...IPV4_READONLY_TYPES.map((t) => ({
-    value: t as string,
-    label: IPV4_TYPE_LABELS[t]!,
-    disabled: true,
-    hint: UNSUPPORTED_HINT,
-  })),
-];
-
-const text = (id: string, label: string, locked: boolean, props: object, hint?: string) => (
+const text = (id: string, label: string, locked: boolean, props: object) => (
   <Field>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
     <Input
@@ -56,7 +39,6 @@ const text = (id: string, label: string, locked: boolean, props: object, hint?: 
       disabled={locked}
       {...props}
     />
-    {hint && <FieldDescription>{hint}</FieldDescription>}
   </Field>
 );
 
@@ -77,13 +59,12 @@ function Form({
     values,
     resetOptions: { keepDirtyValues: true },
   });
-  const [picker, setPicker] = useState<"type" | "dns" | null>(null);
+  const [picker, setPicker] = useState(false);
   const [toConfirm, setToConfirm] = useState<Ipv4Settings | null>(null);
   const w = f.watch();
   const locked = !writesOn;
   const t = w.connectionType;
-  const reg = (name: keyof Ipv4Settings, number = false) =>
-    f.register(name, { valueAsNumber: number });
+  const unsaved = useUnsavedGuard(w, values, f.formState.isDirty);
   return (
     <form
       className="flex flex-col gap-3"
@@ -98,57 +79,45 @@ function Form({
           </AlertDescription>
         </Alert>
       )}
+      {/* View only in this panel for good: still sent back as read with what is saved. */}
       <Card>
-        <ChoiceRow
-          label="Internet Connection Type"
-          value={IPV4_TYPE_LABELS[t] ?? t}
-          disabled={locked}
-          onClick={() => setPicker("type")}
-        />
-      </Card>
-      <FieldGroup className="gap-3 rounded-2xl bg-surface px-4 py-3">
+        <InfoRow label="Internet Connection Type" value={IPV4_TYPE_LABELS[t] ?? t} />
         {t === "pppoe" && (
           <>
-            {text(
-              "username",
-              "Username",
-              true,
-              f.register("username"),
-              "The account cannot be changed here yet: use the Deco app.",
-            )}
-            {text(
-              "password",
-              "Password",
-              true,
-              { type: "password", placeholder: "Kept as it is", ...f.register("password") },
-              "The password cannot be changed here yet: use the Deco app.",
+            <InfoRow label="Username" value={w.username || null} />
+            {/* The Deco's read has no password, so nothing is claimed about it. */}
+            <InfoRow label="Password" value="Not shown" />
+            {view.pppoeService && (
+              <>
+                <InfoRow
+                  label="Service Name"
+                  value={(view.pppoeService.enabled && view.pppoeService.serviceName) || null}
+                />
+                <InfoRow
+                  label="Access Concentrator Name"
+                  value={(view.pppoeService.enabled && view.pppoeService.concentratorName) || null}
+                />
+              </>
             )}
           </>
         )}
-        {t === "static_ip" && (
-          <>
-            {text("ip", "IP Address", locked, { inputMode: "decimal", ...f.register("ip") })}
-            {text("mask", "Subnet Mask", locked, f.register("mask"))}
-            {text("gateway", "Default Gateway", locked, f.register("gateway"))}
-          </>
-        )}
-        {text(
-          "mtu",
-          "MTU Size",
-          locked || !view.writable.mtu.ok,
-          { inputMode: "numeric", ...reg("mtu", true) },
-          view.writable.mtu.ok
-            ? undefined
-            : "MTU Size cannot be changed here yet: use the Deco app.",
-        )}
-      </FieldGroup>
+        <InfoRow label="MTU Size" value={String(w.mtu)} />
+      </Card>
+      <ViewOnlyNote>View only. Change these in the Deco app.</ViewOnlyNote>
+      {t === "static_ip" && (
+        <FieldGroup className="gap-3 rounded-2xl bg-surface px-4 py-3">
+          {text("ip", "IP Address", locked, { inputMode: "decimal", ...f.register("ip") })}
+          {text("mask", "Subnet Mask", locked, f.register("mask"))}
+          {text("gateway", "Default Gateway", locked, f.register("gateway"))}
+        </FieldGroup>
+      )}
       <Card>
         {t !== "static_ip" && (
           <ChoiceRow
             label="DNS Address"
             value={w.autoDns ? "Auto" : "Manual"}
             disabled={locked}
-            onClick={() => setPicker("dns")}
+            onClick={() => setPicker(true)}
           />
         )}
         {(t === "static_ip" || !w.autoDns) && (
@@ -158,7 +127,6 @@ function Form({
           </FieldGroup>
         )}
       </Card>
-      <Controller control={f.control} name="connectionType" render={() => <span hidden />} />
       <Button
         type="submit"
         size="pill"
@@ -168,22 +136,8 @@ function Form({
         Save
       </Button>
       <OptionPicker
-        open={picker === "type"}
-        onOpenChange={(o) => !o && setPicker(null)}
-        title="Internet Connection Type"
-        value={t as string}
-        options={typeOptions(initial.connectionType)}
-        onSelect={(v) => {
-          if ((IPV4_TYPES as readonly string[]).includes(v)) {
-            f.setValue("connectionType", v as Ipv4Settings["connectionType"], {
-              shouldDirty: true,
-            });
-          }
-        }}
-      />
-      <OptionPicker
-        open={picker === "dns"}
-        onOpenChange={(o) => !o && setPicker(null)}
+        open={picker}
+        onOpenChange={setPicker}
         title="DNS Address"
         value={w.autoDns ? "auto" : "manual"}
         options={[
@@ -227,10 +181,14 @@ function Form({
         confirmLabel="Apply"
         pending={save.isPending}
         onConfirm={(confirm) => {
-          if (toConfirm) save.mutate({ kind: "settings", settings: toConfirm, confirm });
+          if (toConfirm) {
+            unsaved.markSent();
+            save.mutate({ kind: "settings", settings: toConfirm, confirm });
+          }
           setToConfirm(null);
         }}
       />
+      {unsaved.prompt}
     </form>
   );
 }

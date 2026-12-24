@@ -48,6 +48,14 @@ export const ipv4ReadSchema = z.looseObject({
       mtu_size: z.number().optional(),
       enable_auto_dns: z.boolean().optional(),
       user_info: z.looseObject({ username: z.string().optional() }).optional(),
+      service_info: z
+        .looseObject({
+          enable: z.boolean().optional(),
+          service_name: z.string().optional(),
+          server_name: z.string().optional(),
+        })
+        .optional()
+        .catch(undefined),
       ip_info: ipInfo.optional(),
     })
     .optional(),
@@ -187,6 +195,11 @@ export const ipv4ViewSchema = z.object({
   // Never carries the password.
   settings: ipv4SettingsShape.omit({ password: true }).nullable(),
   settingsNote: z.string().nullable(),
+  // PPPoE's Service Name and Access Concentrator Name, view only. Null when not PPPoE or not
+  // reported; empty names when the Deco has none.
+  pppoeService: z
+    .object({ enabled: z.boolean(), serviceName: z.string(), concentratorName: z.string() })
+    .nullable(),
   // PPPoE only: the IPv6 connection reuses this account (Sync IPv4 Account on).
   ipv6FollowsAccount: z.boolean(),
   // A hash of the settings this view shows; echoed back by the form.

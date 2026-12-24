@@ -194,6 +194,29 @@ describe("GET /api/ipv4", () => {
     expect(v.settings).not.toHaveProperty("password");
   });
 
+  it("shows PPPoE's service names, base64 or plain, and null when not reported", async () => {
+    const read = structuredClone(fixtures.reads.get(0x4004)) as any;
+    const service = async (info: unknown) => {
+      read.wan.service_info = info;
+      return (await view((await mk({ initial: { IPV4_GET: read } })).api)).pppoeService;
+    };
+    const b64 = Buffer.from("my isp").toString("base64");
+    expect(await service({ enable: true, service_name: b64, server_name: "ac-1.example" })).toEqual(
+      {
+        enabled: true,
+        serviceName: "my isp",
+        concentratorName: "ac-1.example",
+      },
+    );
+    expect(await service({ enable: false })).toEqual({
+      enabled: false,
+      serviceName: "",
+      concentratorName: "",
+    });
+    expect(await service(undefined)).toBeNull();
+    expect(await service("odd")).toBeNull();
+  });
+
   it("a connection type without a body is shown read-only with a reason", async () => {
     const l2tp = structuredClone(fixtures.reads.get(0x4004)) as any;
     l2tp.wan.dial_type = "l2tp";
