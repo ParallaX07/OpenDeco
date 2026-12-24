@@ -65,6 +65,7 @@ const ignorePatterns = [
   "drizzle/**",
   "docs/**",
   "design/**",
+  "android/**",
   ".claude/**",
   ".agents/**",
   "**/*.md",
@@ -91,7 +92,14 @@ export default defineConfig({
   // limit (ENOSPC). None of these folders is app source.
   server: {
     watch: {
-      ignored: ["**/research/**", "**/data/**", "**/tools/**", "**/design/**", "**/docs/**"],
+      ignored: [
+        "**/research/**",
+        "**/data/**",
+        "**/tools/**",
+        "**/design/**",
+        "**/docs/**",
+        "**/android/**",
+      ],
     },
   },
   build: {

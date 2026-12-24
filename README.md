@@ -1,6 +1,6 @@
 # Deco Panel
 
-An unofficial local control panel for a TP-Link Deco M4 mesh. It is a small server with a web app for phone and desktop browsers, whose screens follow the Deco app.
+An unofficial local control panel for a TP-Link Deco M4 mesh. It is a small server with a web app for phone and desktop browsers, whose screens follow the Deco app, and an [Android app](#android-app) that opens it full screen.
 
 - Not affiliated with, endorsed by or supported by TP-Link.
 - LAN only. It talks to the Deco over the same local protocol the Deco app uses and never calls TP-Link's cloud.
@@ -90,9 +90,17 @@ docker compose -f compose.yaml -f compose.live.yaml up -d --build         # live
 
 If the Deco's firmware changes, the panel becomes read-only. It stays that way until the new firmware has been probed, [docs/capabilities.md](docs/capabilities.md) updated and a panel version that expects it installed.
 
-## Add to Home screen (Android)
+## Android app
 
-In Chrome on your phone, open `http://<LAN IP>:47780`, then menu (⋮) → **Add to Home screen**. This is a browser shortcut, not an installed app: the panel is not a PWA and needs to be reachable on your LAN.
+The app shows the panel full screen. It needs Android 10 or newer.
+
+1. On your phone, open this repository's **Releases** page and download the `.apk` from the latest one. The repository is private, so you need to be logged in to GitHub with an account that has access.
+2. Open the file and, if Android asks, allow installs from that source.
+3. Open **Deco Panel** and enter `http://<LAN IP>:47780` (or your `PORT`). To change it later, long-press the app icon.
+
+The APK contains no panel screens: it opens the ones your server sends, so UI updates come from [updating the server](#update). Your phone must be on your home network.
+
+Without the app, a browser shortcut (Chrome menu (⋮) → **Add to Home screen**) still works.
 
 ## Backups
 
@@ -147,6 +155,14 @@ vp run db:generate      # new migration
 ### Live scripts
 
 The `vp run live:*` scripts talk to the real Deco. The Deco allows one admin session, and a script only sees a panel on the machine it runs on, at `HOST:PORT`. It cannot see a container elsewhere, so run `docker compose stop` on the server machine before any `vp run live:*` from another machine.
+
+### Releasing the Android app
+
+1. Once: run `android/setup-signing.sh`. It needs a JDK and a logged-in `gh`. It creates the signing key and stores it in the repository's secrets; back up the files it names.
+2. Add the release notes as `releases/vX.Y.Z.md` (see [releases/README.md](releases/README.md)).
+3. Merge into `main`. GitHub Actions builds, signs and publishes the APK.
+
+The APK contains no panel screens, so a UI change needs a server update, not a new app release.
 
 ## Licence and credits
 

@@ -15,6 +15,8 @@ __pycache__/
 design/reference/
 research/
 deco.env
+*.jks
+*.keystore
 *.local
 .vite/
 
