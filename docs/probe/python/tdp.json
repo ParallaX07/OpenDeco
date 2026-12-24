@@ -1,0 +1,30 @@
+{
+  "info": {
+    "model": "M4R",
+    "role": "master",
+    "ssh_access": true,
+    "ssh_port": 20001,
+    "need_account_digest": true,
+    "tps_banner": false
+  },
+  "raw": {
+    "mac": "MAC-00000001",
+    "tmp_port": [
+      20001
+    ],
+    "hardware_version": "2.0",
+    "group_name": "<id-3>",
+    "need_account_digest": true,
+    "owner": "<id-4>",
+    "master_device_id": "<id-1>",
+    "ip": "192.168.68.1",
+    "device_type": "HOMEWIFISYSTEM",
+    "role": "master",
+    "channel_2g": "9",
+    "device_model": "M4R",
+    "device_id": "<id-1>",
+    "group_id": "<id-2>",
+    "channel_5g": "153",
+    "factory_default": false
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "node": "v26.14.0",
+  "host": "192.168.68.1",
+  "tdp": {
+    "model": "M4R",
+    "role": "master",
+    "sshAccess": true,
+    "port": 20001,
+    "digest": true,
+    "tps": false
+  },
+  "hostKeySha256": "<redacted len=44>",
+  "allocTokenLen": 32,
+  "reads": {
+    "DEVICE_LIST_GET": "ok",
+    "CLIENT_LIST_GET": "ok",
+    "IPV6_GET": "ok",
+    "WIRELESS_GET": "ok",
+    "BLOCKED_LIST_GET": "ok",
+    "IP_RESERVATION_LIST_GET": "ok",
+    "OWNER_LIST_GET": "ok",
+    "HOMECARE_OWNER_LIST_GET": {
+      "error": "status 12"
+    },
+    "AVIRA_FAMILY_CARE_FAMILY_TIME_GET": {
+      "error_code": 1
+    },
+    "QOS_MODE_GET": "ok",
+    "PORT_FORWARDING_LIST_GET": "ok"
+  },
+  "pushesSeen": [],
+  "verdict": "TS backend FEASIBLE: 9/11 reads answered"
+}
