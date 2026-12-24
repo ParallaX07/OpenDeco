@@ -12,7 +12,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useIsWide } from "@/hooks/useIsDesktop";
 import type { ConfirmDialogProps, FormDialogProps } from "./dialogs";
 
-// A form container: a bottom sheet on phones, the right panel from md up.
+// A form container: a bottom sheet on phones, a card at the clicked control from md up.
 export function FormDialogContent(p: FormDialogProps) {
   const wide = useIsWide();
   const back = p.onBack && (

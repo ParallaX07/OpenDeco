@@ -41,8 +41,7 @@ export function TypedConfirmDialogContent(p: TypedConfirmDialogProps) {
   }
   return (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      {/* Long texts scroll inside the dialog, so the button stays reachable on a short screen. */}
-      <DialogContent className="max-md:max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{p.title}</DialogTitle>
           <DialogDescription render={<div />}>{p.description}</DialogDescription>

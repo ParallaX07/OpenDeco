@@ -1,19 +1,27 @@
+import { useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
+import { clickedElement } from "@/lib/clicked";
 import type { OptionPickerProps } from "./OptionPicker";
-import { openedRow } from "./rows";
 
 // The option list from md up: drops down from the row that opened it.
 export function OptionMenu(p: OptionPickerProps<string>) {
+  // Kept for as long as the list is up.
+  const [row, setRow] = useState(clickedElement);
+  const [wasOpen, setWasOpen] = useState(p.open);
+  if (wasOpen !== p.open) {
+    setWasOpen(p.open);
+    if (p.open) setRow(clickedElement());
+  }
   return (
     <DropdownMenu open={p.open} onOpenChange={p.onOpenChange}>
       <DropdownMenuContent
-        anchor={openedRow}
-        finalFocus={() => openedRow() ?? true}
+        anchor={row}
+        finalFocus={() => row ?? true}
         aria-label={p.title}
         className="max-w-90"
       >

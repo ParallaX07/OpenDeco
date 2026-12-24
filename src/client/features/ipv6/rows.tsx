@@ -38,10 +38,6 @@ export function InfoRow({ label, value }: { label: string; value: string | null 
   );
 }
 
-// The row whose choices are open, so a dropdown can hang from it and give focus back.
-let opened: HTMLElement | null = null;
-export const openedRow = () => (opened?.isConnected ? opened : null);
-
 // A row that opens a choice list.
 export function ChoiceRow(p: {
   label: string;
@@ -53,10 +49,7 @@ export function ChoiceRow(p: {
     <Item
       size="row"
       render={<button type="button" disabled={p.disabled} />}
-      onClick={(e: React.MouseEvent<HTMLElement>) => {
-        opened = e.currentTarget;
-        p.onClick();
-      }}
+      onClick={p.onClick}
       className="justify-between gap-4 text-left focus-visible:ring-inset disabled:opacity-60"
     >
       <ItemTitle className={TITLE}>{p.label}</ItemTitle>

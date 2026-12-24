@@ -11,6 +11,8 @@ import { revalidateStale } from "@/lib/revalidateStale";
 import { initTheme } from "@/stores/ui";
 import "./index.css";
 import { routeTree } from "./routeTree.gen";
+// Listens from the first click on, before any dialog has loaded.
+import "@/lib/clicked";
 
 initTheme();
 

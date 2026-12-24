@@ -18,7 +18,7 @@ export function useMediaQuery(query: string): boolean {
 }
 
 // Tailwind's `md` breakpoint: where the sidebar rail replaces the bottom tabs, choices
-// drop down and forms open in the right panel instead of a bottom sheet.
+// and forms open at the clicked control instead of in a bottom sheet.
 export function useIsWide(): boolean {
   return useMediaQuery("(min-width: 768px)");
 }

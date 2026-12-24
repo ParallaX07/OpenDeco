@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import "@/lib/clicked";
 import { OptionPicker } from "./OptionPicker";
 import { ChoiceRow } from "./rows";
 
@@ -37,12 +38,15 @@ const width = (wide: boolean) =>
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("OptionPicker", () => {
   it("drops down on a wide screen: picking closes it and focus returns to the row", async () => {
     width(true);
+    // jsdom lays nothing out, and an element without boxes counts as hidden.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     const onSelect = vi.fn();
     render(<Harness onSelect={onSelect} />);
     const row = screen.getByRole("button", { name: /DNS Address/ });
