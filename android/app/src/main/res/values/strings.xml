@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Deco Panel</string>
+    <string name="connect_title">Connect to your panel</string>
+    <string name="address_label">Panel address</string>
+    <string name="address_hint" translatable="false">http://192.168.68.10:47780</string>
+    <string name="connect">Connect</string>
+    <string name="error_invalid">Enter an address like http://192.168.68.10:47780</string>
+    <string name="error_public_http">Use https for an address outside your home network</string>
+    <string name="unreachable_title">Can\'t reach the panel</string>
+    <string name="unreachable_body">Check that this phone is on your home Wi-Fi and the panel is running.</string>
+    <string name="try_again">Try again</string>
+    <string name="change_address">Change address</string>
+    <string name="loading">Loading</string>
+</resources>

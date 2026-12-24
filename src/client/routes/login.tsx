@@ -42,7 +42,7 @@ function Login() {
     mutationFn: (body: Values) => api("/api/auth/login", meSchema, { method: "POST", body }),
     onSuccess: async (me) => {
       qc.setQueryData(queryKeys.auth, me);
-      await navigate({ to: "/" });
+      await navigate({ to: "/", replace: true });
     },
     // Toasts here (not the global handler) so a 429 can say when to retry.
     onError: (err) => {

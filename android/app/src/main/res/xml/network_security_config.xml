@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The panel's address is chosen at run time, so it cannot be listed here. What limits plain
+     http is PanelAddress (LAN hosts only) and the WebView's same-origin navigation check. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

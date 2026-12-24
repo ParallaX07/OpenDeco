@@ -1,0 +1,101 @@
+name: Android release
+
+# Every merge to main publishes the APK for the version named in releases/.
+# Renaming this file restarts github.run_number, which is the APK's version code:
+# phones would then refuse to install new builds over the old app.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time, and never stop one halfway through publishing.
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    # A manual run can be started from any branch; only main may publish.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z $ANDROID_KEYSTORE_BASE64 || -z $ANDROID_KEYSTORE_PASSWORD ]]; then
+            echo "::error::Signing secrets are missing. Run android/setup-signing.sh once to create them."
+            exit 1
+          fi
+
+      - name: Read the version
+        id: info
+        run: bash .github/scripts/release-info.sh >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Test, lint and build the signed APK
+        working-directory: android
+        env:
+          VERSION_NAME: ${{ steps.info.outputs.version }}
+          VERSION_CODE: ${{ github.run_number }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          (umask 077 && base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE")
+          ./gradlew testReleaseUnitTest lintRelease assembleRelease
+
+      - name: Remove the keystore
+        if: always()
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: rm -f "$ANDROID_KEYSTORE_FILE"
+
+      - name: Verify the APK signature
+        run: |
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          "$build_tools/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.info.outputs.version }}
+          NOTES: ${{ steps.info.outputs.notes }}
+        run: |
+          tag="v$VERSION"
+          apk="$RUNNER_TEMP/deco-panel-$VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          body="$RUNNER_TEMP/release-notes.md"
+          { cat "$NOTES"; printf '\n\nBuilt from %s (build %s).\n' "${GITHUB_SHA::7}" "$GITHUB_RUN_NUMBER"; } > "$body"
+
+          if found=$(gh release view "$tag" --json tagName 2>&1); then
+            # The new APK goes up before the notes claim it. --draft=false
+            # recovers a draft left behind by an interrupted first publish.
+            gh release upload "$tag" "$apk" --clobber
+            gh release edit "$tag" --notes-file "$body" --draft=false
+          elif [[ $found == *"release not found"* ]]; then
+            # One command, so the release never shows up without its APK.
+            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --title "Deco Panel $VERSION" --notes-file "$body"
+          else
+            echo "::error::Could not look up release $tag: $found"
+            exit 1
+          fi

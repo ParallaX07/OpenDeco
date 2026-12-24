@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="change_address"
+        android:shortcutShortLabel="@string/change_address">
+        <intent
+            android:action="io.github.parallax07.decopanel.CHANGE_ADDRESS"
+            android:targetClass="io.github.parallax07.decopanel.MainActivity"
+            android:targetPackage="io.github.parallax07.decopanel" />
+    </shortcut>
+</shortcuts>

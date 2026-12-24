@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:ignore="MergeRootFrame">
+
+    <FrameLayout
+        android:id="@+id/web_holder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <ProgressBar
+        android:id="@+id/spinner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:contentDescription="@string/loading"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/connect_screen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <io.github.parallax07.decopanel.NarrowColumn
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:orientation="vertical"
+                android:padding="32dp">
+
+                <TextView
+                    style="@style/Title"
+                    android:text="@string/connect_title" />
+
+                <!-- The field below keeps its example hint as well as this label. -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="32dp"
+                    android:layout_marginBottom="8dp"
+                    android:labelFor="@+id/address"
+                    android:text="@string/address_label"
+                    android:textColor="@color/ink_muted"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/address"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints=""
+                    android:background="@drawable/field"
+                    android:hint="@string/address_hint"
+                    android:imeOptions="actionGo"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:minHeight="52dp"
+                    android:paddingHorizontal="16dp"
+                    android:textColor="@color/ink"
+                    android:textColorHint="@color/ink_muted"
+                    android:textDirection="ltr"
+                    android:textSize="16sp"
+                    tools:ignore="LabelFor" />
+
+                <TextView
+                    android:id="@+id/address_error"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:textColor="@color/error"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/connect"
+                    style="@style/Button.Primary"
+                    android:layout_marginTop="24dp"
+                    android:text="@string/connect" />
+            </io.github.parallax07.decopanel.NarrowColumn>
+        </FrameLayout>
+    </ScrollView>
+
+    <ScrollView
+        android:id="@+id/error_screen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <io.github.parallax07.decopanel.NarrowColumn
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:accessibilityPaneTitle="@string/unreachable_title"
+                android:orientation="vertical"
+                android:padding="32dp">
+
+                <TextView
+                    style="@style/Title"
+                    android:text="@string/unreachable_title" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/unreachable_body"
+                    android:textColor="@color/ink"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/error_address"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:textColor="@color/ink_muted"
+                    android:textDirection="ltr"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/retry"
+                    style="@style/Button.Primary"
+                    android:layout_marginTop="32dp"
+                    android:text="@string/try_again" />
+
+                <Button
+                    android:id="@+id/change_address"
+                    style="@style/Button.Quiet"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/change_address" />
+            </io.github.parallax07.decopanel.NarrowColumn>
+        </FrameLayout>
+    </ScrollView>
+</FrameLayout>
