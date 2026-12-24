@@ -43,8 +43,8 @@ export function ReservationList(p: {
   const full = p.view.maxCount !== null && p.view.reservations.length >= p.view.maxCount;
   return (
     <section aria-label="Address reservations" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[13px] font-semibold text-ink-muted">
+      <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
+        <h2 className="text-sm font-medium text-ink-muted">
           Reservations ({p.view.reservations.length}
           {p.view.maxCount !== null ? ` of ${p.view.maxCount}` : ""})
         </h2>
@@ -58,12 +58,7 @@ export function ReservationList(p: {
           >
             {reveal ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
           </Button>
-          <Button
-            variant="secondary"
-            size="pill"
-            disabled={!p.writesOn || full || p.pending}
-            onClick={p.onAdd}
-          >
+          <Button size="pill" disabled={!p.writesOn || full || p.pending} onClick={p.onAdd}>
             <Plus aria-hidden /> Add
           </Button>
         </div>
@@ -81,9 +76,13 @@ export function ReservationList(p: {
           return (
             <Item key={r.mac} size="row">
               <ItemContent className="min-w-0 gap-0">
-                <ItemTitle className="w-full text-base">{name}</ItemTitle>
-                <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
-                  IP: {r.ip}
+                <ItemTitle className="w-full">
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                </ItemTitle>
+                <ItemDescription className="line-clamp-none break-all tabular-nums">
+                  <span className="text-ink">{r.ip}</span>
                   <br />
                   MAC: {showMac(r.mac, reveal)}
                 </ItemDescription>
@@ -113,9 +112,11 @@ export function ReservationList(p: {
           );
         })}
       </Card>
-      <p className="min-h-5 px-1 text-[13px] text-ink-muted" data-testid="reservations-note">
-        {note}
-      </p>
+      {note ? (
+        <p className="text-[13px] text-ink-muted" data-testid="reservations-note">
+          {note}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -136,8 +137,8 @@ export function ReservationsScreen() {
     (c) => !reserved.has(c.mac.toLowerCase()),
   );
   return (
-    <div className="max-w-160">
-      <SubPageBar title="Address Reservation" backTo="/more/advanced" />
+    <div>
+      <SubPageBar title="Address Reservation" backTo="/more" />
       <Freshness
         readAt={q.data?.readAt}
         stale={q.data?.stale || q.isError}
@@ -145,8 +146,16 @@ export function ReservationsScreen() {
       />
       {q.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-40 w-full rounded-2xl" />
+          <div className="flex h-14 items-center border-b border-line">
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <Card>
+            {[0, 1, 2].map((i) => (
+              <Item key={i} size="row" className="h-19">
+                <Skeleton className="h-4 w-1/2" />
+              </Item>
+            ))}
+          </Card>
         </div>
       ) : q.data ? (
         <>

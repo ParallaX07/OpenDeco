@@ -9,6 +9,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { ItemGroup } from "@/components/ui/item";
+import { groupClass } from "@/features/ipv6/rows";
+import { cn } from "cn";
 import { ClientRow } from "./ClientRow";
 
 export type SortKey = "name" | "down" | "up";
@@ -55,6 +57,7 @@ export function ClientList({
   selectedMac,
   offlineAction,
   picking,
+  entrance,
 }: {
   clients: readonly ClientView[];
   // Undefined until its own read answers.
@@ -64,6 +67,8 @@ export function ClientList({
   offlineAction?: React.ReactNode;
   // Set while picking clients for a bulk action.
   picking?: { picked: ReadonlySet<string>; toggle: (mac: string) => void };
+  // The first-arrival class for the online rows (useEntrance).
+  entrance?: string;
 }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
@@ -99,7 +104,7 @@ export function ClientList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-2">
-        <InputGroup className="h-11 min-w-0 flex-1 bg-surface">
+        <InputGroup className="min-w-0 flex-1">
           <InputGroupInput
             type="search"
             value={q}
@@ -107,7 +112,7 @@ export function ClientList({
             placeholder="Search clients"
             aria-label="Search clients"
           />
-          <InputGroupAddon className="pl-3 text-ink-muted">
+          <InputGroupAddon className="text-ink-muted">
             <Search aria-hidden />
           </InputGroupAddon>
         </InputGroup>
@@ -115,7 +120,7 @@ export function ClientList({
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
           aria-label="Sort clients"
-          className="shrink-0 [&_select]:h-11 [&_select]:bg-surface [&_select]:text-ink"
+          className="shrink-0"
         >
           {SORTS.map((s) => (
             <NativeSelectOption key={s.key} value={s.key}>
@@ -126,8 +131,10 @@ export function ClientList({
       </div>
 
       <section aria-label="Online clients">
-        <h2 className="px-1 pb-2 text-[15px] font-semibold">Online Clients ({online.length})</h2>
-        <ItemGroup className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+        <h2 className="border-b border-line pt-3 pb-2 text-sm font-medium text-ink-muted">
+          Online Clients ({online.length})
+        </h2>
+        <ItemGroup className={cn(groupClass, entrance)}>
           {online.length ? (
             online.map(row)
           ) : (
@@ -143,18 +150,19 @@ export function ClientList({
         open={showOffline}
         onOpenChange={setOfflineOpen}
       >
-        <CollapsibleTrigger className="flex min-h-12 w-full items-center justify-between rounded-2xl bg-surface px-4 text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between border-b border-line text-sm font-medium text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Offline Clients ({offline.length})
           <ChevronDown
-            className={`size-5 text-ink-muted ${showOffline ? "rotate-180" : ""}`}
+            className={cn(
+              "size-5 transition-transform duration-(--dur-move) ease-in-out",
+              showOffline && "rotate-180",
+            )}
             aria-hidden
           />
         </CollapsibleTrigger>
         {offline.length ? (
-          <CollapsibleContent>
-            <ItemGroup className="mt-2 gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
-              {offline.map(row)}
-            </ItemGroup>
+          <CollapsibleContent className="-mx-4 h-(--collapsible-panel-height) overflow-hidden px-4 transition-[height] duration-(--dur-move) ease-in-out data-ending-style:h-0 data-starting-style:h-0">
+            <ItemGroup className={groupClass}>{offline.map(row)}</ItemGroup>
             {offlineAction}
           </CollapsibleContent>
         ) : null}

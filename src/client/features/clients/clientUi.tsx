@@ -70,7 +70,7 @@ export function SignalIcon({ client }: { client: ClientView }) {
   }
   if (client.signalLevel === null) return <span className="size-5" aria-hidden />;
   const lvl = Math.min(3, Math.max(0, client.signalLevel));
-  const tone = lvl >= 3 ? "text-ok" : lvl === 2 ? "text-warn" : "text-danger";
+  const tone = lvl <= 1 ? "text-danger" : "text-ink-muted";
   return (
     <svg
       viewBox="0 0 20 20"
@@ -94,19 +94,22 @@ export function SignalIcon({ client }: { client: ClientView }) {
   );
 }
 
+// The row's speed column: download over upload, "Idle" when both are 0. The caller fixes its
+// width, so polled numbers never move anything.
 export function Speeds({ client }: { client: ClientView }) {
-  if (!client.online || client.downKBps === null) return null;
+  if (client.downKBps === null) return null;
+  if (client.downKBps === 0 && client.upKBps === 0) return <span>Idle</span>;
   return (
-    <span className="flex gap-2 text-[13px] tabular-nums">
-      <span className="text-down">↓ {formatSpeed(client.downKBps)}</span>
-      <span className="text-up">↑ {formatSpeed(client.upKBps ?? 0)}</span>
-    </span>
+    <>
+      <span className="block text-ink">↓ {formatSpeed(client.downKBps)}</span>
+      <span className="block text-ink">↑ {formatSpeed(client.upKBps ?? 0)}</span>
+    </>
   );
 }
 
 export function MeTag() {
   return (
-    <Badge variant="me" className="h-auto text-[11px]">
+    <Badge variant="me" className="h-5 shrink-0">
       Me
     </Badge>
   );

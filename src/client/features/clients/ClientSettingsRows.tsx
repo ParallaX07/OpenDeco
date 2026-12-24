@@ -30,6 +30,7 @@ import { OptionPicker, RadioList } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, SwitchRow } from "@/features/ipv6/rows";
 import { toastFirstFieldError } from "@/lib/forms";
 import { ConfirmDialog, FormDialog } from "./dialogs";
+import { priorityText } from "./priorityText";
 
 // The app's names for its own picker values.
 export const WIRE_TYPE_LABELS: Record<string, string> = {
@@ -100,7 +101,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
         name="node"
         render={({ field }) => (
           <div>
-            <h3 className="text-[13px] font-semibold text-ink-muted">Preferred Deco</h3>
+            <h3 className="text-sm font-medium text-ink-muted">Preferred Deco</h3>
             <RadioList
               label="Preferred Deco"
               value={field.value ?? AUTO}
@@ -122,7 +123,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
         name="band"
         render={({ field }) => (
           <div>
-            <h3 className="text-[13px] font-semibold text-ink-muted">Preferred band</h3>
+            <h3 className="text-sm font-medium text-ink-muted">Preferred band</h3>
             <RadioList<LinkBand | typeof AUTO>
               label="Preferred band"
               value={field.value ?? AUTO}
@@ -140,12 +141,7 @@ function LinkForm(p: { link: Link; onSubmit: (v: LinkPriorityRequest) => void })
         )}
       />
       <FormFooter>
-        <Button
-          type="submit"
-          size="pill"
-          className="w-full sm:w-auto"
-          disabled={!f.formState.isDirty}
-        >
+        <Button type="submit" size="pill" className="w-full" disabled={!f.formState.isDirty}>
           Save
         </Button>
       </FormFooter>
@@ -157,12 +153,12 @@ function ReadOnlyRow(p: { label: string; value: string; reason: string | null })
   return (
     <Item size="row" className="justify-between gap-4 text-ink-muted">
       <ItemContent className="min-w-0 gap-0">
-        <ItemTitle className="line-clamp-none text-base">{p.label}</ItemTitle>
+        <ItemTitle className="line-clamp-none">{p.label}</ItemTitle>
         {p.reason ? (
           <ItemDescription className="line-clamp-none text-[13px]">{p.reason}</ItemDescription>
         ) : null}
       </ItemContent>
-      <ItemActions className="text-sm">{p.value}</ItemActions>
+      <ItemActions className="text-[13px]">{p.value}</ItemActions>
     </Item>
   );
 }
@@ -192,7 +188,7 @@ export function ClientSettingsRows(p: {
       {mesh ? (
         <SwitchRow
           label="Mesh Technology"
-          helper={mesh.writable.reason ?? "Lets this device roam between Decos."}
+          helper={mesh.writable.reason ?? undefined}
           checked={mesh.enabled}
           disabled={off || !mesh.writable.ok}
           onChange={p.on.setMesh}
@@ -201,10 +197,7 @@ export function ClientSettingsRows(p: {
       {isolation ? (
         <SwitchRow
           label="Device Isolation"
-          helper={
-            isolation.writable.reason ??
-            "Keeps it away from your other devices while Device Isolation is on."
-          }
+          helper={isolation.writable.reason ?? undefined}
           checked={isolation.enabled}
           disabled={off || !isolation.writable.ok}
           onChange={setIsolating}
@@ -305,14 +298,6 @@ export function ClientSettingsRows(p: {
   );
 }
 
-// remain_time is seconds; -1 is Always, and 0 on a device still marked on has run out.
-export const priorityText = (p: { enabled: boolean; remainTime: number | null }) =>
-  !p.enabled || p.remainTime === 0
-    ? "Off"
-    : p.remainTime !== null && p.remainTime > 0
-      ? `${Math.ceil(p.remainTime / 60)} min left`
-      : "Always";
-
 export type PrioritySeconds = (typeof PRIORITY_CHOICES)[number]["seconds"] | null;
 
 export function PriorityRow(p: {
@@ -333,7 +318,9 @@ export function PriorityRow(p: {
       ? PRIORITY_CHOICES.map((c) => ({
           value: `${c.seconds}`,
           label: c.label,
-          ...(c.seconds !== PRIORITY_TESTED_SECONDS && { disabled: true, hint: PRIORITY_UNTESTED }),
+          ...(c.seconds === PRIORITY_TESTED_SECONDS
+            ? { hint: "Check a renamed device's name afterwards." }
+            : { disabled: true, hint: PRIORITY_UNTESTED }),
         }))
       : []),
   ];
@@ -342,36 +329,26 @@ export function PriorityRow(p: {
       {(canSet || canStop) && !p.pending ? (
         <ChoiceRow label="High Priority" value={value} onClick={() => setPicking(true)} />
       ) : (
-        <ReadOnlyRow label="High Priority" value={value} reason={writable.reason} />
+        <ReadOnlyRow
+          label="High Priority"
+          value={value}
+          reason={
+            writable.reason ?? (priority.qosReady === false ? "Turn QoS on in the Deco app." : null)
+          }
+        />
       )}
-      <Item size="row">
-        <ItemDescription className="line-clamp-none text-[13px]">
-          The panel can set only 1 hour. If you renamed this device, check its name afterwards.
-        </ItemDescription>
-      </Item>
-      {/* Always there, so the card keeps its height whether QoS is ready or not. */}
-      <Item size="row" className="justify-between gap-4">
-        <ItemContent className="min-w-0 gap-0">
-          <ItemDescription className="line-clamp-none text-[13px]">
-            High Priority works only with QoS on and a bandwidth set.{" "}
-            {priority.qosReady === false
-              ? "Turn QoS on in the Deco app."
-              : priority.qosReady
-                ? "QoS is ready on this Deco."
-                : "Check that QoS is on."}
-          </ItemDescription>
-        </ItemContent>
-        <ItemActions>
+      {priority.qosReady === true ? null : (
+        <Item size="row" className="min-h-11 justify-end py-0">
           <Button
-            variant="secondary"
-            size="pill"
+            variant="link"
+            className="h-11 px-0"
             nativeButton={false}
             render={<RouterLink to="/more/qos" />}
           >
             Open QoS
           </Button>
-        </ItemActions>
-      </Item>
+        </Item>
+      )}
 
       <OptionPicker
         open={picking}
@@ -396,19 +373,18 @@ export function RemoveClientCard(p: {
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card className="min-h-19 justify-center">
+    <Card>
       <Item size="row" className="justify-between gap-4">
         <ItemContent className="min-w-0 gap-0">
-          <ItemTitle className="line-clamp-none text-base">Remove offline device</ItemTitle>
-          <ItemDescription className="line-clamp-none text-[13px] text-ink-muted">
+          <ItemTitle className="line-clamp-none">Remove offline device</ItemTitle>
+          <ItemDescription className="line-clamp-none">
             {p.remove.reason ?? "Takes it off the Deco's list. This can't be undone."}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
           <Button
-            variant="outline"
-            size="pill"
-            className="text-danger"
+            variant="destructive"
+            className="h-11"
             disabled={!p.writesOn || !p.remove.ok || p.pending}
             onClick={() => setOpen(true)}
           >

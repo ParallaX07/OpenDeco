@@ -62,10 +62,7 @@ export function IsolationView(p: {
       <Card>
         <SwitchRow
           label="Device Isolation"
-          helper={
-            state.reason ??
-            "Devices on the list keep internet access but can't reach other devices at home."
-          }
+          helper={state.reason ?? undefined}
           checked={view.enabled}
           disabled={!p.writesOn || !state.ok || p.pending}
           onChange={setNext}
@@ -77,16 +74,20 @@ export function IsolationView(p: {
           view.devices.map((d) => (
             <Item key={d.mac} size="row" className="justify-between gap-4">
               <ItemContent className="min-w-0 gap-0">
-                <ItemTitle className="text-base">{d.name}</ItemTitle>
-                <ItemDescription className="text-[13px] text-ink-muted">
+                <ItemTitle>
+                  <span className="truncate" title={d.name}>
+                    {d.name}
+                  </span>
+                </ItemTitle>
+                <ItemDescription>
                   {d.removeReason ?? (d.online ? "Online" : "Offline")}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   type="button"
-                  variant="outline"
-                  size="pill"
+                  variant="secondary"
+                  className="h-11"
                   aria-label={`Remove ${d.name}`}
                   disabled={!p.writesOn || !view.enabled || !!d.removeReason || p.pending}
                   onClick={() => p.onRemove(d.mac)}
@@ -98,17 +99,17 @@ export function IsolationView(p: {
           ))
         ) : (
           <Item size="row">
-            <ItemDescription className="text-sm text-ink-muted">
-              No device is on the list. Add one from its page under Clients.
+            <ItemDescription className="line-clamp-none">
+              No device is on the list. Add one from Clients.
             </ItemDescription>
           </Item>
         )}
       </Card>
-      <p className="min-h-10 px-1 text-[13px] text-ink-muted">
-        {listed && !view.enabled
-          ? "These do nothing while the switch is off. The panel can't remove them now: clear the list in the Deco app."
-          : null}
-      </p>
+      {listed && !view.enabled ? (
+        <p className="text-[13px] text-ink-muted">
+          Off, so these do nothing. To remove them, clear the list in the Deco app.
+        </p>
+      ) : null}
       <ConfirmDialog
         open={next !== null}
         onOpenChange={(open) => !open && setNext(null)}
@@ -155,7 +156,7 @@ export function IsolationCard() {
         refreshing={data?.refreshing && !isError}
       />
       {isPending ? (
-        <Skeleton className="h-20 w-full rounded-2xl" />
+        <Skeleton className="h-14 w-full" />
       ) : data ? (
         <IsolationView
           view={data}
@@ -178,18 +179,20 @@ export function ClearAllView(p: {
   const [open, setOpen] = useState(false);
   const { count, writable } = p.clearAll;
   return (
-    <div className="flex flex-col gap-1 pt-2">
+    <div className="flex flex-col gap-1 pt-4">
       <Button
         type="button"
-        variant="outline"
+        variant="destructive"
         size="pill"
-        className="w-full text-danger"
+        className="w-full"
         disabled={!p.writesOn || !writable.ok || p.pending}
         onClick={() => setOpen(true)}
       >
         Clear All
       </Button>
-      <p className="min-h-5 px-1 text-center text-[13px] text-ink-muted">{writable.reason}</p>
+      {writable.reason ? (
+        <p className="text-center text-[13px] text-ink-muted">{writable.reason}</p>
+      ) : null}
       <TypedConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -216,7 +219,7 @@ export function ClearAll() {
   const writesOn = useWritesOn("clients");
   const { data, isPending } = useClearAll();
   const clear = useClearOffline();
-  if (isPending) return <Skeleton className="mt-2 h-17 w-full rounded-2xl" />;
+  if (isPending) return <Skeleton className="mt-4 h-12 w-full" />;
   if (!data) return null;
   return (
     <ClearAllView

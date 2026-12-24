@@ -1,7 +1,9 @@
-// The phone's client detail: a bottom sheet over the list.
+// The client detail over the list: a bottom sheet on phones, the right panel up to lg.
 import type { ClientView } from "@shared/schemas/clients";
 import { Freshness } from "@/components/Freshness";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useIsWide } from "@/hooks/useIsDesktop";
 import { ClientDetail } from "./ClientDetail";
 
 export type ClientSheetProps = {
@@ -15,12 +17,25 @@ export type ClientSheetProps = {
 };
 
 export function ClientSheet(p: ClientSheetProps) {
-  return (
+  const wide = useIsWide();
+  const body = (
+    <>
+      <Freshness readAt={p.readAt} stale={p.stale} refreshing={p.refreshing} />
+      {p.client ? <ClientDetail key={p.client.mac} client={p.client} /> : null}
+    </>
+  );
+  return wide ? (
+    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
+      <DialogContent>
+        <DialogTitle className="sr-only">Client detail</DialogTitle>
+        {body}
+      </DialogContent>
+    </Dialog>
+  ) : (
     <Sheet open={p.open} onOpenChange={p.onOpenChange}>
       <SheetContent>
         <SheetTitle className="sr-only">Client detail</SheetTitle>
-        <Freshness readAt={p.readAt} stale={p.stale} refreshing={p.refreshing} />
-        {p.client ? <ClientDetail key={p.client.mac} client={p.client} /> : null}
+        {body}
       </SheetContent>
     </Sheet>
   );

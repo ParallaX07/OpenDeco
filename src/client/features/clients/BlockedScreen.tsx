@@ -11,7 +11,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -31,8 +30,8 @@ export function BlockedList(p: {
   const [reveal, setReveal] = useState(false);
   return (
     <section aria-label="Blocked clients" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-[13px] font-semibold text-ink-muted">
+      <div className="flex items-center justify-between border-b border-line pb-2">
+        <h2 className="text-sm font-medium text-ink-muted">
           Blocked devices ({p.view.clients.length}
           {p.view.maxCount !== null ? ` of ${p.view.maxCount}` : ""})
         </h2>
@@ -57,19 +56,23 @@ export function BlockedList(p: {
           const name = c.meta?.alias || c.name || "Unknown device";
           return (
             <Item key={c.mac} size="row">
-              <ItemMedia variant="circle" className="bg-brand-tonal text-brand-ink">
+              <ItemMedia variant="icon">
                 <TypeIcon type={c.type} />
               </ItemMedia>
               <ItemContent className="min-w-0 gap-0">
-                <ItemTitle className="w-full text-base">{name}</ItemTitle>
-                <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
+                <ItemTitle className="w-full">
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                </ItemTitle>
+                <ItemDescription className="line-clamp-none break-all tabular-nums">
                   MAC: {showMac(c.mac, reveal)}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   variant="secondary"
-                  size="pill"
+                  className="h-11"
                   disabled={!p.writesOn || p.pending}
                   aria-label={`Unblock ${name}`}
                   onClick={() => p.onUnblock(c.mac)}
@@ -90,7 +93,7 @@ export function BlockedScreen() {
   const writesOn = useWritesOn("clients");
   const unblock = useUnblock();
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Block List" />
       <Freshness
         readAt={q.data?.readAt}
@@ -98,16 +101,18 @@ export function BlockedScreen() {
         refreshing={q.data?.refreshing && !q.isError}
       />
       {q.isPending ? (
-        <ItemGroup
-          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-          aria-busy="true"
-        >
-          {[0, 1, 2].map((i) => (
-            <Item key={i} size="row">
-              <Skeleton className="h-4 w-1/2" />
-            </Item>
-          ))}
-        </ItemGroup>
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <div className="flex h-13 items-center border-b border-line">
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <Card>
+            {[0, 1, 2].map((i) => (
+              <Item key={i} size="row" className="h-[3.625rem]">
+                <Skeleton className="h-4 w-1/2" />
+              </Item>
+            ))}
+          </Card>
+        </div>
       ) : q.data ? (
         <BlockedList
           view={q.data}

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeClient } from "@/test/fixtures";
 import { ClientActionsView, type ClientActionHandlers } from "./ClientActions";
-import { priorityText } from "./ClientSettingsRows";
+import { priorityText } from "./priorityText";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, ...p }: { to: string }) => <a href={to} {...(p as object)} />,
@@ -126,7 +126,7 @@ describe("ClientActionsView", () => {
   it("explains the QoS prerequisite for High Priority and links to QoS", () => {
     view(detail(), handlers());
     expect(screen.getByTestId("client-actions").textContent).toContain(
-      "works only with QoS on and a bandwidth set",
+      "Turn QoS on and set its bandwidth first",
     );
     expect(btn("Open QoS")).toBeTruthy();
   });

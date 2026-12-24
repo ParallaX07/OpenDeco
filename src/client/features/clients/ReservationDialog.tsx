@@ -53,7 +53,7 @@ function ReservationFormBody(p: {
             <FieldLabel htmlFor="res-client">Device</FieldLabel>
             <NativeSelect
               id="res-client"
-              className="w-full [&_select]:h-11"
+              className="w-full"
               value={pick}
               onChange={(e) => {
                 const mac = e.target.value;
@@ -77,7 +77,6 @@ function ReservationFormBody(p: {
             <FieldLabel htmlFor="res-mac">MAC address</FieldLabel>
             <Input
               id="res-mac"
-              className="h-11"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
@@ -90,7 +89,6 @@ function ReservationFormBody(p: {
           <FieldLabel htmlFor="res-ip">Reserved IP address</FieldLabel>
           <Input
             id="res-ip"
-            className="h-11"
             inputMode="decimal"
             autoComplete="off"
             spellCheck={false}
@@ -98,12 +96,14 @@ function ReservationFormBody(p: {
             {...f.register("ip")}
           />
         </Field>
-        <p className="min-h-5 text-[13px] text-ink-muted">
-          {p.lan ? `The home network is ${p.lan.ip} / ${p.lan.mask}.` : ""}
-        </p>
+        {p.lan ? (
+          <p className="text-[13px] text-ink-muted tabular-nums">
+            Home network: {p.lan.ip} / {p.lan.mask}
+          </p>
+        ) : null}
       </FieldGroup>
       <FormFooter>
-        <Button type="submit" size="pill" className="w-full sm:w-auto" disabled={p.pending}>
+        <Button type="submit" size="pill" className="w-full" disabled={p.pending}>
           {t.kind === "edit" ? "Save" : "Reserve"}
         </Button>
       </FormFooter>
@@ -127,7 +127,6 @@ export function ReservationDialog(p: {
       open={t !== null}
       onOpenChange={(o) => !o && p.onClose()}
       title={t?.kind === "edit" ? "Edit reservation" : "Add a reservation"}
-      description="The router always gives this device the same IP address."
     >
       {t ? (
         <ReservationFormBody

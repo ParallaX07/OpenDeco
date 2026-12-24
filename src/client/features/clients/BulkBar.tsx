@@ -28,8 +28,7 @@ const reserveForm = z.object({ items: z.array(bulkReserveItemSchema) });
 const rowError = (errors: FieldErrors<{ items: { mac: string }[] }>) =>
   toastFirstFieldError((errors.items?.find?.(Boolean) ?? {}) as FieldErrors);
 
-const oneAtATime = (n: number) =>
-  `Sent one at a time, ${estimate(n)} in all. It stops at the first failure and tells you which clients were done.`;
+const oneAtATime = (n: number) => `One at a time, ${estimate(n)}. Stops at the first failure.`;
 
 function LeftOut(p: { skipped: { client: ClientView; why: string }[] }) {
   if (p.skipped.length === 0) return null;
@@ -41,7 +40,7 @@ function LeftOut(p: { skipped: { client: ClientView; why: string }[] }) {
 }
 
 const Rows = ({ children }: { children: React.ReactNode }) => (
-  <div className="max-h-[45dvh] overflow-y-auto px-1 py-1">
+  <div className="max-md:max-h-[45dvh] overflow-y-auto px-1 py-1">
     <FieldGroup className="gap-3">{children}</FieldGroup>
   </div>
 );
@@ -67,24 +66,17 @@ export function RenameRows(p: {
         p.onSubmit(changed);
       }, rowError)}
     >
-      <p className="text-[13px] text-ink-muted">
-        Only the names you change are sent. {oneAtATime(p.clients.length)}
-      </p>
+      <p className="text-[13px] text-ink-muted">{oneAtATime(p.clients.length)}</p>
       <Rows>
         {p.clients.map((c, i) => (
           <Field key={c.mac}>
             <FieldLabel htmlFor={`bulk-name-${i}`}>{c.name}</FieldLabel>
-            <Input
-              id={`bulk-name-${i}`}
-              className="h-11"
-              autoComplete="off"
-              {...f.register(`items.${i}.name`)}
-            />
+            <Input id={`bulk-name-${i}`} autoComplete="off" {...f.register(`items.${i}.name`)} />
           </Field>
         ))}
       </Rows>
       <FormFooter>
-        <Button type="submit" size="pill" className="w-full sm:w-auto">
+        <Button type="submit" size="pill" className="w-full">
           Rename
         </Button>
       </FormFooter>
@@ -106,16 +98,14 @@ export function ReserveRows(p: {
       className="flex flex-col gap-3"
       onSubmit={f.handleSubmit((v) => p.onSubmit(v.items), rowError)}
     >
-      <p className="text-[13px] text-ink-muted">
-        Each starts at the address the client has now. {oneAtATime(p.clients.length)}
-      </p>
+      <p className="text-[13px] text-ink-muted">{oneAtATime(p.clients.length)}</p>
       <Rows>
         {p.clients.map((c, i) => (
           <Field key={c.mac}>
             <FieldLabel htmlFor={`bulk-ip-${i}`}>{c.name}</FieldLabel>
             <Input
               id={`bulk-ip-${i}`}
-              className="h-11 tabular-nums"
+              className="tabular-nums"
               inputMode="decimal"
               autoComplete="off"
               spellCheck={false}
@@ -126,7 +116,7 @@ export function ReserveRows(p: {
         ))}
       </Rows>
       <FormFooter>
-        <Button type="submit" size="pill" className="w-full sm:w-auto">
+        <Button type="submit" size="pill" className="w-full">
           Reserve {p.clients.length}
         </Button>
       </FormFooter>
@@ -184,24 +174,17 @@ export function BulkBar(p: { picked: readonly ClientView[]; onDone: () => void }
     <div
       role="group"
       aria-label="Bulk actions"
-      className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 rounded-2xl border border-line bg-surface p-3 shadow-lg md:bottom-4"
+      className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col gap-2 border-t border-line bg-raised px-4 py-3 md:bottom-0"
     >
       <p className="flex justify-between gap-2 text-[13px] text-ink-muted">
-        <span className="font-semibold text-ink tabular-nums">{p.picked.length} selected</span>
+        <span className="font-[550] text-ink tabular-nums">{p.picked.length} selected</span>
         <span className="truncate">{note}</span>
       </p>
-      <div className="grid grid-cols-3 gap-2">
-        <Button
-          size="pill"
-          className="bg-danger text-brand-fg hover:bg-danger/90"
-          disabled={nothing || !clientsOn}
-          onClick={() => setOpen("block")}
-        >
-          Block
-        </Button>
+      <div className="flex gap-2">
         <Button
           size="pill"
           variant="secondary"
+          className="flex-1 px-2"
           disabled={nothing || !clientsOn}
           onClick={() => setOpen("rename")}
         >
@@ -210,10 +193,21 @@ export function BulkBar(p: { picked: readonly ClientView[]; onDone: () => void }
         <Button
           size="pill"
           variant="secondary"
+          className="flex-1 px-2"
           disabled={nothing || !reservationsOn}
           onClick={() => setOpen("reserve")}
         >
           Reserve IP
+        </Button>
+        {/* Apart from the others: it cuts devices off. */}
+        <Button
+          size="pill"
+          variant="destructive"
+          className="ml-4"
+          disabled={nothing || !clientsOn}
+          onClick={() => setOpen("block")}
+        >
+          Block
         </Button>
       </div>
 

@@ -1,16 +1,15 @@
 import type { OverviewNodesView } from "@shared/schemas/overview";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
-import { Cable, Globe, Wifi } from "lucide-react";
+import { Globe } from "lucide-react";
 
 // Our own simple drawing of a round mesh unit: a disc with a soft ring and a
 // status dot. Not TP-Link artwork.
 function Unit({ online }: { online: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className="size-12 sm:size-16" aria-hidden>
-      <circle cx="32" cy="32" r="30" className="fill-brand-tonal stroke-line" strokeWidth="1.5" />
-      <circle cx="32" cy="32" r="21" className="fill-surface stroke-line" strokeWidth="1.5" />
-      <circle cx="32" cy="32" r="4" className={online ? "fill-ok" : "fill-danger"} />
+    <svg viewBox="0 0 48 48" className="size-12" aria-hidden>
+      <circle cx="24" cy="24" r="23" className="fill-none stroke-ink" strokeWidth="1" />
+      <circle cx="24" cy="24" r="4" className={online ? "fill-ok" : "fill-danger"} />
     </svg>
   );
 }
@@ -39,18 +38,18 @@ function NodeCard({ node }: { node: TopologyNode }) {
         <Unit online={node.online} />
         {node.clientCount === undefined ? null : (
           <Badge
-            className="absolute -top-1 -right-1 h-auto min-w-5 px-1 text-[11px] font-semibold tabular-nums"
+            className="absolute -top-1 -right-2 h-5.5 min-w-5.5 border-ink px-1 text-xs font-semibold tabular-nums"
             aria-label={`${node.clientCount} clients`}
           >
             {node.clientCount}
           </Badge>
         )}
       </div>
-      <span className="line-clamp-2 w-full text-[11px] leading-tight font-medium break-words sm:text-[13px]">
+      <span className="line-clamp-2 w-full text-[13px] leading-tight font-[550] break-words">
         {node.name}
       </span>
       {node.role === "main" ? (
-        <Badge variant="main" className="h-auto text-[11px]">
+        <Badge variant="main" className="h-auto">
           Main
         </Badge>
       ) : null}
@@ -61,24 +60,22 @@ function NodeCard({ node }: { node: TopologyNode }) {
 function Internet() {
   return (
     <div className="flex min-w-0 flex-col items-center gap-1 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-surface-2 text-brand-ink sm:size-16">
-        <Globe className="size-6 sm:size-8" aria-hidden />
+      <span className="grid size-12 place-items-center">
+        <Globe className="size-7" aria-hidden />
       </span>
-      <span className="text-[12px] font-medium sm:text-[13px]">Internet</span>
+      <span className="text-[13px] font-[550]">Internet</span>
     </div>
   );
 }
 
 // A link segment: the line is centred on the units (their middle), the
 // backhaul label sits centred under it.
-function LinkLine({ label, icon }: { label?: string; icon?: "wired" | "wireless" }) {
-  const Icon = icon === "wired" ? Cable : Wifi;
+function LinkLine({ label }: { label?: string }) {
   return (
-    <div className="relative flex h-12 min-w-0 items-center sm:h-16">
-      <div className="h-px w-full bg-line" />
+    <div className="relative flex h-12 min-w-0 items-center">
+      <div className="h-px w-full bg-ink-muted" />
       {label ? (
-        <span className="absolute top-[calc(50%+4px)] left-1/2 flex -translate-x-1/2 items-center gap-0.5 text-[10px] whitespace-nowrap text-ink-muted sm:text-[11px]">
-          <Icon className="hidden size-3 sm:block" aria-hidden />
+        <span className="absolute top-[calc(50%+4px)] left-1/2 -translate-x-1/2 text-xs whitespace-nowrap text-ink-muted">
           {label}
         </span>
       ) : null}
@@ -86,8 +83,7 @@ function LinkLine({ label, icon }: { label?: string; icon?: "wired" | "wireless"
   );
 }
 
-const COLS =
-  "grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_4.5rem] sm:grid-cols-[6rem_minmax(0,1fr)_6rem_minmax(0,1fr)_6rem]";
+const COLS = "grid-cols-[4.5rem_minmax(0,1fr)_4.5rem_minmax(0,1fr)_4.5rem]";
 
 // Internet -> main -> satellite in one row of equal link segments. Several
 // satellites wrap onto a row below the main node.
@@ -103,10 +99,7 @@ export function Topology({ nodes }: { nodes: readonly TopologyNode[] }) {
         {main ? <NodeCard node={main} /> : <div />}
         {one ? (
           <>
-            <LinkLine
-              label={backhaulLabel(one)}
-              icon={one.backhaul?.type === "wired" ? "wired" : "wireless"}
-            />
+            <LinkLine label={backhaulLabel(one)} />
             <NodeCard node={one} />
           </>
         ) : null}
@@ -116,14 +109,7 @@ export function Topology({ nodes }: { nodes: readonly TopologyNode[] }) {
           {sats.map((s) => (
             <div key={s.id} className="flex w-24 flex-col items-center gap-1">
               <NodeCard node={s} />
-              <span className="flex items-center gap-0.5 text-[11px] text-ink-muted">
-                {s.backhaul?.type === "wired" ? (
-                  <Cable className="size-3" aria-hidden />
-                ) : (
-                  <Wifi className="size-3" aria-hidden />
-                )}
-                {backhaulLabel(s)}
-              </span>
+              <span className="text-xs text-ink-muted">{backhaulLabel(s)}</span>
             </div>
           ))}
         </div>
