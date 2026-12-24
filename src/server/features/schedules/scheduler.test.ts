@@ -15,6 +15,15 @@ import { createScheduler } from "./scheduler.ts";
 import { WRITE_APPLIERS } from "../../deco/fake/index.ts";
 import { testDeco } from "../../testing/scheduleDeco.ts";
 
+// The wiring asks the OS which device the panel runs on, and refuses a block when that is not
+// on the Deco's LAN: give it an address there, whatever network the tests run on.
+vi.mock("node:os", async (original) => ({
+  ...(await original<typeof import("node:os")>()),
+  networkInterfaces: () => ({
+    eth0: [{ address: HOST_IP, family: "IPv4", internal: false, mac: "02:00:00:00:00:09" }],
+  }),
+}));
+
 const PHONE = "MAC-00000014";
 const HOST_IP = "192.168.68.2";
 const ALL = [0, 1, 2, 3, 4, 5, 6];
@@ -438,13 +447,11 @@ describe("scheduler", () => {
     const s = add("block", { target: PHONE, nextRunAt: Date.now() });
     const wiring = await createWiring(env, t.db);
     try {
-      for (let i = 0; i < 400 && last(s.id)?.status !== "done"; i++) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      expect(last(s.id)).toMatchObject({ status: "done" });
+      await vi.waitFor(() => expect(last(s.id)?.finishedAt).toEqual(expect.any(Number)), 10_000);
+      expect(last(s.id)).toMatchObject({ status: "done", detail: null });
       await wiring.gate.settled();
     } finally {
       await wiring.close();
     }
-  });
+  }, 20_000);
 });

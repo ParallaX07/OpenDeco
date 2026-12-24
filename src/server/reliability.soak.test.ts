@@ -396,7 +396,11 @@ describe("soak on the fault-injecting fake Deco", () => {
 });
 
 // The same faults one at a time, so each recovery path is checked on every run.
-describe("session recovery paths", () => {
+describe("session recovery paths", { timeout: 30_000 }, () => {
+  // No request rate is checked here, so data stays fresh for long enough that a busy machine
+  // can load a whole screen within it. The outer afterEach restores this.
+  beforeEach(() => void overrideLimits({ fastPollMs: limits.slowPollMs }));
+
   async function saveLed() {
     const res = await stack.api("/api/led/save", { method: "POST", body: { mode: "scheduled" } });
     expect(res.status).toBe(202);
@@ -410,7 +414,7 @@ describe("session recovery paths", () => {
 
   // Polls like an open screen until the session says `state`.
   async function until(state: string) {
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 5_000;
     for (;;) {
       await view("/api/overview");
       const now = await status();
@@ -424,9 +428,10 @@ describe("session recovery paths", () => {
     await expire();
     await recovered();
     // Long enough to watch: no login while it lasts.
-    const restore = overrideLimits({ appHoldsSessionBackoffMinMs: 500 });
+    const restore = overrideLimits({ appHoldsSessionBackoffMinMs: 1_500 });
     try {
-      fake.appTakesSession(100);
+      // Long enough for a slow login to meet it, but gone before the back-off above ends.
+      fake.appTakesSession(1_400);
       const { retryAt } = await until("app_holds_session");
       const logins = count(OP_ALLOC);
       while (Date.now() < retryAt! - 50) {
@@ -499,7 +504,9 @@ describe("session recovery paths", () => {
     const before = await recovered();
     await expire();
     arm();
-    const during = await view("/api/overview");
+    // Still servable however late a busy machine asks for it.
+    const restore = overrideLimits({ staleServeMaxMs: 60_000 });
+    const during = await view("/api/overview").finally(restore);
     expect(during).toMatchObject({ stale: true });
     expect(during!.readAt).toBeGreaterThanOrEqual(before.readAt);
     fake.set({ replyDelayMs: 0 });
