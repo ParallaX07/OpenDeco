@@ -60,11 +60,7 @@ function RuleForm(p: {
         </Field>
         <Field>
           <FieldLabel htmlFor="pf-protocol">Protocol</FieldLabel>
-          <NativeSelect
-            id="pf-protocol"
-            className="w-full [&_select]:h-11"
-            {...f.register("protocol")}
-          >
+          <NativeSelect id="pf-protocol" className="w-full" {...f.register("protocol")}>
             {PF_PROTOCOLS.map((x) => (
               <NativeSelectOption key={x} value={x}>
                 {PF_PROTOCOL_LABELS[x]}
@@ -76,7 +72,6 @@ function RuleForm(p: {
           <FieldLabel htmlFor="pf-ext">External port</FieldLabel>
           <Input
             id="pf-ext"
-            className="h-11"
             inputMode="numeric"
             autoComplete="off"
             placeholder="8080 or 8000-8010"
@@ -87,31 +82,31 @@ function RuleForm(p: {
           <FieldLabel htmlFor="pf-ip">Internal IP address</FieldLabel>
           <Input
             id="pf-ip"
-            className="h-11"
             inputMode="decimal"
             autoComplete="off"
             spellCheck={false}
             placeholder="192.168.68.50"
             {...f.register("internalIp")}
           />
+          {p.lan && (
+            <FieldDescription>
+              Home network: {p.lan.ip} / {p.lan.mask}
+            </FieldDescription>
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor="pf-int">Internal port</FieldLabel>
           <Input
             id="pf-int"
-            className="h-11"
             inputMode="numeric"
             autoComplete="off"
             placeholder="Same as external"
             {...f.register("internalPort")}
           />
-          <FieldDescription className="min-h-5">
-            {p.lan ? `The home network is ${p.lan.ip} / ${p.lan.mask}.` : ""}
-          </FieldDescription>
         </Field>
       </FieldGroup>
       <FormFooter>
-        <Button type="submit" size="pill" className="w-full sm:w-auto" disabled={p.pending}>
+        <Button type="submit" size="pill" className="w-full" disabled={p.pending}>
           {r ? "Save" : "Add"}
         </Button>
       </FormFooter>
@@ -130,8 +125,8 @@ export function RuleList(p: {
   const full = p.view.rules.length >= p.view.maxCount;
   return (
     <section aria-label="Port forwarding rules" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[13px] font-semibold text-ink-muted">
+      <div className="flex items-end justify-between gap-2">
+        <h2 className="pb-3 text-sm font-medium text-ink-muted">
           Rules ({p.view.rules.length} of {p.view.maxCount})
         </h2>
         <Button
@@ -145,7 +140,7 @@ export function RuleList(p: {
       </div>
       <Card>
         {p.view.rules.length === 0 && (
-          <Empty>
+          <Empty className="items-start px-4 py-3 text-left">
             <EmptyDescription>No port forwarding rules.</EmptyDescription>
           </Empty>
         )}
@@ -155,13 +150,17 @@ export function RuleList(p: {
           return (
             <Item key={r.id} size="row">
               <ItemContent className="min-w-0 gap-0">
-                <ItemTitle className="w-full text-base">{name}</ItemTitle>
+                <ItemTitle className="w-full">
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                </ItemTitle>
                 <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
                   {(PF_PROTOCOL_LABELS as Record<string, string>)[r.protocol] ?? r.protocol} port{" "}
                   {r.externalPort} to {r.internalIp}:{r.internalPort}
                 </ItemDescription>
               </ItemContent>
-              <ItemActions>
+              <ItemActions className="gap-3">
                 <Button
                   variant="ghost"
                   size="icon-touch"
@@ -199,7 +198,7 @@ export function PortForwardingScreen() {
   const [removing, setRemoving] = useState<Rule | null>(null);
   const pending = add.isPending || edit.isPending || remove.isPending;
   return (
-    <Shell title="Port Forwarding" area="nat" q={q} backTo="/more/nat-forwarding">
+    <Shell title="Port Forwarding" area="nat" q={q} backTo="/more/advanced">
       {(writesOn) =>
         q.data ? (
           <>

@@ -1,87 +1,69 @@
 import { wanAutoRevertNote } from "@shared/cadence";
 import { IPV4_CONFIRM, IPV4_TYPE_LABELS, type Ipv4View } from "@shared/schemas/ipv4";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Info } from "lucide-react";
+import { cn } from "cn";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Item, ItemActions, ItemTitle } from "@/components/ui/item";
 import { WritesOffNote } from "@/components/WritesOffNote";
+import { useOverviewInternet } from "@/hooks/useNetwork";
 import { useStatus } from "@/hooks/useStatus";
+import { useEntrance } from "@/lib/useEntrance";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "@/features/ipv6/rows";
+import { ConnectionHero } from "./ConnectionHero";
 import { InternetTabs } from "./InternetTabs";
+import { RowSkeletons } from "./RowSkeletons";
 import { useIpv4, useSaveIpv4 } from "./useWan";
-
-function Skeletons() {
-  return (
-    <div className="flex flex-col gap-3" aria-busy="true">
-      {[3, 6].map((rows, i) => (
-        <ItemGroup
-          key={i}
-          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-        >
-          {Array.from({ length: rows }, (_, j) => (
-            <Item key={j} size="row">
-              <Skeleton className="h-4 w-1/2" />
-            </Item>
-          ))}
-        </ItemGroup>
-      ))}
-    </div>
-  );
-}
+import { ViewOnlyNote } from "./ViewOnlyNote";
 
 function Body({ view, writesOn }: { view: Ipv4View; writesOn: boolean }) {
   const save = useSaveIpv4(view);
   const [pendingPing, setPendingPing] = useState<boolean | null>(null);
   const s = view.status;
+  const internet = useOverviewInternet();
   return (
     <>
+      <ConnectionHero
+        state={internet.data?.internet.status}
+        address={s.ip}
+        detail={
+          s.connectionType ? (IPV4_TYPE_LABELS[s.connectionType] ?? s.connectionType) : undefined
+        }
+      />
       <WritesOffNote area="wan" show={!writesOn} />
       {writesOn && !view.writable.ping.ok && (
-        <Alert className="rounded-xl border-0 bg-surface-2" data-testid="ipv4-unwritable">
-          <Info aria-hidden />
-          <AlertDescription>
-            {view.writable.ping.reason}. The panel will refuse these changes.
-          </AlertDescription>
-        </Alert>
+        <ViewOnlyNote testId="ipv4-unwritable">
+          Read-only. {view.writable.ping.reason}.
+        </ViewOnlyNote>
       )}
       <Card>
         <SwitchRow
           label="Ignore Ping from WAN"
-          helper="The Deco does not answer pings from the internet."
           checked={view.ignorePing ?? false}
           onChange={setPendingPing}
           disabled={!writesOn || view.ignorePing === null || save.isPending}
         />
+        <Item
+          size="row"
+          render={<Link to="/more/internet-ipv4-settings" />}
+          className="justify-between gap-4"
+        >
+          <ItemTitle className="line-clamp-none">Internet Settings</ItemTitle>
+          <ItemActions className="text-ink-muted">
+            <ChevronRight className="size-5" aria-hidden />
+          </ItemActions>
+        </Item>
       </Card>
       <SectionLabel>Internet Connection</SectionLabel>
       <Card>
-        <InfoRow
-          label="Internet Connection Type"
-          value={s.connectionType ? (IPV4_TYPE_LABELS[s.connectionType] ?? s.connectionType) : null}
-        />
-        <InfoRow label="IP Address" value={s.ip} />
         <InfoRow label="Subnet Mask" value={s.mask} />
         <InfoRow label="Default Gateway" value={s.gateway} />
         <InfoRow label="Primary DNS" value={s.dns1} />
         <InfoRow label="Secondary DNS" value={s.dns2} />
-      </Card>
-      <Card>
-        <Item
-          size="row"
-          render={<Link to="/more/internet-ipv4-settings" />}
-          className="justify-between gap-4 hover:bg-surface-2"
-        >
-          <ItemTitle className="line-clamp-none text-base">Internet Settings</ItemTitle>
-          <ItemActions className="gap-1 text-ink-muted">
-            <ChevronRight className="size-5" aria-hidden />
-          </ItemActions>
-        </Item>
       </Card>
       <TypedConfirmDialog
         open={pendingPing !== null}
@@ -104,8 +86,9 @@ export function Ipv4Screen() {
   const { data: status } = useStatus();
   const writesOn = status?.writes.includes("wan") ?? false;
   const q = useIpv4();
+  const entrance = useEntrance(!!q.data);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Internet Connection" backTo="/more/internet-connection" />
       <Freshness
         readAt={q.data?.readAt}
@@ -115,9 +98,11 @@ export function Ipv4Screen() {
       <div className="flex flex-col gap-3">
         <InternetTabs active="ipv4" />
         {q.isPending ? (
-          <Skeletons />
+          <RowSkeletons groups={[2, 2, 4]} />
         ) : q.data ? (
-          <Body view={q.data} writesOn={writesOn} />
+          <div className={cn("flex flex-col gap-3", entrance)}>
+            <Body view={q.data} writesOn={writesOn} />
+          </div>
         ) : (
           <Unavailable error={q.error} />
         )}

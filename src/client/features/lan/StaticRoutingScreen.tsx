@@ -57,23 +57,22 @@ function RouteForm(p: {
             <FieldLabel htmlFor={`rt-${x.name}`}>{x.label}</FieldLabel>
             <Input
               id={`rt-${x.name}`}
-              className="h-11"
               autoComplete="off"
               spellCheck={false}
               inputMode={x.name === "name" ? "text" : "decimal"}
               placeholder={x.placeholder}
               {...f.register(x.name)}
             />
-            {i === FIELDS.length - 1 && (
-              <FieldDescription className="min-h-5">
-                {p.lan ? `The gateway must be on your network (${p.lan.ip} / ${p.lan.mask}).` : ""}
+            {i === FIELDS.length - 1 && p.lan && (
+              <FieldDescription>
+                Must be on {p.lan.ip} / {p.lan.mask}
               </FieldDescription>
             )}
           </Field>
         ))}
       </FieldGroup>
       <FormFooter>
-        <Button type="submit" size="pill" className="w-full sm:w-auto" disabled={p.pending}>
+        <Button type="submit" size="pill" className="w-full" disabled={p.pending}>
           {r ? "Save" : "Add"}
         </Button>
       </FormFooter>
@@ -92,8 +91,8 @@ export function RouteList(p: {
   const full = p.view.maxCount !== null && p.view.routes.length >= p.view.maxCount;
   return (
     <section aria-label="Static routes" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <h2 className="text-[13px] font-semibold text-ink-muted">
+      <div className="flex items-end justify-between gap-2">
+        <h2 className="pb-3 text-sm font-medium text-ink-muted">
           Routes ({p.view.routes.length}
           {p.view.maxCount !== null ? ` of ${p.view.maxCount}` : ""})
         </h2>
@@ -108,7 +107,7 @@ export function RouteList(p: {
       </div>
       <Card>
         {p.view.routes.length === 0 && (
-          <Empty>
+          <Empty className="items-start px-4 py-3 text-left">
             <EmptyDescription>No static routes.</EmptyDescription>
           </Empty>
         )}
@@ -118,12 +117,16 @@ export function RouteList(p: {
           return (
             <Item key={r.id} size="row">
               <ItemContent className="min-w-0 gap-0">
-                <ItemTitle className="w-full text-base">{name}</ItemTitle>
+                <ItemTitle className="w-full">
+                  <span className="truncate" title={name}>
+                    {name}
+                  </span>
+                </ItemTitle>
                 <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
                   {r.ip} / {r.mask} via {r.gateway}
                 </ItemDescription>
               </ItemContent>
-              <ItemActions>
+              <ItemActions className="gap-3">
                 <Button
                   variant="ghost"
                   size="icon-touch"
@@ -186,7 +189,7 @@ export function StaticRoutingScreen() {
                   {q.data.system.map((s) => (
                     <Item key={`${s.ip}/${s.mask}/${s.gateway}`} size="row">
                       <ItemContent className="min-w-0 gap-0">
-                        <ItemTitle className="w-full text-base tabular-nums">
+                        <ItemTitle className="w-full tabular-nums">
                           {s.ip} / {s.mask}
                         </ItemTitle>
                         <ItemDescription className="line-clamp-none text-ink-muted tabular-nums">
@@ -202,7 +205,6 @@ export function StaticRoutingScreen() {
               open={target !== null}
               onOpenChange={(o) => !o && setTarget(null)}
               title={target?.kind === "edit" ? "Edit route" : "Add a route"}
-              description="Sends traffic for another network to a gateway on your network."
             >
               {target ? (
                 <RouteForm

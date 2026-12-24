@@ -7,19 +7,20 @@ import {
 } from "@shared/schemas/macClone";
 import type { IptvView } from "@shared/schemas/iptv";
 import type { WanPortView } from "@shared/schemas/wanPort";
-import { ChevronDown, Info } from "lucide-react";
+import { cn } from "cn";
+import { ChevronDown } from "lucide-react";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { Card, InfoRow, SectionLabel } from "@/features/ipv6/rows";
 import { useStatus } from "@/hooks/useStatus";
+import { useEntrance } from "@/lib/useEntrance";
 import { activeProfile, IPTV_PROFILE_GROUPS, profileVlans } from "./iptvProfiles";
+import { RowSkeletons } from "./RowSkeletons";
 import { useIptv, useMacClone, useWanPort } from "./useWan";
 import { ViewOnlyNote } from "./ViewOnlyNote";
 
@@ -45,28 +46,23 @@ export function Shell(p: {
   const { data: status } = useStatus();
   const writesOn = status?.writes.includes(p.area) ?? false;
   const d = p.q.data;
+  const entrance = useEntrance(!!d);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title={p.title} backTo={p.backTo ?? "/more/advanced"} />
       <Freshness
         readAt={d?.readAt}
         stale={d?.stale || !!p.q.error}
         refreshing={d?.refreshing && !p.q.error}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {p.q.isPending ? (
-          <Skeleton className="h-40 w-full rounded-2xl" />
+          <RowSkeletons groups={[3]} />
         ) : d ? (
           <>
             <WritesOffNote area={p.area} show={!writesOn && d.writable.ok} />
             {!d.writable.ok && (
-              <Alert className="rounded-xl border-0 bg-surface-2" data-testid="unwritable">
-                <Info aria-hidden />
-                <AlertDescription>
-                  {d.writable.reason}. This screen is read-only: the panel does not send these
-                  changes until they have been verified on this Deco.
-                </AlertDescription>
-              </Alert>
+              <ViewOnlyNote testId="unwritable">Read-only. {d.writable.reason}.</ViewOnlyNote>
             )}
             {/* Controls stay locked while the write is not verified, whatever DECO_WRITES says. */}
             {p.children(writesOn && d.writable.ok)}
@@ -86,17 +82,18 @@ function ViewScreen<D extends { readAt: number; stale: boolean; refreshing?: boo
   children: (view: D) => React.ReactNode;
 }) {
   const d = p.q.data;
+  const entrance = useEntrance(!!d);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title={p.title} backTo="/more/advanced" />
       <Freshness
         readAt={d?.readAt}
         stale={d?.stale || !!p.q.error}
         refreshing={d?.refreshing && !p.q.error}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {p.q.isPending ? (
-          <Skeleton className="h-40 w-full rounded-2xl" />
+          <RowSkeletons groups={[3]} />
         ) : d ? (
           <>
             <ViewOnlyNote>View only. Change this in the Deco app.</ViewOnlyNote>
@@ -109,10 +106,6 @@ function ViewScreen<D extends { readAt: number; stale: boolean; refreshing?: boo
     </div>
   );
 }
-
-const Caption = ({ children }: { children: React.ReactNode }) => (
-  <p className="px-1 text-[13px] text-ink-muted">{children}</p>
-);
 
 // --- MAC Clone ---
 
@@ -132,9 +125,6 @@ function MacCloneInfo({ view }: { view: MacCloneView }) {
         {view.mac && <InfoRow label="MAC Address" value={view.mac} />}
         {device && device.name && <InfoRow label="Device" value={device.name} />}
       </Card>
-      <Caption>
-        MAC Clone is for an internet provider that only lets one specific MAC address connect.
-      </Caption>
     </>
   );
 }
@@ -162,14 +152,8 @@ function WanPortInfo({ view }: { view: WanPortView }) {
         />
         <InfoRow label="WAN Port In Use" value={inUse === null ? "Unknown" : `Port ${inUse}`} />
       </Card>
-      {view.mode === "auto" && (
-        <Caption>With Auto on, the Deco works out from the cables which port is WAN.</Caption>
-      )}
       {fixed !== null && (
-        <Caption>
-          A fixed WAN port is set: the modem's cable must be in port {fixed}. The other ports are
-          LAN.
-        </Caption>
+        <p className="text-[13px] text-ink-muted">Modem cable must be in port {fixed}.</p>
       )}
       <SectionLabel>Ports</SectionLabel>
       <Card>
@@ -210,7 +194,7 @@ function ProfileReference({ active }: { active: string | null }) {
           render={
             <Button
               variant="ghost"
-              className="group h-14 w-full justify-between rounded-none px-4 text-base"
+              className="group h-14 w-full justify-between px-4 text-[15px] font-[550] max-md:rounded-none"
             />
           }
         >
@@ -222,7 +206,6 @@ function ProfileReference({ active }: { active: string | null }) {
         </CollapsibleTrigger>
       </Card>
       <CollapsibleContent className="flex flex-col gap-3 pt-3">
-        <Caption>VLAN IDs and priorities the Deco app uses for each provider.</Caption>
         {IPTV_PROFILE_GROUPS.map((g) => (
           <div key={g.country} className="flex flex-col gap-2">
             <SectionLabel>{g.country}</SectionLabel>
@@ -230,7 +213,7 @@ function ProfileReference({ active }: { active: string | null }) {
               {g.profiles.map((p) => (
                 <div key={p.name} className="flex flex-col gap-0.5 px-4 py-3">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 text-base font-medium">{p.name}</span>
+                    <span className="min-w-0 text-[15px] font-[550]">{p.name}</span>
                     {p.name === active && <Badge>Active</Badge>}
                   </div>
                   <span className="text-[13px] text-ink-muted tabular-nums">{profileVlans(p)}</span>
@@ -247,7 +230,7 @@ function ProfileReference({ active }: { active: string | null }) {
 const CUSTOM_PROFILE = "Customized Internet VLAN ID";
 
 // One 802.1Q VLAN: its switch, then ID and priority. A "0" with everything off says nothing.
-function VlanCard(p: {
+function VlanRows(p: {
   label: string;
   enabled: boolean | null;
   id: string | null;
@@ -256,11 +239,11 @@ function VlanCard(p: {
 }) {
   const shown = (v: string | null) => v !== null && !(p.allOff && v === "0");
   return (
-    <Card>
+    <>
       <InfoRow label={p.label} value={yn(p.enabled)} />
       {shown(p.id) && <InfoRow label={`${p.label} ID`} value={p.id} />}
       {shown(p.priority) && <InfoRow label={`${p.label} Priority`} value={p.priority} />}
-    </Card>
+    </>
   );
 }
 
@@ -275,22 +258,20 @@ function IptvInfo({ view }: { view: IptvView }) {
         <InfoRow label="IPTV/VLAN" value={yn(on)} />
         <InfoRow label="ISP Profile" value={on === null ? null : profile || "None"} />
         {view.iptvMode && <InfoRow label="IPTV mode" value={view.iptvMode} />}
-      </Card>
-      <VlanCard
-        label="Internet VLAN"
-        enabled={view.vlanEnabled}
-        id={view.internetVlanId}
-        priority={view.internetVlanPriority}
-        allOff={on === false}
-      />
-      <VlanCard
-        label="IPTV VLAN"
-        enabled={view.vlanIptvEnabled}
-        id={view.iptvVlanId}
-        priority={view.iptvVlanPriority}
-        allOff={on === false}
-      />
-      <Card>
+        <VlanRows
+          label="Internet VLAN"
+          enabled={view.vlanEnabled}
+          id={view.internetVlanId}
+          priority={view.internetVlanPriority}
+          allOff={on === false}
+        />
+        <VlanRows
+          label="IPTV VLAN"
+          enabled={view.vlanIptvEnabled}
+          id={view.iptvVlanId}
+          priority={view.iptvVlanPriority}
+          allOff={on === false}
+        />
         <InfoRow
           label="802.1Q Tag Supported"
           value={view.vlanSupported === null ? null : view.vlanSupported ? "Yes" : "No"}

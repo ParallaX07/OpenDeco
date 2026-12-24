@@ -2,11 +2,11 @@ import { Shell } from "@/features/wan/AdvancedScreens";
 import { Card, SwitchRow } from "@/features/ipv6/rows";
 import { useSaveSwitch, useSwitch } from "./useLan";
 
-function SwitchScreen(p: { kind: "upnp" | "sip-alg"; title: string; helper: string }) {
+function SwitchScreen(p: { kind: "upnp" | "sip-alg"; title: string; helper?: string }) {
   const q = useSwitch(p.kind);
   const save = useSaveSwitch(p.kind);
   return (
-    <Shell title={p.title} area="nat" q={q} backTo="/more/nat-forwarding">
+    <Shell title={p.title} area="nat" q={q} backTo="/more/advanced">
       {(writesOn) => (
         <Card>
           <SwitchRow
@@ -29,10 +29,4 @@ export const UpnpScreen = () => (
     helper="Lets devices on your network open ports on their own."
   />
 );
-export const SipAlgScreen = () => (
-  <SwitchScreen
-    kind="sip-alg"
-    title="SIP ALG"
-    helper="Helps some internet phone (VoIP) calls through the router."
-  />
-);
+export const SipAlgScreen = () => <SwitchScreen kind="sip-alg" title="SIP ALG" />;

@@ -28,11 +28,7 @@ export function DdnsScreen() {
               <InfoRow label="Domain name" value={d.domain} />
               <InfoRow label="Status" value={d.status} />
             </Card>
-            <p className="px-1 text-[13px] text-ink-muted">
-              {d.writable.ok
-                ? "Setting up DDNS needs an account with a provider, so it stays in the Deco app. The panel can only turn it off."
-                : "Setting up or changing DDNS needs an account with a provider, so it stays in the Deco app. The panel only shows its status here."}
-            </p>
+            <p className="text-[13px] text-ink-muted">Set up DDNS in the Deco app.</p>
             {d.writable.ok && (
               <Button
                 variant="secondary"

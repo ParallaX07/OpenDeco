@@ -1,15 +1,18 @@
 import { DIAL_TYPE_LABELS, type Ipv6View } from "@shared/schemas/ipv6";
+import { cn } from "cn";
 import { useState } from "react";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { Item, ItemGroup } from "@/components/ui/item";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ConnectionHero } from "@/features/wan/ConnectionHero";
 import { InternetTabs } from "@/features/wan/InternetTabs";
+import { RowSkeletons } from "@/features/wan/RowSkeletons";
 import { useStatus } from "@/hooks/useStatus";
+import { lazyDialog } from "@/lib/lazy";
+import { useEntrance } from "@/lib/useEntrance";
 import type { FirewallView } from "@shared/schemas/ipv6";
-import { RemoveRuleConfirm, RuleFlow } from "./FirewallDialogs";
 import { FirewallList } from "./FirewallList";
+import { RemoveRuleConfirm } from "./RemoveRuleConfirm";
 import { SettingsForm } from "./SettingsForm";
 import { Card, InfoRow, SectionLabel } from "./rows";
 import {
@@ -22,19 +25,37 @@ import {
   useSaveIpv6,
 } from "./useIpv6";
 
-function StatusCard({ view }: { view: Ipv6View }) {
-  const { status, lan } = view;
+const RuleFlow = lazyDialog(() => import("./FirewallDialogs").then((m) => m.RuleFlow));
+
+function Hero({ view }: { view: Ipv6View }) {
+  const { status } = view;
   const type = status.connectionType
     ? (DIAL_TYPE_LABELS[status.connectionType as keyof typeof DIAL_TYPE_LABELS] ??
       status.connectionType)
-    : view.enabled
-      ? "Unknown"
-      : "IPv6 is off";
+    : "Unknown";
+  return (
+    <ConnectionHero
+      state={
+        !view.enabled
+          ? undefined
+          : status.internet === "online" || status.internet === "offline"
+            ? status.internet
+            : "unknown"
+      }
+      note={view.enabled ? undefined : "IPv6 is off"}
+      address={status.address}
+      detail={view.enabled ? type : undefined}
+    />
+  );
+}
+
+// Technical details, below the settings and the firewall.
+function Details({ view }: { view: Ipv6View }) {
+  const { status, lan } = view;
   return (
     <>
+      <SectionLabel>DNS</SectionLabel>
       <Card>
-        <InfoRow label="Internet Connection Type" value={type} />
-        <InfoRow label="IP Address" value={status.address} />
         <InfoRow label="Primary DNS" value={status.dns1} />
         <InfoRow label="Secondary DNS" value={status.dns2} />
       </Card>
@@ -44,25 +65,6 @@ function StatusCard({ view }: { view: Ipv6View }) {
         <InfoRow label="IP Address" value={lan.address} />
       </Card>
     </>
-  );
-}
-
-function Skeletons() {
-  return (
-    <div className="flex flex-col gap-3" aria-busy="true">
-      {[4, 2, 3].map((rows, i) => (
-        <ItemGroup
-          key={i}
-          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-        >
-          {Array.from({ length: rows }, (_, j) => (
-            <Item key={j} size="row">
-              <Skeleton className="h-4 w-1/2" />
-            </Item>
-          ))}
-        </ItemGroup>
-      ))}
-    </div>
   );
 }
 
@@ -94,9 +96,10 @@ export function Ipv6Screen() {
     if (hasRules && clients.isStale) void clients.refetch();
   };
   const view = ipv6.data;
+  const entrance = useEntrance(!!view);
   const busy = save.isPending || add.isPending || edit.isPending || remove.isPending;
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="IPv6" backTo="/more/internet-connection" />
       <Freshness
         readAt={view?.readAt}
@@ -106,10 +109,10 @@ export function Ipv6Screen() {
       <div className="flex flex-col gap-3">
         <InternetTabs active="ipv6" />
         {ipv6.isPending ? (
-          <Skeletons />
+          <RowSkeletons groups={[2, 3]} />
         ) : view ? (
-          <>
-            <StatusCard view={view} />
+          <div className={cn("flex flex-col gap-3", entrance)}>
+            <Hero view={view} />
             {view.settings ? (
               <SettingsForm
                 view={{ ...view, settings: view.settings }}
@@ -120,9 +123,9 @@ export function Ipv6Screen() {
                 }
               />
             ) : (
-              <p className="px-1 text-sm text-ink-muted">{view.settingsNote}</p>
+              <p className="text-[13px] text-ink-muted">{view.settingsNote}</p>
             )}
-          </>
+          </div>
         ) : (
           <Unavailable error={ipv6.error} />
         )}
@@ -157,6 +160,7 @@ export function Ipv6Screen() {
             />
           </>
         ) : null}
+        {view ? <Details view={view} /> : null}
       </div>
     </div>
   );

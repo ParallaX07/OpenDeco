@@ -29,6 +29,7 @@ describe("FirewallList", () => {
         onEdit={() => {}}
       />,
     );
+    expect(screen.getByTestId("firewall-reason").textContent).toBe("1 of 32 rules");
     fireEvent.click(screen.getByRole("button", { name: "Remove web" }));
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "7", name: "web" }));
     expect((screen.getByRole("button", { name: /Add a rule/ }) as HTMLButtonElement).disabled).toBe(
@@ -70,7 +71,10 @@ describe("FirewallList", () => {
     expect((screen.getByRole("button", { name: "Remove web" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.getByTestId("firewall-reason").textContent).toContain("switched off");
+    expect(screen.getByTestId("writes-off-note")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add a rule/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 
   it("names the device a rule points at, however the address is written", () => {
@@ -90,8 +94,8 @@ describe("FirewallList", () => {
       />,
     );
     const text = screen.getByRole("region", { name: "Firewall Rules" }).textContent;
-    expect(text).toContain("NAS · All · port 53");
-    expect(text).toContain("sshTCP · port 22");
+    expect(text).toContain("NAS · port 53 · All");
+    expect(text).toContain("sshport 22 · TCP");
   });
 
   const list = (over: Partial<FirewallView>, writesOn = true, onEdit = vi.fn()) => {

@@ -8,14 +8,13 @@ import {
   type DhcpFields,
   type DhcpView,
 } from "@shared/schemas/dhcp";
-import { ChevronRight, Eye, EyeOff, Info } from "lucide-react";
+import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
@@ -25,19 +24,15 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/co
 import { showMac } from "@/features/clients/clientUi";
 import { Card, InfoRow, SectionLabel } from "@/features/ipv6/rows";
 import { Shell } from "@/features/wan/AdvancedScreens";
+import { ViewOnlyNote } from "@/features/wan/ViewOnlyNote";
 import { toastFirstFieldError } from "@/lib/forms";
 import { useDhcp, useSaveDhcp } from "./useLan";
 
 const SUBMIT_CLASS = "w-full disabled:bg-surface-2 disabled:text-ink-muted disabled:opacity-100";
-const FIELDS: { name: keyof DhcpFields; label: string; placeholder: string; hint?: string }[] = [
+const FIELDS: { name: keyof DhcpFields; label: string; placeholder: string }[] = [
   { name: "startIp", label: "Start IP", placeholder: "192.168.68.100" },
   { name: "endIp", label: "End IP", placeholder: "192.168.68.250" },
-  {
-    name: "dns1",
-    label: "Primary DNS",
-    placeholder: "Automatic",
-    hint: "Leave empty to let the Deco choose.",
-  },
+  { name: "dns1", label: "Primary DNS", placeholder: "Automatic" },
   { name: "dns2", label: "Secondary DNS", placeholder: "Automatic" },
 ];
 
@@ -59,7 +54,7 @@ export function KeepList(p: { keep: NonNullable<DhcpView["keep"]>; start: string
         return (
           <Item key={k.ip} size="row" className="justify-between gap-4">
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="text-base tabular-nums">{k.ip}</ItemTitle>
+              <ItemTitle className="tabular-nums">{k.ip}</ItemTitle>
               <ItemDescription className="text-ink-muted">
                 {k.why}: must stay {k.side === "outside" ? "outside" : "inside"} the pool
               </ItemDescription>
@@ -99,7 +94,7 @@ export function LeaseList(p: {
       </div>
       <Card>
         {p.leases.length === 0 && (
-          <Empty>
+          <Empty className="items-start px-4 py-3 text-left">
             <EmptyDescription>No devices hold a lease.</EmptyDescription>
           </Empty>
         )}
@@ -107,12 +102,14 @@ export function LeaseList(p: {
           <Item
             key={`${l.mac}-${l.ip}`}
             size="row"
-            className={cn("justify-between gap-4", l.clientMac && "hover:bg-surface-2")}
+            className="justify-between gap-4"
             render={l.clientMac ? <Link to="/clients" search={{ mac: l.clientMac }} /> : undefined}
           >
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="w-full text-base">
-                <span className="truncate">{l.name ?? "Unknown device"}</span>
+              <ItemTitle className="w-full">
+                <span className="truncate" title={l.name ?? undefined}>
+                  {l.name ?? "Unknown device"}
+                </span>
                 {l.reservedIp !== null && <Badge variant="secondary">Reserved</Badge>}
               </ItemTitle>
               <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
@@ -131,12 +128,9 @@ export function LeaseList(p: {
           </Item>
         ))}
       </Card>
-      <p className="px-1 text-[13px] text-ink-muted">
-        The Deco does not report when a lease expires, so no expiry is shown.
-        {p.reservationsRead
-          ? ""
-          : " The reservation list could not be read, so reserved addresses are not marked."}
-      </p>
+      {!p.reservationsRead && (
+        <p className="text-[13px] text-ink-muted">Reservation list unread, so none are marked.</p>
+      )}
     </section>
   );
 }
@@ -170,13 +164,12 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
         noValidate
       >
         <Card>
-          <FieldGroup className="gap-3 px-4 py-3">
+          <FieldGroup className="gap-4 px-4 py-3">
             {FIELDS.map((x) => (
               <Field key={x.name}>
                 <FieldLabel htmlFor={`dhcp-${x.name}`}>{x.label}</FieldLabel>
                 <Input
                   id={`dhcp-${x.name}`}
-                  className="h-11"
                   autoComplete="off"
                   spellCheck={false}
                   inputMode="decimal"
@@ -187,7 +180,11 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
                   readOnly={POOL_FIELDS.has(x.name)}
                   {...f.register(x.name)}
                 />
-                {x.hint && <FieldDescription>{x.hint}</FieldDescription>}
+                {x.name === "endIp" && view.writable.ok && (
+                  <FieldDescription data-testid="dhcp-pool-locked">
+                    Only the DNS servers can be changed.
+                  </FieldDescription>
+                )}
               </Field>
             ))}
           </FieldGroup>
@@ -201,28 +198,11 @@ function DhcpForm({ view, writesOn }: { view: DhcpView; writesOn: boolean }) {
             value={view.smart.enabled === null ? null : view.smart.enabled ? "On" : "Off"}
           />
         </Card>
-        <Alert className="rounded-xl border-0 bg-surface-2" data-testid="dhcp-pool-locked">
-          <Info aria-hidden />
-          <AlertDescription>
-            Changing the pool (Start IP, End IP) is not available yet: only the DNS servers have
-            been verified on this Deco.
-          </AlertDescription>
-        </Alert>
-        <Alert className="rounded-xl border-0 bg-surface-2">
-          <Info aria-hidden />
-          <AlertDescription>{view.smart.note}</AlertDescription>
-        </Alert>
         <SectionLabel>Addresses the pool must keep in or out</SectionLabel>
         {view.keep ? (
           <KeepList keep={view.keep} start={w.startIp} end={w.endIp} />
         ) : (
-          <Alert className="rounded-xl border-0 bg-surface-2">
-            <Info aria-hidden />
-            <AlertDescription>
-              The reservations, this computer or the Deco units could not be read, so a new range
-              cannot be checked and nothing is sent.
-            </AlertDescription>
-          </Alert>
+          <ViewOnlyNote>Reservations or Deco units unread. Nothing can be sent.</ViewOnlyNote>
         )}
         <Button
           type="submit"
@@ -276,9 +256,7 @@ export function DhcpServerScreen() {
             {q.data.leases ? (
               <LeaseList leases={q.data.leases} reservationsRead={q.data.reservationsRead} />
             ) : (
-              <p className="px-1 text-[13px] text-ink-muted">
-                The DHCP client list could not be read.
-              </p>
+              <p className="text-[13px] text-ink-muted">The DHCP client list could not be read.</p>
             )}
           </>
         )

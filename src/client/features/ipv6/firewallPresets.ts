@@ -1,4 +1,4 @@
-import type { FirewallProtocol } from "@shared/schemas/ipv6";
+import { FIREWALL_PROTOCOLS, type FirewallProtocol, type FirewallView } from "@shared/schemas/ipv6";
 
 // The app's Service Type presets in its order, plus HTTPS and SSH. Only a shortcut to fill
 // the form: the type is derived from port and protocol, never stored or sent.
@@ -27,3 +27,7 @@ export function protocolLabel(protocol: string, style: "short" | "sentence" = "s
   if (protocol !== "all") return protocol.toUpperCase();
   return style === "short" ? "All" : "TCP and UDP";
 }
+
+// Only a rule the form can hold: one plain port and a protocol the panel sends.
+export const editableRule = (r: FirewallView["rules"][number]): boolean =>
+  typeof r.port === "number" && FIREWALL_PROTOCOLS.some((x) => x === r.protocol);

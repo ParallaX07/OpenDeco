@@ -9,6 +9,7 @@ import {
   type Ipv6ClientsView,
 } from "@shared/schemas/ipv6";
 import { canonicalV6, strip64 } from "@shared/ipv6Addr";
+import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
@@ -24,6 +25,7 @@ import { toastFirstFieldError } from "@/lib/forms";
 import { CUSTOM_SERVICE, SERVICE_PRESETS, protocolLabel } from "./firewallPresets";
 import { RadioList } from "./OptionPicker";
 import { ChoiceRow } from "./rows";
+import { Address } from "./Address";
 
 const EMPTY = { ip: "", port: undefined as unknown as number, protocol: "tcp", name: "" } as const;
 
@@ -37,7 +39,7 @@ type Clients = {
 function ClientPickerList(p: Clients & { value: string; onSelect: (ip: string) => void }) {
   if (!p.clients) {
     return p.clientsFailed ? (
-      <p className="text-ink-muted">
+      <p className="text-[13px] text-ink-muted">
         The list of devices couldn&apos;t be read. You can still type the address.
       </p>
     ) : (
@@ -56,28 +58,21 @@ function ClientPickerList(p: Clients & { value: string; onSelect: (ip: string) =
     );
   }
   return (
-    // The dialog has no height limit of its own, so a long list scrolls here.
-    <div className="max-h-[60dvh] overflow-y-auto">
-      <RadioList
-        label="Internal IP"
-        value={p.value}
-        onSelect={p.onSelect}
-        options={p.clients.map((c) => ({
-          value: c.ip,
-          label: c.name,
-          icon: <TypeIcon type={c.type} className="size-5 shrink-0 text-ink-muted" />,
-          hint: <span className="break-all">IP: {c.ip}</span>,
-        }))}
-      />
-    </div>
+    <RadioList
+      label="Internal IP"
+      value={p.value}
+      onSelect={p.onSelect}
+      options={p.clients.map((c) => ({
+        value: c.ip,
+        label: c.name,
+        icon: <TypeIcon type={c.type} className="size-5 shrink-0 text-ink-muted" />,
+        hint: <Address ip={c.ip} />,
+      }))}
+    />
   );
 }
 
 type Rule = FirewallView["rules"][number];
-
-// Only a rule the form can hold: one plain port and a protocol the panel sends.
-export const editableRule = (r: Rule): boolean =>
-  typeof r.port === "number" && FIREWALL_PROTOCOLS.some((x) => x === r.protocol);
 
 const formRule = (r: Rule): FirewallRule => ({
   name: r.name,
@@ -159,137 +154,133 @@ function RuleForm({
     if (!protocolChosen.current) set("protocol", preset.protocol);
     if (f.getValues("name").trim() === "") set("name", preset.name);
   };
+  const open = step !== "form";
   return (
-    <>
+    <div className="relative">
+      {/* Kept in place while a picker covers it: what was typed stays and the sheet keeps
+          its height. */}
       <form
-        // Hidden, not unmounted: what was typed stays.
-        hidden={step !== "form"}
+        className={cn(
+          open ? "invisible opacity-0" : "transition-opacity duration-(--dur-in) ease-out",
+        )}
+        inert={open}
+        aria-hidden={open || undefined}
         onSubmit={f.handleSubmit(onSubmit, toastFirstFieldError)}
         noValidate
       >
-        <FieldGroup className="gap-3">
-          <div
-            ref={(el) => void (openers.current.type = el)}
-            className="overflow-hidden rounded-2xl border border-line"
-          >
+        <FieldGroup className="gap-4">
+          <div ref={(el) => void (openers.current.type = el)} className="-mx-4">
             <ChoiceRow label="Service Type" value={type} onClick={() => setStep("type")} />
           </div>
           <Field>
             <FieldLabel htmlFor="fw-name">Service Name</FieldLabel>
-            <Input id="fw-name" className="h-11" autoComplete="off" {...f.register("name")} />
+            <Input id="fw-name" autoComplete="off" {...f.register("name")} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="fw-ip">Internal IP</FieldLabel>
+            <div className="flex items-center justify-between gap-3">
+              <FieldLabel htmlFor="fw-ip">Internal IP</FieldLabel>
+              <div ref={(el) => void (openers.current.client = el)}>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="px-0 text-[13px]"
+                  onClick={() => setStep("client")}
+                >
+                  Select from Clients
+                </Button>
+              </div>
+            </div>
             <Input
               id="fw-ip"
-              className="h-11"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
               placeholder="2001:db8::10"
               {...f.register("ip")}
             />
-            <div ref={(el) => void (openers.current.client = el)}>
-              <Button
-                type="button"
-                variant="secondary"
-                size="pill"
-                className="w-full"
-                onClick={() => setStep("client")}
-              >
-                Select from Clients
-              </Button>
-            </div>
-            <FieldDescription className="text-[13px]">
-              If the device&apos;s IPv6 address changes, the rule stops working for it.
-            </FieldDescription>
+            <FieldDescription>The rule stops if this address changes.</FieldDescription>
           </Field>
-          <div className="flex gap-3">
-            <Field className="min-w-0 flex-1">
-              <FieldLabel htmlFor="fw-port">Port</FieldLabel>
-              <Input
-                id="fw-port"
-                className="h-11"
-                inputMode="numeric"
-                autoComplete="off"
-                {...f.register("port", {
-                  setValueAs: (v: string) => (v === "" ? Number.NaN : Number(v)),
-                  onChange: () => {
-                    portTyped.current = true;
-                  },
-                  onBlur: matchTypedPort,
-                })}
-              />
-            </Field>
-            <Field className="w-auto">
-              <FieldLabel id="fw-proto">Protocol</FieldLabel>
-              <Controller
-                control={f.control}
-                name="protocol"
-                render={({ field }) => (
-                  <ToggleGroup
-                    aria-labelledby="fw-proto"
-                    value={[field.value]}
-                    onValueChange={(v) => {
-                      if (!v[0]) return;
-                      protocolChosen.current = true;
-                      field.onChange(v[0]);
-                    }}
-                    spacing={1}
-                    className="rounded-full bg-surface-2 p-1"
-                  >
-                    {FIREWALL_PROTOCOLS.map((p) => (
-                      <ToggleGroupItem
-                        key={p}
-                        value={p}
-                        className="h-9 min-w-14 rounded-full px-3 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
-                      >
-                        {protocolLabel(p)}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                )}
-              />
-            </Field>
-          </div>
-          <p className="text-[13px] text-ink-muted">
-            The rule opens this port on that device to the internet over IPv6.
-          </p>
+          <Field>
+            <FieldLabel htmlFor="fw-port">Port</FieldLabel>
+            <Input
+              id="fw-port"
+              inputMode="numeric"
+              autoComplete="off"
+              {...f.register("port", {
+                setValueAs: (v: string) => (v === "" ? Number.NaN : Number(v)),
+                onChange: () => {
+                  portTyped.current = true;
+                },
+                onBlur: matchTypedPort,
+              })}
+            />
+          </Field>
+          <Field>
+            <FieldLabel id="fw-proto">Protocol</FieldLabel>
+            <Controller
+              control={f.control}
+              name="protocol"
+              render={({ field }) => (
+                <ToggleGroup
+                  aria-labelledby="fw-proto"
+                  value={[field.value]}
+                  onValueChange={(v) => {
+                    if (!v[0]) return;
+                    protocolChosen.current = true;
+                    field.onChange(v[0]);
+                  }}
+                  spacing={1}
+                  className="w-full"
+                >
+                  {FIREWALL_PROTOCOLS.map((p) => (
+                    <ToggleGroupItem key={p} value={p} className="flex-1">
+                      {protocolLabel(p)}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
+            />
+          </Field>
         </FieldGroup>
         <FormFooter>
-          <Button type="submit" size="pill" className="w-full sm:w-auto" disabled={unchanged}>
+          <Button type="submit" size="pill" className="w-full" disabled={unchanged}>
             {submitLabel}
           </Button>
         </FormFooter>
       </form>
-      {step === "type" && (
-        <div className="max-h-[60dvh] overflow-y-auto">
-          <RadioList
-            label="Select Service Type"
-            value={type}
-            onSelect={pickType}
-            options={[
-              { value: CUSTOM_SERVICE, label: CUSTOM_SERVICE, hint: "Your own port and protocol" },
-              ...SERVICE_PRESETS.map((s) => ({
-                value: s.name,
-                label: s.name,
-                hint: `Port ${s.port} · ${protocolLabel(s.protocol)}`,
-              })),
-            ]}
-          />
+      {open && (
+        <div
+          key={step}
+          className="absolute inset-0 overflow-y-auto md:bottom-auto md:overflow-visible transition-opacity duration-(--dur-in) ease-out starting:opacity-0"
+        >
+          {step === "type" ? (
+            <RadioList
+              label="Select Service Type"
+              value={type}
+              onSelect={pickType}
+              options={[
+                { value: CUSTOM_SERVICE, label: CUSTOM_SERVICE },
+                ...SERVICE_PRESETS.map((s) => ({
+                  value: s.name,
+                  label: s.name,
+                  hint: `Port ${s.port} · ${protocolLabel(s.protocol)}`,
+                })),
+              ]}
+            />
+          ) : (
+            <ClientPickerList
+              {...list}
+              value={canonicalV6(ip.trim()) ?? ""}
+              onSelect={(v) => {
+                f.setValue("ip", v, { shouldDirty: true, shouldValidate: f.formState.isSubmitted });
+                setStep("form");
+              }}
+            />
+          )}
         </div>
       )}
-      {step === "client" && (
-        <ClientPickerList
-          {...list}
-          value={canonicalV6(ip.trim()) ?? ""}
-          onSelect={(v) => {
-            f.setValue("ip", v, { shouldDirty: true, shouldValidate: f.formState.isSubmitted });
-            setStep("form");
-          }}
-        />
-      )}
-    </>
+    </div>
   );
 }
 
@@ -301,8 +292,19 @@ function EditSummary({ from, to }: { from: FirewallRule; to: FirewallRule }) {
     <div className="flex flex-col gap-2 break-words">
       {(changed.service || changed.ip) && (
         <p>
-          {service(from)} on {from.ip} becomes {service(to)}
-          {changed.ip && ` on ${to.ip}`}.
+          {service(from)} on <Address ip={from.ip} /> becomes {service(to)}
+          {changed.ip && (
+            <>
+              {" "}
+              on <Address ip={to.ip} />
+            </>
+          )}
+          .
+        </p>
+      )}
+      {(changed.service || changed.ip) && (
+        <p>
+          <Address ip={to.ip} /> will accept connections from the internet over IPv6.
         </p>
       )}
       {changed.name && (
@@ -340,13 +342,7 @@ export function RuleFlow(
         open={p.open && !rule}
         onOpenChange={(o) => !o && (step === "form" ? close() : back())}
         onBack={step === "form" ? undefined : back}
-        title={
-          step !== "form"
-            ? STEP_TITLE[step]
-            : initial
-              ? "Edit Firewall Rule"
-              : "Add a firewall rule"
-        }
+        title={step !== "form" ? STEP_TITLE[step] : initial ? "Edit Firewall Rule" : "Add a rule"}
       >
         <RuleForm
           step={step}
@@ -367,8 +363,8 @@ export function RuleFlow(
             <EditSummary from={initial} to={rule} />
           ) : (
             <p>
-              {rule.name}: {protocolLabel(rule.protocol, "sentence")} port {rule.port} on {rule.ip}{" "}
-              will accept connections from the internet over IPv6.
+              {rule.name}: {protocolLabel(rule.protocol, "sentence")} port {rule.port} on{" "}
+              <Address ip={rule.ip} /> will accept connections from the internet over IPv6.
             </p>
           ))
         }
@@ -381,37 +377,5 @@ export function RuleFlow(
         }}
       />
     </>
-  );
-}
-
-export function RemoveRuleConfirm(p: {
-  target: FirewallView["rules"][number] | null;
-  onClose: () => void;
-  pending: boolean;
-  onConfirm: (id: string, confirm: string) => void;
-}) {
-  const readdable = FIREWALL_PROTOCOLS.some((x) => x === p.target?.protocol);
-  return (
-    <TypedConfirmDialog
-      open={p.target !== null}
-      onOpenChange={(o) => !o && p.onClose()}
-      title="Remove this rule?"
-      description={
-        p.target && (
-          <p>
-            {p.target.name || "This rule"} will stop accepting connections.
-            {!readdable &&
-              ` The panel can't add ${protocolLabel(p.target.protocol)} rules, so putting this one back needs the Deco app.`}
-          </p>
-        )
-      }
-      expected={IPV6_FIREWALL_CONFIRM}
-      confirmLabel="Remove rule"
-      pending={p.pending}
-      onConfirm={(typed) => {
-        if (p.target) p.onConfirm(p.target.id, typed);
-        p.onClose();
-      }}
-    />
   );
 }

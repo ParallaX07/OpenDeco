@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { WritesOffNote } from "@/components/WritesOffNote";
-import { editableRule } from "./FirewallDialogs";
-import { protocolLabel } from "./firewallPresets";
+import { Address } from "./Address";
+import { editableRule, protocolLabel } from "./firewallPresets";
 import { Card, SectionLabel } from "./rows";
 
 // Why add and remove are unavailable, or null when they are not.
@@ -32,37 +32,48 @@ export function FirewallList(p: {
   const removeBlocked = !p.view.ipv6Enabled || !p.writesOn;
   const key = (ip: string) => canonicalV6(strip64(ip)) ?? ip;
   const devices = new Map(p.clients?.map((c) => [key(c.ip), c.name]));
+  const count = p.view.rules.length;
+  // The writes-off note above already says why, so it is not said twice.
+  const summary =
+    (p.view.ipv6Enabled && !p.writesOn ? null : reason) ??
+    (count > 0
+      ? `${count}${p.view.limit !== null ? ` of ${p.view.limit}` : ""} ${count === 1 && p.view.limit === null ? "rule" : "rules"}`
+      : null);
   return (
     <section aria-label="Firewall Rules" className="flex flex-col gap-2">
       <SectionLabel>Firewall Rules</SectionLabel>
       <WritesOffNote area="ipv6-firewall" show={!p.writesOn} />
       <Card>
         {p.view.rules.length === 0 && (
-          <Empty>
-            <EmptyDescription>
-              No rules yet. Add one to let the internet reach a service on one of your devices over
-              IPv6.
-            </EmptyDescription>
+          <Empty className="items-start px-4 py-3 text-left">
+            <EmptyDescription>No rules yet.</EmptyDescription>
           </Empty>
         )}
         {p.view.rules.map((r) => {
+          const device = devices.get(key(r.ip));
           const content = (
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="w-full text-base">{r.name || "Unnamed rule"}</ItemTitle>
+              <ItemTitle className="w-full">
+                <span className="truncate" title={r.name}>
+                  {r.name || "Unnamed rule"}
+                </span>
+              </ItemTitle>
               {/* Always one line, so a device name arriving later moves nothing. */}
               <ItemDescription className="line-clamp-none flex text-ink-muted tabular-nums">
-                {devices.get(key(r.ip)) && (
+                {device && (
                   <>
-                    <span className="truncate">{devices.get(key(r.ip))}</span>
+                    <span className="truncate" title={device}>
+                      {device}
+                    </span>
                     <span className="shrink-0 whitespace-pre"> · </span>
                   </>
                 )}
                 <span className="shrink-0">
-                  {protocolLabel(r.protocol)} · port {r.port}
+                  port {r.port} · {protocolLabel(r.protocol)}
                 </span>
               </ItemDescription>
-              <ItemDescription className="line-clamp-none text-ink-muted tabular-nums break-all">
-                {r.ip}
+              <ItemDescription className="line-clamp-none text-ink-muted tabular-nums">
+                <Address ip={r.ip} />
               </ItemDescription>
             </ItemContent>
           );
@@ -71,7 +82,7 @@ export function FirewallList(p: {
               {p.view.canEdit && !removeBlocked && editableRule(r) ? (
                 <Button
                   variant="ghost"
-                  className="h-auto min-w-0 flex-1 shrink justify-between gap-2 p-0 text-left font-normal whitespace-normal hover:bg-surface-2"
+                  className="h-auto min-w-0 flex-1 shrink justify-between gap-2 p-0 text-left font-normal whitespace-normal hover:bg-surface-2 active:scale-100"
                   aria-label={`Edit ${r.name || r.ip}`}
                   onClick={() => p.onEdit(r)}
                 >
@@ -81,7 +92,7 @@ export function FirewallList(p: {
               ) : (
                 content
               )}
-              <ItemActions>
+              <ItemActions className="ml-2">
                 <Button
                   variant="ghost"
                   size="icon-touch"
@@ -97,10 +108,11 @@ export function FirewallList(p: {
           );
         })}
       </Card>
-      <p className="min-h-5 px-1 text-[13px] text-ink-muted" data-testid="firewall-reason">
-        {reason ??
-          `${p.view.rules.length}${p.view.limit !== null ? ` of ${p.view.limit}` : ""} rules. A rule opens a port to that device from the internet.`}
-      </p>
+      {summary && (
+        <p className="text-[13px] text-ink-muted" data-testid="firewall-reason">
+          {summary}
+        </p>
+      )}
       <Button
         variant="secondary"
         size="pill"

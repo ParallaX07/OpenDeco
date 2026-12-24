@@ -36,8 +36,13 @@ import { Input } from "@/components/ui/input";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { toastFirstFieldError } from "@/lib/forms";
-import { OptionPicker, type Option } from "./OptionPicker";
+import { lazyDialog } from "@/lib/lazy";
+import type { OptionPicker as OptionPickerType, Option } from "./OptionPicker";
 import { Card, ChoiceRow, SectionLabel, SwitchRow } from "./rows";
+
+const OptionPicker = lazyDialog(() =>
+  import("./OptionPicker").then((m) => m.OptionPicker),
+) as typeof OptionPickerType;
 
 type PickerKey = "connectionType" | "getAddrType" | "assignedType" | "dns";
 
@@ -138,10 +143,8 @@ export function SettingsForm(p: {
             <SwitchRow label="IPv6" checked={field.value} onChange={toggle} disabled={locked} />
           )}
         />
-      </Card>
-      {w.enabled && (
-        <>
-          <Card>
+        {w.enabled && (
+          <>
             <ChoiceRow
               label="Internet Connection Type"
               value={w.connectionType ? DIAL_TYPE_LABELS[w.connectionType] : "Choose a type"}
@@ -155,11 +158,7 @@ export function SettingsForm(p: {
                 render={({ field }) => (
                   <SwitchRow
                     label="Sync IPv4 Account"
-                    helper={
-                      field.value
-                        ? "Uses your IPv4 PPPoE account."
-                        : "Its own PPPoE account. Untested on your Deco."
-                    }
+                    helper={untested(field.value)}
                     checked={field.value}
                     onChange={field.onChange}
                     disabled={locked}
@@ -173,7 +172,6 @@ export function SettingsForm(p: {
                   <FieldLabel htmlFor="pppoe6-username">Username</FieldLabel>
                   <Input
                     id="pppoe6-username"
-                    className="h-11"
                     autoComplete="off"
                     autoCapitalize="off"
                     spellCheck={false}
@@ -186,95 +184,86 @@ export function SettingsForm(p: {
                   <Input
                     id="pppoe6-password"
                     type="password"
-                    className="h-11"
                     autoComplete="new-password"
                     disabled={locked || ownAccountNow}
                     placeholder={ownAccountNow ? "Unchanged" : undefined}
                     {...f.register("password")}
                   />
                   {ownAccountNow && (
-                    <FieldDescription>
-                      The Deco never shows this password, so the panel could not put it back if a
-                      change failed. To change the account, turn IPv6 off first, or use the Deco
-                      app.
-                    </FieldDescription>
+                    <FieldDescription>To change it, turn IPv6 off first.</FieldDescription>
                   )}
                 </Field>
               </FieldGroup>
             )}
-          </Card>
-          {(w.connectionType === "dynamic_ipv6" || w.connectionType === "pppoev6") && (
-            <Card>
-              <ChoiceRow
-                label="Get IPv6 Address"
-                value={GET_ADDR_LABELS[w.getAddrType]}
-                disabled={locked}
-                onClick={() => setPicker("getAddrType")}
-              />
-              <Controller
-                control={f.control}
-                name="prefixDelegation"
-                render={({ field }) => (
-                  <SwitchRow
-                    label="Prefix Delegation"
-                    helper={field.value ? undefined : UNTESTED_HINT}
-                    checked={field.value}
-                    onChange={field.onChange}
-                    disabled={locked}
-                  />
+            {(w.connectionType === "dynamic_ipv6" || w.connectionType === "pppoev6") && (
+              <>
+                <ChoiceRow
+                  label="Get IPv6 Address"
+                  value={GET_ADDR_LABELS[w.getAddrType]}
+                  disabled={locked}
+                  onClick={() => setPicker("getAddrType")}
+                />
+                <Controller
+                  control={f.control}
+                  name="prefixDelegation"
+                  render={({ field }) => (
+                    <SwitchRow
+                      label="Prefix Delegation"
+                      helper={field.value ? undefined : UNTESTED_HINT}
+                      checked={field.value}
+                      onChange={field.onChange}
+                      disabled={locked}
+                    />
+                  )}
+                />
+              </>
+            )}
+            {hasDns && w.connectionType && (
+              <>
+                <ChoiceRow
+                  label="DNS Address"
+                  value={w.autoDns ? "Auto" : "Manual"}
+                  disabled={locked}
+                  onClick={() => setPicker("dns")}
+                />
+                {!w.autoDns && (
+                  <FieldGroup className="gap-3 px-4 py-3">
+                    <Field>
+                      <FieldLabel htmlFor="dns1">Primary DNS</FieldLabel>
+                      <Input
+                        id="dns1"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={locked}
+                        placeholder="2001:db8::53"
+                        {...f.register("dns1")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="dns2">Secondary DNS (optional)</FieldLabel>
+                      <Input
+                        id="dns2"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={locked}
+                        {...f.register("dns2")}
+                      />
+                    </Field>
+                  </FieldGroup>
                 )}
-              />
-            </Card>
-          )}
-          {hasDns && w.connectionType && (
-            <Card>
-              <ChoiceRow
-                label="DNS Address"
-                value={w.autoDns ? "Auto" : "Manual"}
-                disabled={locked}
-                onClick={() => setPicker("dns")}
-              />
-              {!w.autoDns && (
-                <FieldGroup className="gap-3 px-4 py-3">
-                  <Field>
-                    <FieldLabel htmlFor="dns1">Primary DNS</FieldLabel>
-                    <Input
-                      id="dns1"
-                      className="h-11"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={locked}
-                      placeholder="2001:db8::53"
-                      {...f.register("dns1")}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="dns2">Secondary DNS (optional)</FieldLabel>
-                    <Input
-                      id="dns2"
-                      className="h-11"
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={locked}
-                      {...f.register("dns2")}
-                    />
-                  </Field>
-                </FieldGroup>
-              )}
-            </Card>
-          )}
-          {w.connectionType && w.connectionType !== "bridge" && (
-            <Card>
+              </>
+            )}
+            {w.connectionType && w.connectionType !== "bridge" && (
               <ChoiceRow
                 label="Assigned Type"
                 value={ASSIGNED_LABELS[w.assignedType]}
                 disabled={locked}
                 onClick={() => setPicker("assignedType")}
               />
-            </Card>
-          )}
-        </>
-      )}
+            )}
+          </>
+        )}
+      </Card>
       <Button
         type="submit"
         size="pill"

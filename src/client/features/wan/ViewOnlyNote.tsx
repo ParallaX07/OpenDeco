@@ -1,12 +1,11 @@
 import { Info } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 
-// For settings the panel only shows.
-export function ViewOnlyNote({ children }: { children: React.ReactNode }) {
+// Why a screen, or part of it, can only be looked at. One quiet line.
+export function ViewOnlyNote({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
-    <Alert role="note" className="rounded-xl border-0 bg-surface-2">
-      <Info aria-hidden />
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
+    <p role="note" data-testid={testId} className="flex gap-2 text-[13px] text-ink-muted">
+      <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
   );
 }

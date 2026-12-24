@@ -2,7 +2,8 @@
 import { IPV6_FIREWALL_CONFIRM, type FirewallView } from "@shared/schemas/ipv6";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { RemoveRuleConfirm, RuleFlow } from "./FirewallDialogs";
+import { RuleFlow } from "./FirewallDialogs";
+import { RemoveRuleConfirm } from "./RemoveRuleConfirm";
 
 afterEach(cleanup);
 
@@ -253,6 +254,7 @@ describe("RuleFlow: editing a rule", () => {
     const button = await screen.findByRole("button", { name: "Change rule" });
     const text = screen.getByRole("dialog").textContent;
     expect(text).toContain("TCP port 57352 on 2001:db8::10 becomes UDP port 81.");
+    expect(text).toContain("2001:db8::10 will accept connections from the internet over IPv6.");
     expect(text).not.toContain("The name");
     fireEvent.change(screen.getByRole("textbox"), { target: { value: IPV6_FIREWALL_CONFIRM } });
     fireEvent.click(button);

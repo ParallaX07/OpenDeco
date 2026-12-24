@@ -8,37 +8,31 @@ import {
   type Ipv4View,
 } from "@shared/schemas/ipv4";
 import { wanAutoRevertNote } from "@shared/cadence";
+import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { OptionPicker } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, InfoRow } from "@/features/ipv6/rows";
 import { useStatus } from "@/hooks/useStatus";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
+import { RowSkeletons } from "./RowSkeletons";
 import { useIpv4, useSaveIpv4 } from "./useWan";
 import { ViewOnlyNote } from "./ViewOnlyNote";
 
 const text = (id: string, label: string, locked: boolean, props: object) => (
   <Field>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
-    <Input
-      id={id}
-      className="h-11"
-      autoComplete="off"
-      spellCheck={false}
-      disabled={locked}
-      {...props}
-    />
+    <Input id={id} autoComplete="off" spellCheck={false} disabled={locked} {...props} />
   </Field>
 );
 
@@ -73,11 +67,7 @@ function Form({
     >
       <WritesOffNote area="wan" show={locked} />
       {!locked && !view.writable.settings.ok && (
-        <Alert className="rounded-xl border-0 bg-surface-2">
-          <AlertDescription>
-            {view.writable.settings.reason}. The panel will refuse these changes.
-          </AlertDescription>
-        </Alert>
+        <ViewOnlyNote>Read-only. {view.writable.settings.reason}.</ViewOnlyNote>
       )}
       {/* View only in this panel for good: still sent back as read with what is saved. */}
       <Card>
@@ -105,7 +95,7 @@ function Form({
       </Card>
       <ViewOnlyNote>View only. Change these in the Deco app.</ViewOnlyNote>
       {t === "static_ip" && (
-        <FieldGroup className="gap-3 rounded-2xl bg-surface px-4 py-3">
+        <FieldGroup className="gap-3 py-3">
           {text("ip", "IP Address", locked, { inputMode: "decimal", ...f.register("ip") })}
           {text("mask", "Subnet Mask", locked, f.register("mask"))}
           {text("gateway", "Default Gateway", locked, f.register("gateway"))}
@@ -198,17 +188,18 @@ export function Ipv4SettingsScreen() {
   const writesOn = status?.writes.includes("wan") ?? false;
   const q = useIpv4();
   const view = q.data;
+  const entrance = useEntrance(!!view);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Internet Settings" backTo="/more/internet-ipv4" />
       <Freshness
         readAt={view?.readAt}
         stale={view?.stale || q.isError}
         refreshing={view?.refreshing && !q.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {q.isPending ? (
-          <Skeleton className="h-40 w-full rounded-2xl" />
+          <RowSkeletons groups={[5]} />
         ) : view ? (
           view.settings ? (
             <Form view={view} writesOn={writesOn} initial={view.settings} />

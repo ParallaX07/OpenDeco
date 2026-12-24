@@ -46,14 +46,13 @@ describe("LeaseList", () => {
       reservedIp: "192.168.68.101",
     },
   ];
-  it("masks MACs until asked and says there is no expiry", () => {
+  it("masks MACs until asked and reveals them", () => {
     render(<LeaseList leases={leases} reservationsRead />);
     expect(screen.getByRole("link").getAttribute("href")).toBe("/clients?mac=AA-BB-CC-00-00-01");
     expect(screen.getByText("Reserved")).toBeTruthy();
     expect(screen.getByText("Reserved address 192.168.68.101")).toBeTruthy();
     expect(screen.getByText(MASKED_MAC)).toBeTruthy();
     expect(screen.queryByText("AA-BB-CC-00-00-01")).toBeNull();
-    expect(screen.getByText(/does not report when a lease expires/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show MACs" }));
     expect(screen.getByText("AA-BB-CC-00-00-01")).toBeTruthy();
   });

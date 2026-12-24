@@ -6,7 +6,7 @@ import {
   type LanIpFields,
   type LanIpView,
 } from "@shared/schemas/lanIp";
-import { Info, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Card } from "@/features/ipv6/rows";
 import { Shell } from "@/features/wan/AdvancedScreens";
+import { ViewOnlyNote } from "@/features/wan/ViewOnlyNote";
 import { toastFirstFieldError } from "@/lib/forms";
 import { useLanIp, useSaveLanIp } from "./useLan";
 
@@ -32,7 +33,7 @@ export function LanIpWarning({ view }: { view: LanIpView }) {
     view.pool ? `the DHCP pool ${view.pool.start} to ${view.pool.end}` : null,
   ].filter(Boolean);
   return (
-    <Alert className="rounded-xl border-0 bg-surface-2" data-testid="lan-ip-warning">
+    <Alert variant="warning" className="bg-transparent px-0" data-testid="lan-ip-warning">
       <TriangleAlert aria-hidden />
       <AlertTitle>Every device gets a new address</AlertTitle>
       <AlertDescription>
@@ -75,12 +76,11 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
         noValidate
       >
         <Card>
-          <FieldGroup className="gap-3 px-4 py-3">
+          <FieldGroup className="gap-4 px-4 py-3">
             <Field>
               <FieldLabel htmlFor="lan-ip">IP Address</FieldLabel>
               <Input
                 id="lan-ip"
-                className="h-11"
                 autoComplete="off"
                 spellCheck={false}
                 inputMode="decimal"
@@ -93,7 +93,7 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
               <FieldLabel htmlFor="lan-mask">Subnet Mask</FieldLabel>
               <NativeSelect
                 id="lan-mask"
-                className="w-full [&_select]:h-11"
+                className="w-full"
                 disabled={locked}
                 {...f.register("mask")}
               >
@@ -106,24 +106,9 @@ function LanIpForm({ view, writesOn }: { view: LanIpView; writesOn: boolean }) {
             </Field>
           </FieldGroup>
         </Card>
-        {!view.writable.ok && (
-          <Alert className="rounded-xl border-0 bg-surface-2" data-testid="lan-ip-unavailable">
-            <Info aria-hidden />
-            <AlertDescription>
-              Changing the LAN IP is not available yet: {view.writable.reason}. Only a write-back of
-              the current address has been tested on this Deco, so the panel refuses a change.
-            </AlertDescription>
-          </Alert>
-        )}
         <LanIpWarning view={view} />
         {view.avoid === null && (
-          <Alert className="rounded-xl border-0 bg-surface-2">
-            <Info aria-hidden />
-            <AlertDescription>
-              The internet-side addresses could not be read, so a new network cannot be checked and
-              nothing is sent.
-            </AlertDescription>
-          </Alert>
+          <ViewOnlyNote>Internet addresses unread. Nothing can be sent.</ViewOnlyNote>
         )}
         <Button
           type="submit"
