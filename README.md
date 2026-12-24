@@ -80,6 +80,8 @@ The panel is read-only until you enable areas in `DECO_WRITES` in `.env`, a comm
 
 ## Update
 
+Running it as a server custom app? Follow [deploy/server/README.md](deploy/server/README.md) instead.
+
 ```bash
 git pull
 docker compose up -d --build                                              # fake Deco
