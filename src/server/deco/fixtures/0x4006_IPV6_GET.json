@@ -13,7 +13,7 @@
   },
   "lan": {
     "ip": "2001:db8::2",
-    "prefix": "",
+    "prefix": "2001:db8::3",
     "assigned_type": "slaac"
   },
   "enable_ipv6": true

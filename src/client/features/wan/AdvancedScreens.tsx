@@ -1,3 +1,4 @@
+import type { WriteArea } from "@shared/writeAreas";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AUTO_REVERT_NOTE } from "@shared/cadence";
 import { IPTV_CONFIRM } from "@shared/schemas/iptv";
@@ -49,7 +50,7 @@ const SUBMIT_CLASS = "w-full disabled:bg-surface-2 disabled:text-ink-muted disab
 // loads, and the standing notices (writes off, or "not verified yet").
 export function Shell(p: {
   title: string;
-  area: string;
+  area: WriteArea;
   backTo?: string;
   q: {
     isPending: boolean;

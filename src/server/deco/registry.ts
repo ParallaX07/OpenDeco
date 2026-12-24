@@ -420,18 +420,29 @@ export const REGISTRY: readonly RegistryEntry[] = [
   write("ROUTE_STATIC_ADD", 0x4299, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
   write("ROUTE_STATIC_MODIFY", 0x4297, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
   write("ROUTE_STATIC_REMOVE", 0x4296, { area: "routes", reads: ROUTE_READS }, "m4-verified"),
-  // IPv6 firewall (docs/protocol/ipv6.md). Own area, not enabled yet; usable only
-  // while IPv6 is on. Opens inbound ports, so each call needs the typed word.
-  write("IPV6_FIREWALL_LIST_ADD", 0x4231, {
-    area: "ipv6-firewall",
-    reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
-    confirm: "ipv6-firewall",
-  }),
-  write("IPV6_FIREWALL_LIST_REMOVE", 0x4232, {
-    area: "ipv6-firewall",
-    reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
-    confirm: "ipv6-firewall",
-  }),
+  // IPv6 firewall (docs/protocol/ipv6.md). Own area; usable only while IPv6 is on
+  // with a prefix. Opens inbound ports, so each call needs the typed word. m4-verified 2026-12-24
+  // (jobs 129-130): one TCP rule added, one id removed; gate/firewallBody.ts refuses any other body.
+  write(
+    "IPV6_FIREWALL_LIST_ADD",
+    0x4231,
+    {
+      area: "ipv6-firewall",
+      reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
+      confirm: "ipv6-firewall",
+    },
+    "m4-verified",
+  ),
+  write(
+    "IPV6_FIREWALL_LIST_REMOVE",
+    0x4232,
+    {
+      area: "ipv6-firewall",
+      reads: ["IPV6_FIREWALL_LIST_GET", "IPV6_GET"],
+      confirm: "ipv6-firewall",
+    },
+    "m4-verified",
+  ),
   // Modify 0x4233 (docs/protocol/wan.md section 6): the app sends the whole rule with its id,
   // {firewall_list:[{id, ip, name:b64, port:int, protocol}]}. The operation string is inferred
   // and nothing sends it (the screen edits as remove + add): inferred, so refused until verified.

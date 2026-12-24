@@ -1,8 +1,10 @@
+import type { WriteArea } from "@shared/writeAreas";
 import { Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-// What each write area is called in the app's menus.
-export const AREA_LABEL: Record<string, string> = {
+// What each write area is called in the app's menus. Typed by the areas the server accepts, so a
+// note can never suggest one that would stop the panel from starting.
+export const AREA_LABEL: Record<WriteArea, string> = {
   qos: "QoS",
   report: "Monthly Report",
   clients: "Clients",
@@ -27,13 +29,12 @@ export const AREA_LABEL: Record<string, string> = {
   optimization: "Network Optimization",
 };
 
-export const writesOffText = (area: string): string =>
-  `Writes for ${AREA_LABEL[area] ?? area} are off.`;
+export const writesOffText = (area: WriteArea): string => `Writes for ${AREA_LABEL[area]} are off.`;
 
 // Sits right above the first control it disables, so the reason is in view.
 // Shown only while the area is off (a steady state: it does not appear and
 // vanish as the user works).
-export function WritesOffNote({ area, show }: { area: string; show: boolean }) {
+export function WritesOffNote({ area, show }: { area: WriteArea; show: boolean }) {
   if (!show) return null;
   return (
     <Alert

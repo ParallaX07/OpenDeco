@@ -15,6 +15,7 @@ import {
   type Ipv6View,
   untestedChange,
 } from "../../../shared/schemas/ipv6.ts";
+import { canonicalV6 } from "../../../shared/ipv6Addr.ts";
 import { internetResultSchema } from "../../../shared/schemas/routerReads.ts";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
@@ -28,6 +29,7 @@ import { registerSecretValue } from "../../log.ts";
 import { leafPaths, sameValue } from "../../gate/verify.ts";
 import { decodeText } from "../decode.ts";
 import { readMeta, tryGet, type Reads } from "../reads.ts";
+import { checkFirewallRule, localHostV6 } from "./firewallGuard.ts";
 import { buildSetBody, runsOwnAccount } from "./body.ts";
 
 // A version token for a raw IPV6_GET value: a hash over the key-sorted JSON, with any
@@ -194,7 +196,7 @@ export async function loadFirewall(reads: Reads): Promise<FirewallView> {
             {
               id: String(e.id),
               ip: e.ip ?? "",
-              port: Number(e.port),
+              port: /^\d+$/.test(String(e.port)) ? Number(e.port) : String(e.port ?? "?"),
               protocol: e.protocol ?? "",
               name: decodeText(e.name),
             },
@@ -231,6 +233,14 @@ export function fromGate(err: unknown): Started {
 }
 
 type Deps = { reads: Reads; gate: Pick<Gate, "submit" | "check"> };
+export type FirewallDeps = Deps & {
+  // This computer: the panel's own port is never opened on it.
+  panelPort: number;
+  hostV6?: () => string[];
+  // scripts/live/ipv6-firewall.ts only: its throwaway rule is for a documentation address, which
+  // is on no network, so the address checks are skipped.
+  anyAddress?: boolean;
+};
 
 const ipv6Spec = (body: WriteBody, confirm: string, over: Partial<WriteSpec> = {}): WriteSpec => ({
   area: "ipv6",
@@ -354,6 +364,7 @@ const firewallSpec = (
   confirm: string,
   basedOn: unknown,
   length: number,
+  prefix: string,
   verify: (list: Ipv6FirewallList) => string | null,
 ): WriteSpec => ({
   area: "ipv6-firewall",
@@ -368,8 +379,8 @@ const firewallSpec = (
   disruptive: true,
   confirm,
   expectedBefore: { read: "IPV6_FIREWALL_LIST_GET", value: basedOn },
-  // The gate's own fresh IPV6_GET must still say IPv6 is on.
-  expectedPaths: { read: "IPV6_GET", values: { enable_ipv6: true } },
+  // The gate's own fresh IPV6_GET must still say IPv6 is on, with the prefix checked here.
+  expectedPaths: { read: "IPV6_GET", values: { enable_ipv6: true, "lan.prefix": prefix } },
   verify: (current) => {
     const list = firewallReadSchema.safeParse(current);
     return list.success ? verify(list.data.firewall_list) : "the rule list could not be read back";
@@ -378,13 +389,19 @@ const firewallSpec = (
 
 type Ipv6FirewallList = z.infer<typeof firewallReadSchema>["firewall_list"];
 
+// A list's rules by content, in no order and without the ids (the Deco may renumber them): the
+// rules a write did not touch must read the same after it.
+const contentOf = (list: Ipv6FirewallList) =>
+  list.map(({ id: _id, ...rest }) => JSON.stringify(canonical(rest))).sort();
+
 async function firewallWrite(
-  { reads, gate }: Deps,
+  { reads, gate }: Pick<Deps, "reads" | "gate">,
   write: "IPV6_FIREWALL_LIST_ADD" | "IPV6_FIREWALL_LIST_REMOVE",
   body: WriteBody,
   req: { confirm: string; basedOn: unknown },
   length: number,
   verify: (list: Ipv6FirewallList) => string | null,
+  guard?: (v6: Ipv6Read, list: Ipv6FirewallList) => { reason: string; message: string } | null,
 ): Promise<Started> {
   // IPv6 on/off is checked fresh, not from the read cache; the gate checks it
   // again on its own snapshot.
@@ -397,12 +414,25 @@ async function firewallWrite(
       "ipv6_off",
     );
   }
+  // Upstream saw the remove fail on a missing prefix: a rule added then might be stuck.
+  const prefix = v6.lan?.prefix;
+  if (typeof prefix !== "string" || prefix.trim() === "") {
+    return refuse(
+      "conflict",
+      "IPv6 is on but has no address prefix from your provider, so rules cannot be changed safely.",
+      "no_prefix",
+    );
+  }
   const current = (await reads.get("IPV6_FIREWALL_LIST_GET")).value;
   if (!sameValue(current, req.basedOn)) {
     return refuse("conflict", "The rule list changed. Reload and retry.", "stale");
   }
+  const bad = guard?.(v6, firewallReadSchema.parse(current).firewall_list);
+  if (bad) return refuse("invalid", bad.message, bad.reason);
   try {
-    const s = gate.submit(firewallSpec(write, body, req.confirm, req.basedOn, length, verify));
+    const s = gate.submit(
+      firewallSpec(write, body, req.confirm, req.basedOn, length, prefix, verify),
+    );
     const finished = s.finished
       .then((job) => [job])
       .finally(() => reads.invalidate("IPV6_FIREWALL_LIST_GET"));
@@ -412,9 +442,10 @@ async function firewallWrite(
   }
 }
 
-// One rule as the router has it: the name goes out as base64 (docs/protocol/ipv6.md).
+// One rule as the router has it: the name goes out as base64 (docs/protocol/ipv6.md), the address
+// in its canonical spelling.
 const ruleEntry = (rule: FirewallRule) => ({
-  ip: rule.ip,
+  ip: canonicalV6(rule.ip) ?? rule.ip,
   port: rule.port,
   protocol: rule.protocol,
   name: Buffer.from(rule.name, "utf8").toString("base64"),
@@ -425,7 +456,7 @@ export const addRuleBody = (rule: FirewallRule): WriteBody => ({
 });
 
 export function addRule(
-  deps: Deps,
+  deps: FirewallDeps,
   req: { rule: FirewallRule; basedOn: unknown; confirm: string },
 ): Promise<Started> {
   const based = firewallReadSchema.parse(req.basedOn);
@@ -440,16 +471,29 @@ export function addRule(
     addRuleBody(req.rule),
     req,
     list.length,
-    (now) =>
-      now.some(
+    (now) => {
+      const at = now.findIndex(
         (e) =>
-          e.ip === entry.ip &&
+          canonicalV6(e.ip ?? "") === entry.ip &&
           Number(e.port) === entry.port &&
           e.protocol === entry.protocol &&
           e.name === entry.name,
-      )
+      );
+      if (at === -1) return "the new rule is not in the list";
+      return sameValue(contentOf(now.toSpliced(at, 1)), contentOf(list))
         ? null
-        : "the new rule is not in the list",
+        : "another rule changed";
+    },
+    deps.anyAddress
+      ? undefined
+      : (v6, existing) =>
+          checkFirewallRule({
+            rule: req.rule,
+            v6,
+            existing,
+            hostV6: (deps.hostV6 ?? localHostV6)(),
+            panelPort: deps.panelPort,
+          }),
   );
 }
 
@@ -468,8 +512,9 @@ export function removeRule(
     req,
     list.length,
     (now) =>
-      now.some((e) => e.id !== undefined && String(e.id) === req.id)
-        ? "the removed rule is still in the list"
-        : null,
+      // By content, not by id: the Deco may give a freed id to another rule.
+      sameValue(contentOf(now), contentOf(list.filter((e) => String(e.id) !== req.id)))
+        ? null
+        : "the list is not the old one without the removed rule",
   );
 }

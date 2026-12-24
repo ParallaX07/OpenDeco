@@ -25,6 +25,7 @@ import {
   classifyWanPortParams,
 } from "./wanAdvancedBody.ts";
 import { classifyWirelessParams, WIRELESS_SHAPE_GRADES } from "./wirelessBody.ts";
+import { firewallAddProblem, firewallRemoveProblem } from "./firewallBody.ts";
 import { bandwidthProblem, reportSettingProblem } from "./qosBody.ts";
 import { ECO_SHAPE_GRADES, ecoProblem, possibleEcoShapes } from "./ecoBody.ts";
 import {
@@ -34,7 +35,7 @@ import {
 } from "./wifiScheduleBody.ts";
 import { WPS_SHAPE_GRADES, wpsProblem, wpsShape } from "./wpsBody.ts";
 
-// ECO Mode, the Wi-Fi Schedule, WPS, QoS bandwidth and the report switch: why the body is refused, or the shapes it could be that
+// ECO Mode, the Wi-Fi Schedule, WPS, QoS bandwidth, the report switch and the IPv6 firewall: why the body is refused, or the shapes it could be that
 // are below m4-verified (the gate then tells them apart against its fresh read). Undefined for
 // any other write.
 export function classifyExtra(
@@ -72,6 +73,13 @@ export function classifyExtra(
   // One shape: the entry grade covers it, only the template is checked here.
   if (name === "MONTHLY_REPORT_MGR_SET") {
     const why = reportSettingProblem(params);
+    return why ? { refused: why } : { weak: [] };
+  }
+  if (name === "IPV6_FIREWALL_LIST_ADD" || name === "IPV6_FIREWALL_LIST_REMOVE") {
+    const why =
+      name === "IPV6_FIREWALL_LIST_ADD"
+        ? firewallAddProblem(params)
+        : firewallRemoveProblem(params);
     return why ? { refused: why } : { weak: [] };
   }
   return undefined;

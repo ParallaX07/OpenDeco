@@ -188,6 +188,7 @@ export function createApp(env: Env, options: AppOptions = {}) {
         reads,
         gate: { submit, check },
         lastOn,
+        panelPort: env.PORT,
       });
       mountWifiRoutes(app, { reads, gate: { submit } });
       mountWanRoutes(app, { reads, gate: { submit } });

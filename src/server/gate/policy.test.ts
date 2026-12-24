@@ -72,11 +72,11 @@ describe("gate policy", () => {
   });
 
   it("refuses a write below m4-verified unless the gate allows unverified", () => {
-    const entry = REGISTRY.find((e) => e.name === "IPV6_FIREWALL_LIST_ADD")!;
+    const entry = REGISTRY.find((e) => e.name === "IPV6_FIREWALL_LIST_MODIFY")!;
     expect(entry.grade).not.toBe("m4-verified");
     const fw = spec({
       area: "ipv6-firewall",
-      write: "IPV6_FIREWALL_LIST_ADD",
+      write: "IPV6_FIREWALL_LIST_MODIFY",
       read: "IPV6_FIREWALL_LIST_GET",
       confirm: "ipv6-firewall",
     });

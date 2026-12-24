@@ -21,6 +21,9 @@ export function mountIpv6Routes(
     reads: Reads;
     gate: Pick<Gate, "submit" | "check">;
     lastOn?: () => unknown;
+    panelPort: number;
+    // Tests: this computer's IPv6 addresses.
+    hostV6?: () => string[];
   },
 ) {
   async function respond(c: Context, run: () => Promise<Response>) {

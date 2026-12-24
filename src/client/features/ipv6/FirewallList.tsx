@@ -10,8 +10,7 @@ import { Card, SectionLabel } from "./rows";
 export function firewallBlockReason(view: FirewallView, writesOn: boolean): string | null {
   if (!view.ipv6Enabled)
     return "IPv6 is off. Turn it on first: a rule added now could not be removed.";
-  if (!writesOn)
-    return "Adding and removing rules is not enabled yet: it has not been tested on this Deco.";
+  if (!writesOn) return "Adding and removing rules is switched off.";
   if (view.limit !== null && view.rules.length >= view.limit) return "The rule list is full.";
   return null;
 }
@@ -20,7 +19,7 @@ export function FirewallList(p: {
   view: FirewallView;
   writesOn: boolean;
   onAdd: () => void;
-  onRemove: (id: string, name: string) => void;
+  onRemove: (rule: FirewallView["rules"][number]) => void;
 }) {
   const reason = firewallBlockReason(p.view, p.writesOn);
   // Remove only needs IPv6 on and writes on; a full list does not block it.
@@ -50,7 +49,7 @@ export function FirewallList(p: {
                 className="text-danger"
                 disabled={removeBlocked}
                 aria-label={`Remove ${r.name || r.ip}`}
-                onClick={() => p.onRemove(r.id, r.name)}
+                onClick={() => p.onRemove(r)}
               >
                 <Trash2 aria-hidden />
               </Button>

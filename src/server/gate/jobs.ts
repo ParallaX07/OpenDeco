@@ -1235,6 +1235,15 @@ export function createGate(deps: GateDeps): Gate {
         });
       }
     }
+    // The rule itself is checked by the caller's `verify`, which a restart loses: the count alone
+    // proves neither the rule nor that the others are unchanged.
+    if (verifyOnly && job.area === "ipv6-firewall") {
+      return fail(
+        job,
+        "the rule cannot be checked after a restart; compare the IPv6 firewall list with what you expect; nothing was re-sent",
+        { stop: true, current: after },
+      );
+    }
     let customBad =
       bad.length === 0 && !verifyOnly && !job.restoreAttempted ? spec?.verify?.(current) : null;
     // WPS has no setting to compare by path: scanning, or a join that already happened.

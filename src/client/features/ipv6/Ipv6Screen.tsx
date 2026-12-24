@@ -7,6 +7,7 @@ import { Item, ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InternetTabs } from "@/features/wan/InternetTabs";
 import { useStatus } from "@/hooks/useStatus";
+import type { FirewallView } from "@shared/schemas/ipv6";
 import { AddRuleFlow, RemoveRuleConfirm } from "./FirewallDialogs";
 import { FirewallList } from "./FirewallList";
 import { SettingsForm } from "./SettingsForm";
@@ -67,7 +68,7 @@ export function Ipv6Screen() {
   const add = useAddRule(fw.data!);
   const remove = useRemoveRule(fw.data!);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<FirewallView["rules"][number] | null>(null);
 
   const view = ipv6.data;
   const busy = save.isPending || add.isPending || remove.isPending;
@@ -108,7 +109,7 @@ export function Ipv6Screen() {
               view={fw.data}
               writesOn={fwWritesOn}
               onAdd={() => setAdding(true)}
-              onRemove={(id, name) => setRemoving({ id, name })}
+              onRemove={setRemoving}
             />
             <AddRuleFlow
               open={adding}

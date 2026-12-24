@@ -26,9 +26,12 @@ describe("loadDotEnv", () => {
 });
 
 describe("DECO_WRITES", () => {
-  it("accepts ipv6 and refuses ipv6-firewall, whose writes have not run on the M4", () => {
-    expect(parseEnv({ DECO_WRITES: "ipv6" }).DECO_WRITES).toEqual(["ipv6"]);
-    expect(() => parseEnv({ DECO_WRITES: "ipv6-firewall" })).toThrow();
+  it("accepts known areas and refuses any other name", () => {
+    expect(parseEnv({ DECO_WRITES: "ipv6,ipv6-firewall" }).DECO_WRITES).toEqual([
+      "ipv6",
+      "ipv6-firewall",
+    ]);
+    expect(() => parseEnv({ DECO_WRITES: "ipv6-firewalls" })).toThrow();
   });
 });
 

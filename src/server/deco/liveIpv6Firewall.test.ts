@@ -17,6 +17,7 @@ import { discover } from "./tdp.ts";
 
 const OP_IPV6_GET = 0x4006;
 const OP_FIREWALL = 0x4230;
+const OP_INTERNET = 0x400c;
 const LIVE = parseEnv({ DECO_MODE: "live" });
 const NAME_B64 = Buffer.from("deco-panel-test", "utf8").toString("base64");
 
@@ -49,12 +50,25 @@ afterEach(async () => {
   rmSync(out, { recursive: true, force: true });
 });
 
-// The shipped fixtures: IPv6 on, an empty rule list.
+// The shipped fixtures (IPv6 on, an empty rule list) with a working IPv6 line: the
+// recorded reads are from a line that gave no prefix.
 async function start(
-  opts: { ipv6?: unknown; list?: unknown; behavior?: Partial<FakeBehavior> } = {},
+  opts: {
+    ipv6?: unknown;
+    net6?: string;
+    prefix?: string;
+    list?: unknown;
+    behavior?: Partial<FakeBehavior>;
+  } = {},
 ) {
   const base = loadFixtures();
   const reads = new Map(base.reads);
+  const v6 = structuredClone(reads.get(OP_IPV6_GET)) as { lan: { prefix: string } };
+  v6.lan.prefix = opts.prefix ?? "2001:db8::";
+  reads.set(OP_IPV6_GET, v6);
+  const net = structuredClone(reads.get(OP_INTERNET)) as { ipv6: { inet_status: string } };
+  net.ipv6.inet_status = opts.net6 ?? "online";
+  reads.set(OP_INTERNET, net);
   if (opts.ipv6) reads.set(OP_IPV6_GET, opts.ipv6);
   if (opts.list) reads.set(OP_FIREWALL, opts.list);
   fake = await startFakeDeco({ fixtures: { reads, tdp: base.tdp }, behavior: opts.behavior });
@@ -102,9 +116,14 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
       ["IPV6_FIREWALL_LIST_ADD", "done"],
       ["IPV6_FIREWALL_LIST_REMOVE", "done"],
     ]);
-    expect(saved.lists).toEqual([
-      { label: "after the add", count: 1, ours: true },
-      { label: "after the remove", count: 0, ours: false },
+    expect(saved.lists).toMatchObject([
+      {
+        label: "after the add",
+        count: 1,
+        ours: true,
+        entries: [{ portType: "number", protocol: "tcp", ipAsSent: true, nameAsSent: true }],
+      },
+      { label: "after the remove", count: 0, ours: false, entries: [] },
     ]);
     expect(saved.ipv4.map((p: { label: string }) => p.label)).toEqual([
       "before the add",
@@ -163,6 +182,19 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
     expect(fake!.stats.writes).toBe(0);
   });
 
+  it("refuses while the Deco reports no LAN prefix or IPv6 is not online; nothing sent", async () => {
+    for (const bad of [{ prefix: "" }, { net6: "offline" }]) {
+      lines.length = 0;
+      await start(bad);
+      expect((await run()).exitCode, JSON.stringify(bad)).toBe(1);
+      expect(lines.join("\n")).toMatch(/no LAN prefix or IPv6 is not online/);
+      expect(fake!.stats.writes).toBe(0);
+      expect(policyRepo.stopped(t.db)).toBeUndefined();
+      await fake!.stop();
+      fake = undefined;
+    }
+  });
+
   it("needs --link ethernet and --confirm, the typed word, and refuses when writes are stopped", async () => {
     await start();
     expect((await run({ link: "wifi" })).exitCode).toBe(2);
@@ -175,6 +207,15 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
     policyRepo.stop(t.db, { reason: "test", jobId: 1, at: 1 });
     expect((await run()).exitCode).toBe(2);
     expect(fake!.stats.writes).toBe(0);
+  });
+
+  it("keeps a rule that was already there, and removes only its own", async () => {
+    const mine = { id: "0", ip: "2001:db8::9", port: "5000", protocol: "all", name: "eA==" };
+    await start({ list: { firewall_list_limit: 32, firewall_list: [mine] } });
+    const r = await run();
+    expect(r.exitCode, lines.join("\n")).toBe(0);
+    expect(JSON.parse(readFileSync(r.file!, "utf8")).ruleId).toBe("1");
+    expect(lines.join("\n")).toContain('other rules after the remove: ids ["0"] -> ["0"]');
   });
 
   it("a failed remove stops at once, prints the manual cleanup, and does not retry", async () => {
@@ -200,6 +241,9 @@ describe("live:ipv6-firewall (against the fake Deco)", () => {
       "Manual cleanup: open the Deco app -> Internet Connection -> IPv6",
     );
     expect(fake!.stats.requests[0x4232] ?? 0).toBe(0);
+    expect(lines.join("\n")).toContain(
+      "firewall list after the failed add: 0 rule(s), ours absent",
+    );
   });
 
   it("an add that does not stick stops writes before any remove", async () => {

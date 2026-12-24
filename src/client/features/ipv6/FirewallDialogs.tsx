@@ -5,6 +5,7 @@ import {
   IPV6_FIREWALL_CONFIRM,
   firewallRuleSchema,
   type FirewallRule,
+  type FirewallView,
 } from "@shared/schemas/ipv6";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -141,17 +142,26 @@ export function AddRuleFlow(p: {
 }
 
 export function RemoveRuleConfirm(p: {
-  target: { id: string; name: string } | null;
+  target: FirewallView["rules"][number] | null;
   onClose: () => void;
   pending: boolean;
   onConfirm: (id: string, confirm: string) => void;
 }) {
+  const readdable = FIREWALL_PROTOCOLS.some((x) => x === p.target?.protocol);
   return (
     <TypedConfirmDialog
       open={p.target !== null}
       onOpenChange={(o) => !o && p.onClose()}
       title="Remove this rule?"
-      description={<p>{p.target?.name || "This rule"} will stop accepting connections.</p>}
+      description={
+        p.target && (
+          <p>
+            {p.target.name || "This rule"} will stop accepting connections.
+            {!readdable &&
+              ` The panel can only add TCP rules, so putting this ${p.target.protocol.toUpperCase()} rule back needs the Deco app.`}
+          </p>
+        )
+      }
       expected={IPV6_FIREWALL_CONFIRM}
       confirmLabel="Remove rule"
       pending={p.pending}

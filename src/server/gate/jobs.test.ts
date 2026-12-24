@@ -99,7 +99,10 @@ describe("write gate against the fake Deco", () => {
   });
 
   it("a restore write goes through the policy: another area, an unknown write, or a word-guarded one is refused", () => {
-    const { gate } = setup({ enabledAreas: ["led", "clients", "ipv6-firewall"] });
+    const { gate } = setup({
+      enabledAreas: ["led", "clients", "ipv6-firewall"],
+      allowUnverified: true,
+    });
     expect(() => gate.submit(ledSpec({ restoreWrite: "BLOCKED_LIST_UNBLOCK" }))).toThrowError(
       /area/,
     );
@@ -111,7 +114,11 @@ describe("write gate against the fake Deco", () => {
       write: "IPV6_FIREWALL_LIST_ADD",
       read: "IPV6_FIREWALL_LIST_GET",
       confirm: "ipv6-firewall",
-      restoreWrite: "IPV6_FIREWALL_LIST_REMOVE",
+      body: {
+        operation: "add",
+        params: { firewall_list: [{ ip: "2001:db8::10", port: 1, protocol: "tcp", name: "eA==" }] },
+      },
+      restoreWrite: "IPV6_FIREWALL_LIST_MODIFY",
     });
     expect(() => gate.submit(guarded)).toThrowError(/disruptive or need a typed word/);
   });
@@ -405,6 +412,30 @@ describe("restart (resume)", () => {
     expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "failed" });
     expect(fake.stats.writes).toBe(0);
     expect(gate.writesStopped()).toMatchObject({ jobId: id });
+  });
+
+  it("a firewall change is never passed on the rule count alone after a restart", async () => {
+    const at = Date.now();
+    const id = writeJobsRepo.create(t.db, {
+      area: "ipv6-firewall",
+      name: "IPV6_FIREWALL_LIST_ADD",
+      opcode: 0x4231,
+      disruptive: true,
+      mode: "fake",
+      requestJson: JSON.stringify({ operation: "add", params: {} }),
+      readName: "IPV6_FIREWALL_LIST_GET",
+      pathsJson: JSON.stringify(["firewall_list.length"]),
+      expectedJson: JSON.stringify({ "firewall_list.length": 0 }), // matches the fake's list
+      createdAt: at,
+      updatedAt: at,
+    });
+    writeJobsRepo.update(t.db, id, { state: "sending" }, at);
+    const { gate } = setup();
+    await gate.resume();
+    expect(writeJobsRepo.get(t.db, id)).toMatchObject({ state: "failed" });
+    expect(writeJobsRepo.get(t.db, id)!.error).toMatch(/cannot be checked after a restart/);
+    expect(gate.writesStopped()).toMatchObject({ jobId: id });
+    expect(fake.stats.writes).toBe(0);
   });
 
   it("a job made against another host key is failed and stops writes, never restored", async () => {

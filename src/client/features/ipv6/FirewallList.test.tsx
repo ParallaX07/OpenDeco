@@ -21,7 +21,7 @@ describe("FirewallList", () => {
     const onRemove = vi.fn();
     render(<FirewallList view={view()} writesOn onAdd={() => {}} onRemove={onRemove} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove web" }));
-    expect(onRemove).toHaveBeenCalledWith("7", "web");
+    expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "7", name: "web" }));
     expect((screen.getByRole("button", { name: /Add a rule/ }) as HTMLButtonElement).disabled).toBe(
       false,
     );
@@ -52,5 +52,6 @@ describe("FirewallList", () => {
     expect((screen.getByRole("button", { name: "Remove web" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    expect(screen.getByTestId("firewall-reason").textContent).toContain("switched off");
   });
 });

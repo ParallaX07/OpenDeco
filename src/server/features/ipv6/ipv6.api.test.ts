@@ -144,7 +144,7 @@ describe("GET /api/ipv6", () => {
     expect(v).toMatchObject({
       enabled: true,
       status: { connectionType: "pppoev6", address: "2001:db8::1" },
-      lan: { prefix: null, address: "2001:db8::2" },
+      lan: { prefix: "2001:db8::3", address: "2001:db8::2" },
       settings: { enabled: true, connectionType: "pppoev6", syncIpv4Account: true },
     });
     expect(v.version).toMatch(/^[0-9a-f]{64}$/);
@@ -805,5 +805,65 @@ describe("IPv6 firewall", () => {
       params: { firewall_list: [{ id: "100" }] },
     });
     expect((await fw(api)).rules).toEqual([]);
+  });
+
+  it("runs without allowUnverified: the add and the remove are m4-verified", async () => {
+    const { api, deco, gate } = await mk({}, ["ipv6-firewall"], false);
+    const v = await fw(api);
+    // The Deco stores the port as text; a second spelling of the address goes out canonical.
+    const typed = { ...rule, ip: "2001:0DB8:0:0::10" };
+    const add = await post(api, "add", {
+      rule: typed,
+      basedOn: v.read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(add.status).toBe(202);
+    await gate.settled();
+    expect((await fw(api)).rules).toEqual([{ id: "100", ...rule }]);
+    const rm = await post(api, "remove", {
+      id: "100",
+      basedOn: (await fw(api)).read,
+      confirm: IPV6_FIREWALL_CONFIRM,
+    });
+    expect(rm.status).toBe(202);
+    await gate.settled();
+    expect(gate.writesStopped()).toBeFalsy();
+    expect(deco.sent).toHaveLength(2);
+  });
+
+  it("refuses an address off the Deco's network and a missing prefix, nothing sent", async () => {
+    const { api, deco } = await mk();
+    const v = await fw(api);
+    const body = { rule: { ...rule, ip: "2001:db8:9::1" }, basedOn: v.read };
+    const res = await post(api, "add", { ...body, confirm: IPV6_FIREWALL_CONFIRM });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: "outside_lan" });
+    deco.get("IPV6_GET").lan.prefix = "";
+    for (const [path, b] of [
+      ["add", { rule }],
+      ["remove", { id: "0" }],
+    ] as const) {
+      deco.get("IPV6_FIREWALL_LIST_GET").firewall_list = [{ id: "0", ip: "2001:db8::9" }];
+      const now = { firewall_list_limit: 32, firewall_list: [{ id: "0", ip: "2001:db8::9" }] };
+      const r = await post(api, path, { ...b, basedOn: now, confirm: IPV6_FIREWALL_CONFIRM });
+      expect(r.status, path).toBe(409);
+      expect(await r.json()).toMatchObject({ reason: "no_prefix" });
+    }
+    expect(deco.sent).toHaveLength(0);
+  });
+
+  it("a write that changes someone else's rule fails and stops writes", async () => {
+    const other = { id: "0", ip: "2001:db8::9", port: "57352", protocol: "all", name: "eA==" };
+    const list = { firewall_list_limit: 32, firewall_list: [other] };
+    const { api, deco, gate } = await mk({ IPV6_FIREWALL_LIST_GET: list });
+    const v = await fw(api);
+    const send = deco.port.write.bind(deco.port);
+    deco.port.write = async (...a) => {
+      await send(...a);
+      deco.get("IPV6_FIREWALL_LIST_GET").firewall_list[0].port = "1";
+    };
+    await post(api, "add", { rule, basedOn: v.read, confirm: IPV6_FIREWALL_CONFIRM });
+    await gate.settled();
+    expect(gate.writesStopped()?.reason).toMatch(/another rule changed/);
   });
 });

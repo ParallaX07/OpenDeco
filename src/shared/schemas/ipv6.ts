@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isV6 } from "../ipv6Addr.ts";
 import { PPPOE_FIELD_MAX } from "./pppoe.ts";
 
 // IPv6 (Advanced -> IPv6): the IPV6_GET read, the status view, the settings
@@ -115,8 +116,6 @@ export const ipv6SettingsShape = z.object({
   assignedType: z.enum(ASSIGNED_TYPES),
 });
 export type Ipv6Settings = z.infer<typeof ipv6SettingsShape>;
-
-const isV6 = (v: string) => z.ipv6().safeParse(v).success;
 
 export const ipv6SettingsSchema = ipv6SettingsShape.superRefine((v, ctx) => {
   if (!v.enabled) return;
@@ -304,8 +303,8 @@ export const firewallReadSchema = z.looseObject({
 });
 
 // One rule. The name is plain here and base64 on the wire.
-// tcp only: it is the one protocol an upstream has sent live. udp is inferred
-// (port forwarding uses it); add it here once it has run on the M4.
+// tcp only: the one protocol whose add has run on the M4 (jobs 129-130, 2026-12-24). `all` is in
+// the app and reads back from the M4, `udp` is app-derived; add them here once their add has run.
 export const FIREWALL_PROTOCOLS = ["tcp"] as const;
 export const firewallRuleSchema = z.object({
   ip: z.string().trim().refine(isV6, "Enter an IPv6 address"),
@@ -331,7 +330,8 @@ export const firewallViewSchema = z.object({
     z.object({
       id: z.string(),
       ip: z.string(),
-      port: z.number(),
+      // Text when it is not one plain number: one odd rule must not hide the list.
+      port: z.union([z.number(), z.string()]),
       protocol: z.string(),
       name: z.string(),
     }),
