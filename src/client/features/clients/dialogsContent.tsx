@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,11 +15,27 @@ import type { ConfirmDialogProps, FormDialogProps } from "./dialogs";
 // A form container: a bottom/side sheet on phones, a dialog from lg up.
 export function FormDialogContent(p: FormDialogProps) {
   const desktop = useIsDesktop();
+  const back = p.onBack && (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="-my-2 -ml-2"
+      aria-label="Back"
+      autoFocus
+      onClick={p.onBack}
+    >
+      <ChevronLeft className="size-5" />
+    </Button>
+  );
   return desktop ? (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent>
+      <DialogContent showCloseButton={!back}>
         <DialogHeader>
-          <DialogTitle>{p.title}</DialogTitle>
+          <div className="flex items-center gap-1">
+            {back}
+            <DialogTitle>{p.title}</DialogTitle>
+          </div>
           {p.description ? <DialogDescription>{p.description}</DialogDescription> : null}
         </DialogHeader>
         {p.children}
@@ -26,8 +43,11 @@ export function FormDialogContent(p: FormDialogProps) {
     </Dialog>
   ) : (
     <Sheet open={p.open} onOpenChange={p.onOpenChange}>
-      <SheetContent>
-        <SheetTitle>{p.title}</SheetTitle>
+      <SheetContent showCloseButton={!back}>
+        <div className="flex items-center gap-1">
+          {back}
+          <SheetTitle>{p.title}</SheetTitle>
+        </div>
         {p.description ? (
           <SheetDescription className="text-[13px] text-ink-muted">
             {p.description}

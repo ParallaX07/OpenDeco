@@ -9,7 +9,7 @@ import {
   type Ipv6ClientsView,
 } from "@shared/schemas/ipv6";
 import { canonicalV6, strip64 } from "@shared/ipv6Addr";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -96,18 +96,31 @@ function changes(a: FirewallRule, b: FirewallRule) {
   };
 }
 
+// The form's pickers are steps of the same sheet, never a second sheet on top of it.
+type Step = "form" | "type" | "client";
+const STEP_TITLE = { type: "Select Service Type", client: "Internal IP" } as const;
+
 function RuleForm({
   initial,
+  step,
+  setStep,
   submitLabel = "Continue",
   onSubmit,
   ...list
 }: Clients & {
   initial?: FirewallRule;
+  step: Step;
+  setStep: (step: Step) => void;
   submitLabel?: string;
   onSubmit: (rule: FirewallRule) => void;
 }) {
-  const [picking, setPicking] = useState(false);
-  const [pickingType, setPickingType] = useState(false);
+  // Back from a picker: focus returns to the button that opened it.
+  const openers = useRef<Partial<Record<Step, HTMLDivElement | null>>>({});
+  const last = useRef<Step>("form");
+  useEffect(() => {
+    if (step === "form") openers.current[last.current]?.querySelector("button")?.focus();
+    last.current = step;
+  }, [step]);
   const portTyped = useRef(false);
   // A protocol the user chose (or the edited rule has) is never replaced by a typed port's.
   const protocolChosen = useRef(!!initial);
@@ -129,7 +142,7 @@ function RuleForm({
       shouldValidate: f.formState.isSubmitted,
     });
   const pickType = (name: string) => {
-    setPickingType(false);
+    setStep("form");
     const preset = SERVICE_PRESETS.find((s) => s.name === name);
     if (!preset) return;
     const current = f.getValues("name").trim();
@@ -148,10 +161,18 @@ function RuleForm({
   };
   return (
     <>
-      <form onSubmit={f.handleSubmit(onSubmit, toastFirstFieldError)} noValidate>
+      <form
+        // Hidden, not unmounted: what was typed stays.
+        hidden={step !== "form"}
+        onSubmit={f.handleSubmit(onSubmit, toastFirstFieldError)}
+        noValidate
+      >
         <FieldGroup className="gap-3">
-          <div className="overflow-hidden rounded-2xl border border-line">
-            <ChoiceRow label="Service Type" value={type} onClick={() => setPickingType(true)} />
+          <div
+            ref={(el) => void (openers.current.type = el)}
+            className="overflow-hidden rounded-2xl border border-line"
+          >
+            <ChoiceRow label="Service Type" value={type} onClick={() => setStep("type")} />
           </div>
           <Field>
             <FieldLabel htmlFor="fw-name">Service Name</FieldLabel>
@@ -168,15 +189,17 @@ function RuleForm({
               placeholder="2001:db8::10"
               {...f.register("ip")}
             />
-            <Button
-              type="button"
-              variant="secondary"
-              size="pill"
-              className="w-full"
-              onClick={() => setPicking(true)}
-            >
-              Select from Clients
-            </Button>
+            <div ref={(el) => void (openers.current.client = el)}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="pill"
+                className="w-full"
+                onClick={() => setStep("client")}
+              >
+                Select from Clients
+              </Button>
+            </div>
             <FieldDescription className="text-[13px]">
               If the device&apos;s IPv6 address changes, the rule stops working for it.
             </FieldDescription>
@@ -239,7 +262,7 @@ function RuleForm({
           </Button>
         </FormFooter>
       </form>
-      <FormDialog open={pickingType} onOpenChange={setPickingType} title="Select Service Type">
+      {step === "type" && (
         <div className="max-h-[60dvh] overflow-y-auto">
           <RadioList
             label="Select Service Type"
@@ -255,17 +278,17 @@ function RuleForm({
             ]}
           />
         </div>
-      </FormDialog>
-      <FormDialog open={picking} onOpenChange={setPicking} title="Internal IP">
+      )}
+      {step === "client" && (
         <ClientPickerList
           {...list}
           value={canonicalV6(ip.trim()) ?? ""}
           onSelect={(v) => {
             f.setValue("ip", v, { shouldDirty: true, shouldValidate: f.formState.isSubmitted });
-            setPicking(false);
+            setStep("form");
           }}
         />
-      </FormDialog>
+      )}
     </>
   );
 }
@@ -303,19 +326,31 @@ export function RuleFlow(
   },
 ) {
   const [rule, setRule] = useState<FirewallRule | null>(null);
+  const [step, setStep] = useState<Step>("form");
   const initial = p.editing && formRule(p.editing);
+  const back = () => setStep("form");
   const close = () => {
     setRule(null);
+    setStep("form");
     p.onOpenChange(false);
   };
   return (
     <>
       <FormDialog
         open={p.open && !rule}
-        onOpenChange={(o) => !o && close()}
-        title={initial ? "Edit Firewall Rule" : "Add a firewall rule"}
+        onOpenChange={(o) => !o && (step === "form" ? close() : back())}
+        onBack={step === "form" ? undefined : back}
+        title={
+          step !== "form"
+            ? STEP_TITLE[step]
+            : initial
+              ? "Edit Firewall Rule"
+              : "Add a firewall rule"
+        }
       >
         <RuleForm
+          step={step}
+          setStep={setStep}
           initial={initial}
           onSubmit={setRule}
           clients={p.clients}

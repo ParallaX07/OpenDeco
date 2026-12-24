@@ -28,24 +28,28 @@ export function RadioList<T extends string>(p: {
       aria-label={p.label}
       value={p.value}
       onValueChange={(v) => p.onSelect(v as T)}
-      className="gap-0 divide-y divide-line"
+      className="gap-0"
     >
       {p.options.map((o) => (
         <FieldLabel
           key={o.value}
-          className="has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0"
+          className="border-line has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0 has-[>[data-slot=field]]:not-last:border-b"
         >
           <Field
             orientation="horizontal"
             data-disabled={o.disabled}
-            className="min-h-14 items-center px-1 py-2"
+            className="min-h-14 items-center gap-3 px-1 py-2 has-[>[data-slot=field-content]]:items-center"
           >
             {o.icon}
             <FieldContent>
               <FieldTitle className="text-base">{o.label}</FieldTitle>
               {o.hint && <FieldDescription className="text-[13px]">{o.hint}</FieldDescription>}
             </FieldContent>
-            <RadioGroupItem value={o.value} disabled={o.disabled} />
+            <RadioGroupItem
+              value={o.value}
+              disabled={o.disabled}
+              className="size-5 border-ink-muted"
+            />
           </Field>
         </FieldLabel>
       ))}

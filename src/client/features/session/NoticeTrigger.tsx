@@ -12,9 +12,9 @@ export function NoticeTrigger({
       variant="ghost"
       {...props}
       title={title}
-      className="min-h-11 min-w-0 flex-1 justify-start truncate text-left font-normal"
+      className="min-h-11 min-w-0 flex-1 justify-start text-left font-normal"
     >
-      {title}
+      <span className="truncate">{title}</span>
       {extra > 0 && <span className="ml-2 text-ink-muted">+{extra}</span>}
     </Button>
   );

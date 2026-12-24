@@ -13,6 +13,7 @@
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-line: var(--line);
+  --color-scrim: var(--scrim);
   --color-brand: var(--brand);
   --color-brand-fg: var(--brand-fg);
   --color-brand-ink: var(--brand-ink);
@@ -81,6 +82,8 @@
   --ink: oklch(0.2 0.01 255);
   --ink-muted: oklch(0.48 0.015 255);
   --line: oklch(0.91 0.005 255);
+  /* Behind sheets and dialogs: always darkens, in both themes. */
+  --scrim: oklch(0.2 0.01 255 / 35%);
   --brand: oklch(0.52 0.1 210);
   --brand-fg: oklch(1 0 0);
   --brand-ink: oklch(0.47 0.095 210);
@@ -143,6 +146,7 @@
   --ink: oklch(0.97 0 0);
   --ink-muted: oklch(0.72 0.01 285);
   --line: oklch(0.36 0.004 285);
+  --scrim: oklch(0 0 0 / 65%);
   --brand: oklch(0.72 0.115 208);
   --brand-fg: oklch(0.18 0.03 210);
   --brand-ink: oklch(0.74 0.115 208);

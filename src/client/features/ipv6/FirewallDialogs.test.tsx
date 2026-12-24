@@ -87,7 +87,12 @@ describe("RuleFlow: Select from Clients", () => {
     type("Service Name", "web");
     type("Port", "8080");
     fireEvent.click(screen.getByRole("button", { name: "Select from Clients" }));
-    fireEvent.click(await screen.findByRole("radio", { name: /Device-2/ }));
+    const row = await screen.findByRole("radio", { name: /Device-2/ });
+    // The list takes the form's place: one sheet, one title, no second close button.
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    fireEvent.click(row);
     expect(screen.getByLabelText<HTMLInputElement>("Internal IP").value).toBe("2001:db8::6");
     expect(screen.getByLabelText<HTMLInputElement>("Service Name").value).toBe("web");
     expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("8080");

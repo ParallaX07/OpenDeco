@@ -118,7 +118,9 @@ export function buildNotices(status: Status, dismissed: readonly string[] = []):
       out.push({
         key: "state",
         severity: "ok",
-        text: deco.firmware ? `Connected · firmware ${deco.firmware}` : "Connected",
+        // The bar has room for the version only; the full build is in the detail.
+        text: deco.firmware ? `Connected · firmware ${deco.firmware.split(" ")[0]}` : "Connected",
+        ...(deco.firmware && { detail: `Firmware ${deco.firmware}` }),
         action: "release",
       });
       break;

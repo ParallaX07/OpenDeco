@@ -7,6 +7,8 @@ export type FormDialogProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  // A step inside the form: a Back button replaces the close button.
+  onBack?: () => void;
   children: React.ReactNode;
 };
 
