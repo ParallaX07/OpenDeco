@@ -14,7 +14,7 @@ import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
 import { minutesToClock } from "@/lib/wifi";
-import { Card, SectionLabel, SwitchRow } from "../ipv6/rows";
+import { Card, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
 import { TimeField } from "./TimeField";
 import { EditPanel } from "./parts";
@@ -56,7 +56,7 @@ function ScheduleForm(p: { schedule: Schedule; onSubmit: (v: Values) => void }) 
           control={control}
           name="keep24GhzOn"
           render={({ field }) => (
-            <Card className="border border-line">
+            <Card>
               <SwitchRow label="Keep 2.4 GHz on" checked={field.value} onChange={field.onChange} />
             </Card>
           )}
@@ -82,15 +82,14 @@ export function WifiSchedule({ view }: { view: WifiScheduleView }) {
   const allowed = verified.scheduleOff && (schedule.enabled || verified.scheduleOn);
   return (
     <>
-      <SectionLabel>Wi-Fi Schedule</SectionLabel>
       <WritesOffNote area="wifi" show={!writesOn} />
-      <Card>
+      <Card className="mt-4">
         <SwitchRow
           label="Wi-Fi Schedule"
           helper={
             schedule.enabled
               ? `Off ${minutesToClock(schedule.timeBegin)} to ${minutesToClock(schedule.timeEnd)}, router time`
-              : "Disabled"
+              : undefined
           }
           checked={schedule.enabled}
           disabled={!writesOn || busy || !allowed}

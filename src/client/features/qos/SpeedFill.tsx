@@ -93,12 +93,9 @@ export function SpeedTestFill(p: { qos: Qos; onFill: (values: Partial<BandwidthF
         {busy ? <Spinner data-icon="inline-start" /> : null}
         {busy ? "Testing..." : "Use speed test"}
       </Button>
-      <p className="text-[13px] text-ink-muted">
-        Fills in 90% of a speed test run by the panel's computer, which should be on a cable. A new
-        test uses up to 2 GB.
-      </p>
-      <p className="min-h-20 text-[13px] text-ink tabular-nums" aria-live="polite">
-        {text}
+      {/* One place for the hint and then the result, so Save does not jump. */}
+      <p className="min-h-10 text-[13px] text-ink-muted tabular-nums" aria-live="polite">
+        {text || "Uses up to 2 GB. Cable the panel computer."}
       </p>
     </div>
   );

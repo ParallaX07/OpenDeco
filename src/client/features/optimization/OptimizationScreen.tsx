@@ -19,25 +19,19 @@ import { WritesOffNote } from "@/components/WritesOffNote";
 import { Card, InfoRow, SectionLabel } from "@/features/ipv6/rows";
 import { useJobActive } from "@/features/wifi/useWifi";
 import { useWritesOn } from "@/hooks/useWritesOn";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { bandValue, resultValue } from "./format";
 import { useOptimization, useOptimize, useScan } from "./useOptimization";
 
 const BAND_NAME: Record<WifiBand, string> = { band2_4: "2.4 GHz", band5_1: "5 GHz" };
 
-function headline(view: OptimizationView, scanning: boolean): { title: string; text: string } {
-  if (scanning) return { title: "Scanning...", text: "Wi-Fi Interference: detecting." };
+function headline(view: OptimizationView, scanning: boolean): string {
+  if (scanning) return "Scanning...";
   if (view.scan?.fresh) {
-    return view.scan.needOptimize
-      ? {
-          title: "Interference found",
-          text: "Some frequency bands have interference: optimize them now.",
-        }
-      : { title: "No optimization needed", text: "The last scan found nothing to optimize." };
+    return view.scan.needOptimize ? "Interference found" : "No optimization needed";
   }
-  return {
-    title: "Wi-Fi Interference",
-    text: "Scan for interference on your Wi-Fi channels, then optimize them if needed.",
-  };
+  return "Wi-Fi Interference";
 }
 
 function Body({ view }: { view: OptimizationView }) {
@@ -54,25 +48,21 @@ function Body({ view }: { view: OptimizationView }) {
     <>
       <WritesOffNote area="optimization" show={!areaOn && view.scannable.ok} />
       {!view.scannable.ok && (
-        <Alert className="rounded-xl border-0 bg-surface-2" data-testid="unwritable">
+        <Alert data-testid="unwritable">
           <Info aria-hidden />
-          <AlertDescription>
-            {view.scannable.reason}. This screen is read-only: the panel does not scan or optimize
-            until both have been verified on this Deco.
-          </AlertDescription>
+          <AlertDescription>{view.scannable.reason}.</AlertDescription>
         </Alert>
       )}
-      <section className="flex flex-col items-center gap-2 rounded-2xl bg-linear-to-br from-hero-from to-hero-to p-6 text-center text-hero-fg">
+      {/* One row whatever the state, so a scan never moves the page. */}
+      <section className="flex min-h-14 items-center gap-3">
         {scanning ? (
-          <Spinner className="size-12" />
+          <Spinner className="size-6 text-ink-muted" />
         ) : (
-          <Radar className="size-12" strokeWidth={1.5} aria-hidden />
+          <Radar className={cn("size-6", found ? "text-warn" : "text-ink-muted")} aria-hidden />
         )}
-        <h2 className="text-lg font-semibold">{head.title}</h2>
-        {/* Two lines reserved: the text changes with the state, the height does not. */}
-        <p className="min-h-10 text-sm" aria-live="polite">
-          {head.text}
-        </p>
+        <h2 className="text-[22px] leading-7 font-[550] tracking-[-0.02em]" aria-live="polite">
+          {head}
+        </h2>
       </section>
       <Card>
         {view.bands.map((b) => (
@@ -83,12 +73,12 @@ function Body({ view }: { view: OptimizationView }) {
           />
         ))}
       </Card>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <Button
           type="button"
           size="pill"
-          variant={found ? "outline" : "default"}
-          className="w-full"
+          variant={found ? "secondary" : "default"}
+          className="w-full sm:w-48"
           disabled={!view.scannable.ok || !areaOn || scanning || jobActive}
           onClick={() => scan.mutate()}
         >
@@ -97,8 +87,8 @@ function Body({ view }: { view: OptimizationView }) {
         <Button
           type="button"
           size="pill"
-          variant={found ? "default" : "outline"}
-          className="w-full"
+          variant={found ? "default" : "secondary"}
+          className="w-full sm:w-48"
           disabled={
             !found || !view.writable.ok || !areaOn || scanning || jobActive || optimize.isPending
           }
@@ -111,10 +101,10 @@ function Body({ view }: { view: OptimizationView }) {
         <section>
           <SectionLabel>Last optimization</SectionLabel>
           {keptChannels(view.result.before, after) && (
-            <p className="px-1 pb-2 text-sm text-ink-muted">{KEPT_CHANNELS}.</p>
+            <p className="pb-2 text-[13px] text-ink-muted">{KEPT_CHANNELS}.</p>
           )}
           {view.result.changed.length > 0 && (
-            <p className="px-1 pb-2 text-sm break-words text-ink-muted">
+            <p className="pb-2 text-[13px] break-words text-ink-muted">
               Other Wi-Fi fields changed: {view.result.changed.join(", ")}.
             </p>
           )}
@@ -159,17 +149,22 @@ function Body({ view }: { view: OptimizationView }) {
 export function OptimizationScreen() {
   const q = useOptimization();
   const d = q.data;
+  const entrance = useEntrance(d !== undefined);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Network Optimization" />
       <Freshness
         readAt={d?.readAt}
         stale={d?.stale || q.isError}
         refreshing={d?.refreshing && !q.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {q.isPending ? (
-          <Skeleton className="h-96 w-full rounded-2xl" />
+          <>
+            <Skeleton className="h-14" />
+            <Skeleton className="h-28" />
+            <Skeleton className="h-12" />
+          </>
         ) : d ? (
           <Body view={d} />
         ) : (

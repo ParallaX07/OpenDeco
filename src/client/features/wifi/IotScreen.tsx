@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { cn } from "cn";
 import type { z } from "zod";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
@@ -18,14 +19,14 @@ import { Unavailable } from "@/components/shell/Unavailable";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
 import { SECURITY_LABELS } from "@/lib/wifi";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
-import { EditPanel, PasswordRow } from "./parts";
+import { EditPanel, PasswordRow, RowsSkeleton } from "./parts";
 import { useJobActive, useSaveIot, useWifi, useWifiPasswords } from "./useWifi";
 
 type Iot = NonNullable<WifiView["iot"]>;
@@ -50,19 +51,12 @@ function IotForm(p: { iot: Iot; onSubmit: (v: Values) => void }) {
       <FieldGroup className="gap-3">
         <Field>
           <FieldLabel htmlFor="iot-ssid">Network Name (SSID)</FieldLabel>
-          <Input
-            id="iot-ssid"
-            className="h-11"
-            autoComplete="off"
-            spellCheck={false}
-            {...f.register("ssid")}
-          />
+          <Input id="iot-ssid" autoComplete="off" spellCheck={false} {...f.register("ssid")} />
         </Field>
         <Field>
           <FieldLabel htmlFor="iot-password">Password</FieldLabel>
           <Input
             id="iot-password"
-            className="h-11"
             autoComplete="off"
             spellCheck={false}
             placeholder={p.iot.hasPassword ? "Leave blank to keep the current one" : ""}
@@ -96,16 +90,14 @@ function IotBody(p: { view: WifiView; iot: Iot; writesOn: boolean }) {
       <Card>
         <SwitchRow
           label="IoT Network"
-          helper={bands.length ? `On: ${bands.join(" and ")}` : "Turns on for 2.4 GHz only."}
+          helper={bands.length ? `On: ${bands.join(" and ")}` : "Turns on 2.4 GHz only."}
           checked={iot.enabled}
           disabled={locked}
           onChange={(enabled) => save.mutate({ enabled })}
         />
       </Card>
       <NotVerified show={!p.view.verified.iot} />
-      {p.view.verified.iot && reason && (
-        <p className="px-1 text-[13px] text-ink-muted">{reason}.</p>
-      )}
+      {p.view.verified.iot && reason && <p className="text-[13px] text-ink-muted">{reason}.</p>}
       <SectionLabel>Settings</SectionLabel>
       <Card>
         <InfoRow label="Network Name (SSID)" value={iot.ssid} />
@@ -147,24 +139,26 @@ export function IotScreen() {
   const wifi = useWifi();
   const writesOn = useWritesOn("wifi");
   const view = wifi.data;
+  const entrance = useEntrance(!!view);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="IoT Network" />
       <Freshness
         readAt={view?.readAt}
         stale={view?.stale || wifi.isError}
         refreshing={view?.refreshing && !wifi.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {wifi.isPending ? (
           <div className="flex flex-col gap-3" aria-busy="true">
-            <Skeleton className="h-16 w-full rounded-2xl" />
-            <Skeleton className="h-40 w-full rounded-2xl" />
+            <RowsSkeleton rows={1} />
+            <SectionLabel>Settings</SectionLabel>
+            <RowsSkeleton rows={3} />
           </div>
         ) : view?.iot ? (
           <IotBody view={view} iot={view.iot} writesOn={writesOn} />
         ) : view ? (
-          <p className="px-1 text-sm text-ink-muted">Not reported by this Deco.</p>
+          <p className="text-[13px] text-ink-muted">Not reported by this Deco.</p>
         ) : (
           <Unavailable error={wifi.error} />
         )}

@@ -144,6 +144,7 @@ function showRollbackToast(
             : `${what}: applied. Keep these changes? Reverting in ${secondsLeft ?? 0} s`,
         {
           id,
+          className: "tabular-nums",
           duration: Infinity,
           // Must stay dismissible: sonner ignores a cancel (Revert) click on a toast that
           // is not. A swiped-away toast comes back with the next countdown tick or poll.
@@ -220,6 +221,11 @@ export function showJobToast(
       toast.error(text, { id, duration: Infinity, closeButton: true, onDismiss: onClose });
       return;
     default:
-      toast.loading(text, { id, duration: Infinity, dismissible: false });
+      toast.loading(text, {
+        id,
+        className: "tabular-nums",
+        duration: Infinity,
+        dismissible: false,
+      });
   }
 }

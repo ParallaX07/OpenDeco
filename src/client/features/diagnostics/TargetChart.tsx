@@ -46,7 +46,7 @@ export default function TargetChart({
       : new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const config = {
     ms: { label: "Latency", color: "var(--chart-1)" },
-    loss: { label: "Loss", color: "var(--warn)" },
+    loss: { label: "Loss", color: "var(--chart-3)" },
   } satisfies ChartConfig;
   const xAxis = {
     dataKey: "ts",
@@ -92,24 +92,25 @@ export default function TargetChart({
   const labelFormatter = (_: unknown, p: readonly { payload?: { ts?: number } }[]) =>
     p[0]?.payload?.ts ? formatDateTime(p[0].payload.ts) : "";
   return (
-    <section
-      aria-label={`${TARGET_LABEL[target]} timeline`}
-      className="rounded-2xl bg-surface px-3 pt-3 pb-2"
-      data-testid={`hist-chart-${target}`}
-    >
-      <h3 className="px-1 pb-1 text-[13px] font-semibold text-ink-muted">{TARGET_LABEL[target]}</h3>
+    <section aria-label={`${TARGET_LABEL[target]} timeline`} data-testid={`hist-chart-${target}`}>
+      <div className="flex items-baseline justify-between gap-3 pb-1">
+        <h3 className="text-[15px] font-[550]">{TARGET_LABEL[target]}</h3>
+        <p className="text-xs text-ink-muted">Latency ms · loss %</p>
+      </div>
       <ChartContainer config={config} className="aspect-auto h-32 w-full">
         <LineChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--line)" />
           <XAxis {...xAxis} hide />
           <YAxis width={32} tickLine={false} axisLine={false} />
           {bands}
-          <ChartTooltip content={<ChartTooltipContent labelFormatter={labelFormatter} />} />
+          <ChartTooltip
+            content={<ChartTooltipContent className="bg-raised" labelFormatter={labelFormatter} />}
+          />
           <Line
             dataKey="ms"
             type="monotone"
             stroke="var(--color-ms)"
-            strokeWidth={2}
+            strokeWidth={1.5}
             dot={false}
             connectNulls={false}
             isAnimationActive={false}
@@ -135,13 +136,12 @@ export default function TargetChart({
             tickCount={2}
           />
           {bands}
-          <ChartTooltip content={<ChartTooltipContent labelFormatter={labelFormatter} />} />
+          <ChartTooltip
+            content={<ChartTooltipContent className="bg-raised" labelFormatter={labelFormatter} />}
+          />
           <Bar dataKey="loss" fill="var(--color-loss)" barSize={3} isAnimationActive={false} />
         </BarChart>
       </ChartContainer>
-      <p className="px-1 text-[12px] text-ink-muted">
-        Latency in ms above, packet loss in % below.
-      </p>
     </section>
   );
 }

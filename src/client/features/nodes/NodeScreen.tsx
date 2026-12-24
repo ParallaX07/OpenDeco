@@ -10,10 +10,13 @@ import {
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
+import { Item, ItemTitle } from "@/components/ui/item";
 import { OptionPicker } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, InfoRow } from "@/features/ipv6/rows";
 import { Shell } from "@/features/wan/AdvancedScreens";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { RebootButton } from "./RebootButton";
 import { useNodes, useSaveLocation } from "./useNodes";
 
@@ -52,10 +55,7 @@ function LocationCard({ node, writesOn }: { node: NodeDetail; writesOn: boolean 
         />
       </Card>
       {!preset && (
-        <p className="px-1 text-[13px] text-ink-muted">
-          This location was set in the Deco app and the panel could not put it back. Change it
-          there.
-        </p>
+        <p className="text-[13px] text-ink-muted">Set in the Deco app. Change it there.</p>
       )}
       <Button
         type="submit"
@@ -77,13 +77,32 @@ function LocationCard({ node, writesOn }: { node: NodeDetail; writesOn: boolean 
   );
 }
 
-function Detail({ view, id, writesOn }: { view: NodesView; id: string; writesOn: boolean }) {
+function Detail({
+  view,
+  id,
+  writesOn,
+  entrance,
+}: {
+  view: NodesView;
+  id: string;
+  writesOn: boolean;
+  entrance?: string;
+}) {
   const node = view.nodes.find((n) => n.id === id);
-  if (!node) return <p className="px-1 text-sm text-ink-muted">There is no Deco with this id.</p>;
+  if (!node) return <p className="text-[13px] text-ink-muted">There is no Deco with this id.</p>;
   return (
-    <>
+    <div className={cn("flex flex-col gap-3", entrance)}>
       <Card>
-        <InfoRow label="Status" value={node.online ? "Online" : "Offline"} />
+        <Item size="row" className="justify-between gap-4">
+          <ItemTitle>Status</ItemTitle>
+          <span className="flex items-center gap-2 text-[13px]">
+            <span
+              className={cn("size-2 rounded-full", node.online ? "bg-ok" : "bg-danger")}
+              aria-hidden
+            />
+            {node.online ? "Online" : "Offline"}
+          </span>
+        </Item>
         <InfoRow label="Role" value={node.role === "main" ? "Main" : "Satellite"} />
         <InfoRow label="Model" value={node.model} />
         <InfoRow label="IP Address" value={node.ip} />
@@ -96,16 +115,19 @@ function Detail({ view, id, writesOn }: { view: NodesView; id: string; writesOn:
         targets={node.online ? [node] : []}
         writable={view.reboot}
       />
-    </>
+    </div>
   );
 }
 
 export function NodeScreen({ id }: { id: string }) {
   const q = useNodes();
+  const entrance = useEntrance(!!q.data);
   const name = q.data?.nodes.find((n) => n.id === id)?.name ?? "Deco";
   return (
     <Shell title={name} area="nodes" q={q} backTo="/">
-      {(writesOn) => q.data && <Detail view={q.data} id={id} writesOn={writesOn} />}
+      {(writesOn) =>
+        q.data && <Detail view={q.data} id={id} writesOn={writesOn} entrance={entrance} />
+      }
     </Shell>
   );
 }

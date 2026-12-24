@@ -1,15 +1,17 @@
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { Card, SwitchRow } from "../ipv6/rows";
+import { RowsSkeleton } from "./parts";
 import { useJobActive, useSaveBeamforming, useSaveFastRoaming, useWifiSwitch } from "./useWifi";
 
 function ToggleScreen(p: {
   title: string;
-  helper: string;
+  helper?: string;
   kind: "fast-roaming" | "beamforming";
   save: ReturnType<typeof useSaveFastRoaming>;
 }) {
@@ -17,17 +19,20 @@ function ToggleScreen(p: {
   const writesOn = useWritesOn("wifi");
   const busy = useJobActive() || p.save.isPending;
   const value = wifi.data?.enabled ?? null;
+  const entrance = useEntrance(!!wifi.data);
   return (
-    <div className="max-w-160">
-      <SubPageBar title={p.title} backTo="/more/advanced" />
+    <div>
+      <SubPageBar title={p.title} backTo="/more" />
       <Freshness
         readAt={wifi.data?.readAt}
         stale={wifi.data?.stale || wifi.isError}
         refreshing={wifi.data?.refreshing && !wifi.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {wifi.isPending ? (
-          <Skeleton className="h-16 w-full rounded-2xl" />
+          <div aria-busy="true">
+            <RowsSkeleton rows={1} />
+          </div>
         ) : wifi.data ? (
           <>
             <WritesOffNote area="wifi" show={!writesOn} />
@@ -54,19 +59,12 @@ export function FastRoamingScreen() {
     <ToggleScreen
       title="Fast Roaming"
       kind="fast-roaming"
-      helper="Lets devices move between Decos faster (802.11r). A few older devices cannot connect while it is on."
+      helper="A few older devices can't connect while it is on."
       save={useSaveFastRoaming()}
     />
   );
 }
 
 export function BeamformingScreen() {
-  return (
-    <ToggleScreen
-      title="Beamforming"
-      kind="beamforming"
-      helper="Focuses the Wi-Fi signal toward your devices for a stronger connection."
-      save={useSaveBeamforming()}
-    />
-  );
+  return <ToggleScreen title="Beamforming" kind="beamforming" save={useSaveBeamforming()} />;
 }

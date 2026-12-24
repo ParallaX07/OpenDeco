@@ -29,10 +29,12 @@ import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { api } from "@/lib/api";
 import { toastFirstFieldError } from "@/lib/forms";
-import { priorityText } from "../clients/ClientSettingsRows";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
+import { priorityText } from "../clients/priorityText";
 import { usePost, useSetPriority } from "../clients/useClientActions";
 import { useSpeedTests } from "../diagnostics/useSpeed";
-import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
+import { Card, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "../wifi/NotVerified";
 import { SpeedTestFill } from "./SpeedFill";
 import { EditPanel } from "../wifi/parts";
@@ -51,7 +53,23 @@ const useQos = () =>
     retry: false,
   });
 
-const mbps = (v: number | null) => (v === null ? null : `${v} Mbps`);
+function Rate({ label, value }: { label: string; value: number | null }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[13px] text-ink-muted">{label}</p>
+      <p className="truncate leading-[52px] tabular-nums">
+        {value === null ? (
+          <span className="text-[22px] font-[350] text-ink-muted">Not set</span>
+        ) : (
+          <>
+            <span className="text-[44px] font-[350] tracking-[-0.045em]">{value}</span>{" "}
+            <span className="text-base text-ink-muted">Mbps</span>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
 
 // ceiling: "well below" is under half the last measured speed, in either direction.
 export function capWarning(next: BandwidthForm, measured: Measured): string | null {
@@ -81,7 +99,7 @@ function BandwidthEdit(p: { bandwidth: Bandwidth; onSubmit: (v: BandwidthForm) =
       <FieldLabel htmlFor={`qos-${name}`}>{label}</FieldLabel>
       <Input
         id={`qos-${name}`}
-        className="h-11 tabular-nums"
+        className="tabular-nums"
         type="number"
         inputMode="decimal"
         step="any"
@@ -103,7 +121,7 @@ function BandwidthEdit(p: { bandwidth: Bandwidth; onSubmit: (v: BandwidthForm) =
           }}
         />
         <FormFooter>
-          <Button type="submit" size="pill" className="w-full sm:w-auto">
+          <Button type="submit" size="pill" className="w-full">
             Save
           </Button>
         </FormFooter>
@@ -129,20 +147,21 @@ export function BandwidthView(p: {
         <SwitchRow
           label="QoS"
           helper={
-            b.enabled
-              ? "Shares the line so High Priority can work. Turn it off in the Deco app."
-              : "Turn it on in the Deco app; the bandwidth can be changed here while it is on."
+            b.enabled ? "Turn off in the Deco app." : "Turn on in the Deco app to set bandwidth."
           }
           checked={b.enabled}
           disabled
           onChange={() => {}}
         />
-        <InfoRow label="Download bandwidth" value={mbps(b.downMbps)} />
-        <InfoRow label="Upload bandwidth" value={mbps(b.upMbps)} />
       </Card>
+      <div className="grid grid-cols-2 gap-4">
+        <Rate label="Download bandwidth" value={b.downMbps} />
+        <Rate label="Upload bandwidth" value={b.upMbps} />
+      </div>
       <Button
         size="pill"
         variant="secondary"
+        className="sm:self-start"
         disabled={locked || !b.enabled}
         onClick={() => setEditing(true)}
       >
@@ -200,9 +219,14 @@ export function PriorityList(p: {
         {p.devices.map((d) => (
           <Item key={d.mac} size="row" className="justify-between gap-4">
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="line-clamp-none text-base">
-                <Link to="/clients" search={{ mac: d.mac }} className="truncate">
-                  {d.name}
+              <ItemTitle className="line-clamp-none w-full">
+                <Link
+                  to="/clients"
+                  search={{ mac: d.mac }}
+                  title={d.name}
+                  className="relative block min-w-0 after:absolute after:inset-x-0 after:-inset-y-3"
+                >
+                  <span className="block truncate">{d.name}</span>
                 </Link>
               </ItemTitle>
               <ItemDescription className="text-[13px] text-ink-muted tabular-nums">
@@ -211,7 +235,7 @@ export function PriorityList(p: {
             </ItemContent>
             <ItemActions>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="pill"
                 disabled={!p.writesOn || p.pending}
                 onClick={() => p.onStop(d.mac)}
@@ -226,8 +250,8 @@ export function PriorityList(p: {
             <ItemDescription className="line-clamp-none text-[13px] text-ink-muted">
               {p.qosOn
                 ? p.devices.length
-                  ? "Add devices from a device's page."
-                  : "No device has High Priority. Add one from its page."
+                  ? "Add from a device's page."
+                  : "None yet. Add from a device's page."
                 : "High Priority works only with QoS on."}
             </ItemDescription>
           </ItemContent>
@@ -252,6 +276,7 @@ export function QosScreen() {
   const writesOn = useWritesOn("qos");
   const clientsOn = useWritesOn("clients");
   const busy = useJobActive();
+  const entrance = useEntrance(data !== undefined);
   const save = usePost<BandwidthRequest>(
     () => "/api/qos/bandwidth",
     (v) => v,
@@ -263,7 +288,7 @@ export function QosScreen() {
     up: tests?.find((t) => t.uploadMbps !== null)?.uploadMbps ?? null,
   };
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="QoS" />
       <Freshness
         readAt={data?.readAt}
@@ -273,9 +298,13 @@ export function QosScreen() {
       {!data && error ? (
         <Unavailable error={error} />
       ) : !data ? (
-        <Skeleton className="h-50 rounded-2xl" />
+        <div className="flex flex-col gap-3" aria-busy>
+          <Skeleton className="h-14" />
+          <Skeleton className="h-[72px]" />
+          <Skeleton className="h-12" />
+        </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className={cn("flex flex-col gap-3", entrance)}>
           <WritesOffNote area="qos" show={!writesOn} />
           <NotVerified show={!data.writable.ok} />
           {data.bandwidth ? (
@@ -286,7 +315,7 @@ export function QosScreen() {
               onSet={(req) => save.mutate(req)}
             />
           ) : (
-            <p className="px-1 text-sm text-ink-muted">
+            <p className="text-sm text-ink-muted">
               The Deco's bandwidth settings are not readable.
             </p>
           )}

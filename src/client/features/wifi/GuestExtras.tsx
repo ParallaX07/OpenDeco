@@ -57,7 +57,7 @@ function LimitForm(p: { limit: Limit; onSubmit: (v: LimitValues) => void }) {
           control={f.control}
           name="enabled"
           render={({ field }) => (
-            <Card className="border border-line">
+            <Card>
               <SwitchRow label="Bandwidth Limit" checked={field.value} onChange={field.onChange} />
             </Card>
           )}
@@ -68,7 +68,6 @@ function LimitForm(p: { limit: Limit; onSubmit: (v: LimitValues) => void }) {
             id="guest-down"
             type="number"
             inputMode="numeric"
-            className="h-11"
             {...f.register("downstreamMbps", { setValueAs: typed })}
           />
         </Field>
@@ -78,7 +77,6 @@ function LimitForm(p: { limit: Limit; onSubmit: (v: LimitValues) => void }) {
             id="guest-up"
             type="number"
             inputMode="numeric"
-            className="h-11"
             {...f.register("upstreamMbps", { setValueAs: typed })}
           />
         </Field>
@@ -106,7 +104,6 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
         {localAccess !== null && (
           <SwitchRow
             label="Allow Local Access"
-            helper="Guests can access your local network devices."
             checked={localAccess}
             disabled={
               locked ||
@@ -133,10 +130,10 @@ export function GuestExtras({ view, locked }: { view: WifiView; locked: boolean 
       </Card>
       <NotVerified show={!view.verified.guestAccess || !view.verified.guestLimit} />
       {guestOn && (view.verified.guestAccess || view.verified.guestLimit) && (
-        <p className="px-1 text-[13px] text-ink-muted">{GUEST_ON_REASON}.</p>
+        <p className="text-[13px] text-ink-muted">{GUEST_ON_REASON}.</p>
       )}
       {!guestOn && view.verified.guestAccess && view.guest.accessDiffers && (
-        <p className="px-1 text-[13px] text-ink-muted">{GUEST_ACCESS_DIFFERS_REASON}.</p>
+        <p className="text-[13px] text-ink-muted">{GUEST_ACCESS_DIFFERS_REASON}.</p>
       )}
       <ConfirmDialog
         open={asking}

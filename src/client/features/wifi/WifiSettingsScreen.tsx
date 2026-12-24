@@ -5,6 +5,7 @@ import { queryKeys } from "@shared/query-keys";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { z } from "zod";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
@@ -12,13 +13,13 @@ import { Unavailable } from "@/components/shell/Unavailable";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
 import { SECURITY_LABELS } from "@/lib/wifi";
 import { Card, ChoiceRow, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
-import { EditPanel, MainConfirm, PasswordRow } from "./parts";
+import { EditPanel, MainConfirm, PasswordRow, RowsSkeleton } from "./parts";
 import { useJobActive, useSaveMain, useWifi, useWifiPasswords, type MainChange } from "./useWifi";
 
 const editSchema = z.object({
@@ -50,19 +51,12 @@ function EditForm(p: { view: WifiView; onSubmit: (change: MainChange) => void })
       <FieldGroup className="gap-3">
         <Field>
           <FieldLabel htmlFor="main-ssid">Network Name (SSID)</FieldLabel>
-          <Input
-            id="main-ssid"
-            className="h-11"
-            autoComplete="off"
-            spellCheck={false}
-            {...f.register("ssid")}
-          />
+          <Input id="main-ssid" autoComplete="off" spellCheck={false} {...f.register("ssid")} />
         </Field>
         <Field>
           <FieldLabel htmlFor="main-password">Password</FieldLabel>
           <Input
             id="main-password"
-            className="h-11"
             autoComplete="off"
             spellCheck={false}
             placeholder="Leave blank to keep the current one"
@@ -82,7 +76,7 @@ const BANDS = [
   {
     key: "band5_1",
     label: "5 GHz",
-    note: "5 GHz carries the link between your Decos; not tested on the M4.",
+    note: "Links your Decos. Not tested on the M4.",
   },
 ] as const;
 
@@ -136,12 +130,7 @@ function MainNetwork(p: { view: WifiView; writesOn: boolean; busy: boolean }) {
             )
           }
         />
-        <ChoiceRow
-          label="Edit"
-          value="Name, password"
-          onClick={() => setEditing(true)}
-          disabled={locked}
-        />
+        <ChoiceRow label="Edit" value="" onClick={() => setEditing(true)} disabled={locked} />
       </Card>
       <SectionLabel>Band</SectionLabel>
       <Card>
@@ -194,19 +183,22 @@ export function WifiSettingsScreen() {
   const writesOn = useWritesOn("wifi");
   const busy = useJobActive();
   const view = wifi.data;
+  const entrance = useEntrance(!!view);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Wi-Fi Settings" />
       <Freshness
         readAt={view?.readAt}
         stale={view?.stale || wifi.isError}
         refreshing={view?.refreshing && !wifi.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {wifi.isPending ? (
           <div className="flex flex-col gap-3" aria-busy="true">
-            <Skeleton className="h-60 w-full rounded-2xl" />
-            <Skeleton className="h-28 w-full rounded-2xl" />
+            <SectionLabel>Wi-Fi Network</SectionLabel>
+            <RowsSkeleton rows={5} />
+            <SectionLabel>Band</SectionLabel>
+            <RowsSkeleton rows={2} />
           </div>
         ) : view ? (
           <>

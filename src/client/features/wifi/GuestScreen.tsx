@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { z } from "zod";
 import { Freshness } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
@@ -18,14 +19,14 @@ import { Unavailable } from "@/components/shell/Unavailable";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
 import { DURATION_LABELS, SECURITY_LABELS } from "@/lib/wifi";
 import { Card, InfoRow, SectionLabel, SwitchRow } from "../ipv6/rows";
 import { GuestExtras } from "./GuestExtras";
-import { EditPanel, PasswordRow, Segmented } from "./parts";
+import { EditPanel, PasswordRow, RowsSkeleton, Segmented } from "./parts";
 import { useJobActive, useSaveGuest, useWifi, useWifiPasswords, type GuestChange } from "./useWifi";
 
 const formSchema = z
@@ -79,13 +80,7 @@ function GuestForm(p: { guest: WifiView["guest"]; onSubmit: (c: GuestChange) => 
       <FieldGroup className="gap-3">
         <Field>
           <FieldLabel htmlFor="guest-ssid">Network Name (SSID)</FieldLabel>
-          <Input
-            id="guest-ssid"
-            className="h-11"
-            autoComplete="off"
-            spellCheck={false}
-            {...f.register("ssid")}
-          />
+          <Input id="guest-ssid" autoComplete="off" spellCheck={false} {...f.register("ssid")} />
         </Field>
         <Field>
           <FieldLabel>Security</FieldLabel>
@@ -107,7 +102,6 @@ function GuestForm(p: { guest: WifiView["guest"]; onSubmit: (c: GuestChange) => 
             <FieldLabel htmlFor="guest-password">Password</FieldLabel>
             <Input
               id="guest-password"
-              className="h-11"
               autoComplete="off"
               spellCheck={false}
               placeholder={g.hasPassword ? "Leave blank to keep the current one" : ""}
@@ -208,19 +202,21 @@ function GuestBody(p: { view: WifiView; writesOn: boolean }) {
 export function GuestScreen() {
   const wifi = useWifi();
   const writesOn = useWritesOn("wifi");
+  const entrance = useEntrance(!!wifi.data);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Guest Network" />
       <Freshness
         readAt={wifi.data?.readAt}
         stale={wifi.data?.stale || wifi.isError}
         refreshing={wifi.data?.refreshing && !wifi.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {wifi.isPending ? (
           <div className="flex flex-col gap-3" aria-busy="true">
-            <Skeleton className="h-16 w-full rounded-2xl" />
-            <Skeleton className="h-52 w-full rounded-2xl" />
+            <RowsSkeleton rows={1} />
+            <SectionLabel>Settings</SectionLabel>
+            <RowsSkeleton rows={4} />
           </div>
         ) : wifi.data ? (
           <GuestBody view={wifi.data} writesOn={writesOn} />

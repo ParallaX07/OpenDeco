@@ -19,12 +19,22 @@ import { OptionPicker } from "@/features/ipv6/OptionPicker";
 import { Card, ChoiceRow, SwitchRow } from "@/features/ipv6/rows";
 import { Shell } from "@/features/wan/AdvancedScreens";
 import { toastFirstFieldError } from "@/lib/forms";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { useRebootSchedule, useSaveSchedule } from "./useNodes";
 
 const MODE_LABELS = { every_day: "Every Day", every_week: "Every Week" } as const;
 type DayValue = (typeof WEEKDAYS)[number];
 
-function ScheduleForm({ view, writesOn }: { view: RebootScheduleView; writesOn: boolean }) {
+function ScheduleForm({
+  view,
+  writesOn,
+  entrance,
+}: {
+  view: RebootScheduleView;
+  writesOn: boolean;
+  entrance?: string;
+}) {
   const save = useSaveSchedule();
   const values = useMemo<ScheduleFields>(
     () => ({ enabled: view.enabled, mode: view.mode, day: view.day, time: view.time }),
@@ -41,14 +51,14 @@ function ScheduleForm({ view, writesOn }: { view: RebootScheduleView; writesOn: 
   const off = !writesOn || !w.enabled;
   return (
     <form
-      className="flex flex-col gap-3"
+      className={cn("flex flex-col gap-3", entrance)}
       noValidate
       onSubmit={f.handleSubmit((v) => setToConfirm(v), toastFirstFieldError)}
     >
       <Card>
         <SwitchRow
           label="Reboot Schedule"
-          helper="The whole network restarts at this time."
+          helper="Restarts the whole network."
           checked={w.enabled}
           onChange={(v) => f.setValue("enabled", v, { shouldDirty: true })}
           disabled={!writesOn}
@@ -75,7 +85,6 @@ function ScheduleForm({ view, writesOn }: { view: RebootScheduleView; writesOn: 
             <Input
               id="reboot-time"
               type="time"
-              className="h-11"
               disabled={off}
               value={minutesToTime(w.time)}
               onChange={(e) => {
@@ -83,7 +92,7 @@ function ScheduleForm({ view, writesOn }: { view: RebootScheduleView; writesOn: 
                 if (time !== null) f.setValue("time", time, { shouldDirty: true });
               }}
             />
-            <FieldDescription>Router time, as the Deco reports it.</FieldDescription>
+            <FieldDescription>Router time.</FieldDescription>
           </Field>
         </FieldGroup>
       </Card>
@@ -137,9 +146,12 @@ function ScheduleForm({ view, writesOn }: { view: RebootScheduleView; writesOn: 
 
 export function RebootScheduleScreen() {
   const q = useRebootSchedule();
+  const entrance = useEntrance(!!q.data);
   return (
     <Shell title="Reboot Schedule" area="reboot-schedule" q={q} backTo="/more/system">
-      {(writesOn) => q.data && <ScheduleForm view={q.data} writesOn={writesOn} />}
+      {(writesOn) =>
+        q.data && <ScheduleForm view={q.data} writesOn={writesOn} entrance={entrance} />
+      }
     </Shell>
   );
 }

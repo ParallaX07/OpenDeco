@@ -7,11 +7,13 @@ import { Unavailable } from "@/components/shell/Unavailable";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { Card } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
+import { RowsSkeleton } from "./parts";
 import { useJobActive, useSaveWps, useWps } from "./useWifi";
 
 type Device = WpsView["devices"][number];
@@ -33,11 +35,11 @@ function WpsBody({ view }: { view: WpsView }) {
   return (
     <>
       <WritesOffNote area="wps" show={!writesOn} />
-      <p className="px-1 text-[13px] text-ink-muted">
+      <p className="text-[13px] text-ink-muted">
         Press Start, then press the WPS button on your device within {view.seconds} seconds.
       </p>
       {view.hidden && (
-        <p className="px-1 text-[13px] text-ink-muted">
+        <p className="text-[13px] text-ink-muted">
           WPS is not available while the network name is hidden.
         </p>
       )}
@@ -45,7 +47,7 @@ function WpsBody({ view }: { view: WpsView }) {
         {view.devices.map((d) => (
           <Item key={d.id} size="row" className="justify-between gap-4">
             <ItemContent className="min-w-0 gap-0">
-              <ItemTitle className="line-clamp-none text-base">
+              <ItemTitle className="line-clamp-none">
                 {d.name}
                 {d.main ? " (Main)" : ""}
               </ItemTitle>
@@ -98,17 +100,20 @@ function WpsBody({ view }: { view: WpsView }) {
 export function WpsScreen() {
   const wps = useWps();
   const view = wps.data;
+  const entrance = useEntrance(!!view);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="WPS" />
       <Freshness
         readAt={view?.readAt}
         stale={view?.stale || wps.isError}
         refreshing={view?.refreshing && !wps.isError}
       />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {wps.isPending ? (
-          <Skeleton className="h-36 w-full rounded-2xl" />
+          <div aria-busy="true">
+            <RowsSkeleton rows={2} />
+          </div>
         ) : view ? (
           <WpsBody view={view} />
         ) : (

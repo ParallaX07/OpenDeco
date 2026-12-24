@@ -16,7 +16,6 @@ export function TimeField(p: {
       <Input
         id={p.id}
         type="time"
-        className="h-11"
         defaultValue={minutesToClock(p.value)}
         onBlur={p.onBlur}
         // A half-typed time is NaN, which the schema refuses.

@@ -48,6 +48,24 @@ const result: DiagnosticsResult = {
 };
 
 describe("DiagnosticsScreen", () => {
+  it("lists a failing layer above the passing ones", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(queryKeys.diagnostics, {
+      ...result,
+      checks: [
+        result.checks[1]!,
+        { ...result.checks[0]!, id: "v6", layer: "ipv6", status: "fail" },
+      ],
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <DiagnosticsScreen />
+      </QueryClientProvider>,
+    );
+    const rows = screen.getAllByTestId(/^check-/).map((r) => r.getAttribute("data-testid"));
+    expect(rows).toEqual(["check-v6", "check-ping_gw"]);
+  });
+
   it("shows the cached last run: verdict, layers in order, values and the ICMP note", () => {
     const qc = new QueryClient();
     qc.setQueryData(queryKeys.diagnostics, result);

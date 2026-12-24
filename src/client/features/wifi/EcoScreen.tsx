@@ -10,12 +10,14 @@ import { Freshness, freshnessOf } from "@/components/Freshness";
 import { SubPageBar } from "@/components/PageHeader";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Unavailable } from "@/components/shell/Unavailable";
-import { Skeleton } from "@/components/ui/skeleton";
 import { WritesOffNote } from "@/components/WritesOffNote";
 import { useWritesOn } from "@/hooks/useWritesOn";
+import { useEntrance } from "@/lib/useEntrance";
 import { minutesToClock } from "@/lib/wifi";
+import { cn } from "cn";
 import { Card, InfoRow, SwitchRow } from "../ipv6/rows";
 import { NotVerified } from "./NotVerified";
+import { RowsSkeleton } from "./parts";
 import { WifiSchedule } from "./WifiSchedule";
 import { useEco, useJobActive, useSaveEco, useWifiSchedule } from "./useWifi";
 
@@ -61,7 +63,7 @@ function EcoBody({ eco, verified }: { eco: Eco; verified: boolean }) {
       <NotVerified show={!verified} />
       <NotVerified show={verified} what="Changing the time" />
       {verified && !eco.enabled && !onTried && (
-        <p className="px-1 text-[13px] text-ink-muted">{ECO_CUSTOM_ON_REASON}.</p>
+        <p className="text-[13px] text-ink-muted">{ECO_CUSTOM_ON_REASON}.</p>
       )}
       <TypedConfirmDialog
         open={asked !== null}
@@ -93,22 +95,27 @@ export function EcoScreen() {
   const schedule = useWifiSchedule();
   const eco = useEco();
   const view = eco.data;
+  const entrance = useEntrance(!!view);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="ECO Mode" />
       <Freshness {...freshnessOf(eco, schedule)} />
-      <div className="flex flex-col gap-3">
+      <div className={cn("flex flex-col gap-3", entrance)}>
         {eco.isPending ? (
-          <Skeleton className="h-28 w-full rounded-2xl" aria-busy="true" />
+          <div aria-busy="true">
+            <RowsSkeleton rows={2} />
+          </div>
         ) : view?.eco ? (
           <EcoBody eco={view.eco} verified={view.verified} />
         ) : view ? (
-          <p className="px-1 text-sm text-ink-muted">Not reported by this Deco.</p>
+          <p className="text-[13px] text-ink-muted">Not reported by this Deco.</p>
         ) : (
           <Unavailable error={eco.error} />
         )}
         {schedule.isPending ? (
-          <Skeleton className="h-28 w-full rounded-2xl" aria-busy="true" />
+          <div aria-busy="true" className="mt-4">
+            <RowsSkeleton rows={1} />
+          </div>
         ) : schedule.data ? (
           <WifiSchedule view={schedule.data} />
         ) : view ? (

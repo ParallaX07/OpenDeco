@@ -19,7 +19,7 @@ import { SubPageBar } from "@/components/PageHeader";
 import { Unavailable } from "@/components/shell/Unavailable";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
-import { Item, ItemContent, ItemGroup } from "@/components/ui/item";
+import { Item, ItemContent } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { AREA_LABEL, WritesOffNote } from "@/components/WritesOffNote";
@@ -27,6 +27,8 @@ import { useBlocked } from "@/features/clients/useClientActions";
 import { ConfirmDialog } from "@/features/clients/dialogs";
 import { Card, SectionLabel } from "@/features/ipv6/rows";
 import { useClients } from "@/hooks/useNetwork";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
 import { formatZoned } from "@/lib/format";
 import { ScheduleDialog, type DeviceChoice } from "./ScheduleDialog";
 import { actionText, whenText } from "./text";
@@ -82,10 +84,9 @@ export function SchedulesList(p: {
   const off = (["wifi", "clients"] as const).filter((a) => !view.areas[a]);
   return (
     <div className="flex flex-col gap-3">
-      <p className="px-1 text-[13px] text-ink-muted">
-        The panel sends these, not the Deco, so it must be running at the time. A run more than{" "}
-        {view.graceMinutes} minutes late is not sent. Times are in the panel host&apos;s zone,{" "}
-        {view.zone}.
+      <p className="text-[13px] text-ink-muted">
+        The panel must be running at the time. A run more than {view.graceMinutes} minutes late is
+        not sent.
       </p>
       {off.map((a) => (
         <WritesOffNote key={a} area={a} show />
@@ -93,9 +94,7 @@ export function SchedulesList(p: {
       <Card>
         {view.schedules.length === 0 && view.broken.length === 0 && (
           <Empty>
-            <EmptyDescription>
-              No schedules. Turn the Guest Network off at night, or block a device at a set time.
-            </EmptyDescription>
+            <EmptyDescription>No schedules.</EmptyDescription>
           </Empty>
         )}
         {view.schedules.map((s) => {
@@ -109,22 +108,18 @@ export function SchedulesList(p: {
                   onClick={() => p.onEdit(s)}
                   className="h-auto min-h-11 flex-col items-start gap-0 p-0 text-left whitespace-normal text-ink hover:no-underline"
                 >
-                  <span className="text-base font-medium break-words">{name}</span>
-                  <span className="text-sm font-normal text-ink-muted">
+                  <span className="text-[15px] font-[550] break-words">{name}</span>
+                  <span className="text-[13px] font-normal text-ink-muted">
                     {whenText(s.days, s.time, s.zone)}
                   </span>
                 </Button>
                 <p className="text-[13px] text-ink-muted tabular-nums">{nextText(s)}</p>
-                <p className="min-h-5 text-[13px] text-ink-muted tabular-nums">
-                  {s.lastRun ? (
-                    <>
-                      Last: <RunStatusText status={s.lastRun.status} />,{" "}
-                      {formatZoned(s.lastRun.dueAt, s.zone)}
-                    </>
-                  ) : (
-                    "Not run yet"
-                  )}
-                </p>
+                {s.lastRun ? (
+                  <p className="text-[13px] text-ink-muted tabular-nums">
+                    Last: <RunStatusText status={s.lastRun.status} />,{" "}
+                    {formatZoned(s.lastRun.dueAt, s.zone)}
+                  </p>
+                ) : null}
               </ItemContent>
               <Switch
                 size="lg"
@@ -140,7 +135,7 @@ export function SchedulesList(p: {
         {view.broken.map((b) => (
           <Item key={b.id} size="row" className="flex-nowrap gap-3">
             <ItemContent className="min-w-0 gap-0">
-              <p className="text-base font-medium">Unreadable schedule</p>
+              <p className="text-[15px] font-[550]">Unreadable schedule</p>
               <p className="text-[13px] text-ink-muted">{b.reason}</p>
             </ItemContent>
             <Button
@@ -172,7 +167,9 @@ export function SchedulesList(p: {
             {view.runs.map((r) => (
               <Item key={r.id} size="row">
                 <ItemContent className="min-w-0 gap-0">
-                  <p className="text-sm break-words">{actionText(r.action, r.targetName)}</p>
+                  <p className="text-[15px] font-[550] break-words">
+                    {actionText(r.action, r.targetName)}
+                  </p>
                   <p className="text-[13px] text-ink-muted tabular-nums">
                     <RunStatusText status={r.status} />, {formatZoned(r.dueAt, view.zone)}
                   </p>
@@ -218,23 +215,24 @@ export function SchedulesScreen() {
   // undefined: no dialog. null: a new schedule.
   const [editing, setEditing] = useState<ScheduleView | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<ScheduleView | null>(null);
+  const entrance = useEntrance(q.data !== undefined);
 
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Schedules" />
       {q.isPending ? (
-        <ItemGroup
-          className="gap-0 divide-y divide-line overflow-hidden rounded-2xl bg-surface"
-          aria-busy="true"
-        >
+        <div aria-busy="true">
+          <Skeleton className="h-9" />
           {[0, 1, 2].map((i) => (
-            <Item key={i} size="row">
-              <Skeleton className="h-21 w-full" />
-            </Item>
+            <div key={i} className="flex min-h-22 flex-col justify-center gap-2">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-3 w-56" />
+              <Skeleton className="h-3 w-40" />
+            </div>
           ))}
-        </ItemGroup>
+        </div>
       ) : q.data ? (
-        <>
+        <div className={cn(entrance)}>
           <SchedulesList
             view={q.data}
             pending={toggle.isPending}
@@ -284,7 +282,7 @@ export function SchedulesScreen() {
               setDeleting(null);
             }}
           />
-        </>
+        </div>
       ) : (
         <Unavailable error={q.error} />
       )}

@@ -1,5 +1,5 @@
 import { HISTORY_TARGETS, type HistoryResult } from "@shared/schemas/diagnostics";
-import { History, Info } from "lucide-react";
+import { History } from "lucide-react";
 import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { SubPageBar } from "@/components/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -23,13 +23,28 @@ import {
   hasMeasurement,
   type HistoryRangeId,
 } from "./historyFormat";
+import { useEntrance } from "@/lib/useEntrance";
+import { cn } from "cn";
+import { groupClass, SectionLabel } from "../ipv6/rows";
 import { useHistory } from "./useHistory";
 
-function Stat({ label, value, testId }: { label: string; value: string; testId?: string }) {
+function Stat({
+  label,
+  value,
+  testId,
+  className,
+}: {
+  label: string;
+  value: string;
+  testId?: string;
+  className?: string;
+}) {
   return (
-    <div className="rounded-2xl bg-surface px-4 py-3" data-testid={testId}>
+    <div className={cn("min-w-0", className)} data-testid={testId}>
       <p className="text-[13px] text-ink-muted">{label}</p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums">{value}</p>
+      <p className="text-[32px] leading-[52px] font-[350] tracking-[-0.045em] tabular-nums sm:text-[44px]">
+        {value}
+      </p>
     </div>
   );
 }
@@ -38,18 +53,23 @@ function Summary({ data }: { data: HistoryResult }) {
   const s = data.summary;
   return (
     <section aria-label="Summary" className="flex flex-col gap-2">
-      <div className="grid grid-cols-3 gap-2">
-        <Stat label="Uptime" value={formatUptime(s.uptimePct)} testId="hist-uptime" />
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+        <Stat
+          className="col-span-2 sm:col-span-1"
+          label="Uptime"
+          value={formatUptime(s.uptimePct)}
+          testId="hist-uptime"
+        />
         <Stat label="Outages" value={String(s.outageCount)} testId="hist-outages" />
         <Stat label="Time offline" value={formatDuration(s.outageMs)} />
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+      <ul className={groupClass}>
         {HISTORY_TARGETS.map((t) => {
           const st = s.targets[t];
           return (
-            <li key={t} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <span className="text-[15px]">{TARGET_LABEL[t]}</span>
-              <span className="text-sm text-ink-muted tabular-nums">
+            <li key={t} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
+              <span className="text-[15px] font-[550]">{TARGET_LABEL[t]}</span>
+              <span className="text-right text-[13px] text-ink-muted tabular-nums">
                 {st && hasMeasurement(st)
                   ? `${formatMs(st.ms)} avg · ${formatLoss(st.lossPct)} loss`
                   : "not measured"}
@@ -68,7 +88,7 @@ const LazyTargetChart = lazy(() => import("./TargetChart"));
 
 function TargetChart(p: ComponentProps<typeof LazyTargetChart>) {
   return (
-    <Suspense fallback={<Skeleton className="h-[254px] rounded-2xl" />}>
+    <Suspense fallback={<Skeleton className="h-[222px]" />}>
       <LazyTargetChart {...p} />
     </Suspense>
   );
@@ -76,7 +96,7 @@ function TargetChart(p: ComponentProps<typeof LazyTargetChart>) {
 
 function Legend() {
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-ink-muted">
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
       <span className="flex items-center gap-1.5">
         <span className="h-3 w-4 rounded-sm bg-danger/20" aria-hidden /> Outage
       </span>
@@ -85,7 +105,7 @@ function Legend() {
           className="h-3 w-4 rounded-sm bg-[repeating-linear-gradient(45deg,var(--ink-muted)_0_1px,transparent_1px_4px)] opacity-60"
           aria-hidden
         />
-        No data (the panel was not sampling)
+        No data
       </span>
     </p>
   );
@@ -93,28 +113,24 @@ function Legend() {
 
 function OutageList({ data }: { data: HistoryResult }) {
   if (!data.outages.length)
-    return (
-      <p className="rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted">
-        No outages in this range.
-      </p>
-    );
+    return <p className="text-[13px] text-ink-muted">No outages in this range.</p>;
   const rows = [...data.outages].sort((a, b) => b.start - a.start);
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+    <ul className={groupClass}>
       {rows.map((o) => (
         <li key={o.start} className="px-4 py-3" data-testid="hist-outage">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="text-[15px] font-medium tabular-nums">{formatDateTime(o.start)}</p>
-            <p className="text-sm text-ink-muted tabular-nums">
+            <p className="text-[15px] font-[550] tabular-nums">{formatDateTime(o.start)}</p>
+            <p className="text-[13px] text-ink-muted tabular-nums">
               {o.end === null
                 ? `ongoing · ${formatDuration(data.to - o.start)}`
                 : formatDuration(o.end - o.start)}
             </p>
           </div>
-          <p className="text-sm text-ink-muted tabular-nums">
+          <p className="text-[13px] text-ink-muted tabular-nums">
             {o.end === null ? "ongoing" : `to ${formatDateTime(o.end)}`}
           </p>
-          <p className="mt-0.5 text-sm break-words">{o.cause}</p>
+          <p className="text-[13px] break-words">{o.cause}</p>
         </li>
       ))}
     </ul>
@@ -124,13 +140,20 @@ function OutageList({ data }: { data: HistoryResult }) {
 function Loading() {
   return (
     <div className="flex flex-col gap-3" aria-busy>
-      <div className="grid grid-cols-3 gap-2">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-[66px] rounded-2xl" />
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+        <Skeleton className="col-span-2 h-[72px] sm:col-span-1" />
+        <Skeleton className="h-[72px]" />
+        <Skeleton className="h-[72px]" />
+      </div>
+      <div>
+        {HISTORY_TARGETS.map((t) => (
+          <div key={t} className="flex min-h-14 items-center justify-between">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-32" />
+          </div>
         ))}
       </div>
-      <Skeleton className="h-[222px] rounded-2xl" />
-      <Skeleton className="h-[222px] rounded-2xl" />
+      <Skeleton className="h-[222px]" />
     </div>
   );
 }
@@ -139,16 +162,13 @@ function Body({ data }: { data: HistoryResult }) {
   const minutes = Math.max(1, Math.round(data.intervalMs / 60_000));
   if (data.summary.samples === 0)
     return (
-      <Empty className="rounded-2xl bg-surface" data-testid="hist-empty">
+      <Empty data-testid="hist-empty">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <History />
           </EmptyMedia>
           <EmptyTitle>No samples yet</EmptyTitle>
-          <EmptyDescription>
-            The panel records a sample every {minutes} min. Check back after it has been running for
-            a while.
-          </EmptyDescription>
+          <EmptyDescription>One sample every {minutes} min.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -156,16 +176,18 @@ function Body({ data }: { data: HistoryResult }) {
   return (
     <div className="flex flex-col gap-3">
       <Summary data={data} />
-      <h2 className="px-1 text-[13px] font-semibold text-ink-muted">Timeline</h2>
+      <SectionLabel>Timeline</SectionLabel>
       {measured.length ? (
-        measured.map((t) => <TargetChart key={t} target={t} data={data} />)
+        <>
+          <Legend />
+          {measured.map((t) => (
+            <TargetChart key={t} target={t} data={data} />
+          ))}
+        </>
       ) : (
-        <p className="rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted">
-          No latency or loss was measured in this range.
-        </p>
+        <p className="text-[13px] text-ink-muted">No latency or loss was measured in this range.</p>
       )}
-      <Legend />
-      <h2 className="px-1 text-[13px] font-semibold text-ink-muted">Outages</h2>
+      <SectionLabel>Outages</SectionLabel>
       <OutageList data={data} />
     </div>
   );
@@ -174,17 +196,11 @@ function Body({ data }: { data: HistoryResult }) {
 export function ConnectionHistoryScreen() {
   const [range, setRange] = useState<HistoryRangeId>("24h");
   const q = useHistory(range);
+  const entrance = useEntrance(q.data !== undefined);
   return (
-    <div className="max-w-160">
+    <div>
       <SubPageBar title="Connection History" />
       <div className="mt-1 flex flex-col gap-3">
-        <Alert className="rounded-xl border-0 bg-surface-2">
-          <Info aria-hidden />
-          <AlertDescription>
-            Pings from the panel host to the Deco, the ISP gateway and public targets, plus the
-            Deco's own status while the panel is in use. Times are in your browser's time zone.
-          </AlertDescription>
-        </Alert>
         <Tabs value={range} onValueChange={(v) => setRange(v as HistoryRangeId)}>
           <TabsList aria-label="Range" className="w-full">
             {HISTORY_RANGES.map((r) => (
@@ -195,7 +211,13 @@ export function ConnectionHistoryScreen() {
           </TabsList>
         </Tabs>
         {q.data ? (
-          <div className={q.isPlaceholderData ? "opacity-60 transition-opacity" : undefined}>
+          <div
+            className={cn(
+              "transition-opacity duration-(--dur-in) ease-out",
+              q.isPlaceholderData && "opacity-60",
+              entrance,
+            )}
+          >
             <Body data={q.data} />
           </div>
         ) : q.isError ? (

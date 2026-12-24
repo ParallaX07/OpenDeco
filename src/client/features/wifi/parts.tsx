@@ -6,11 +6,26 @@ import { Item, ItemActions, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { wifiQrString } from "@/lib/wifi";
+import { cn } from "cn";
 import { FormDialog } from "../clients/dialogs";
+import { Card } from "../ipv6/rows";
 import { useWifiPasswords } from "./useWifi";
 
 // A bottom sheet on phones, a dialog from lg up.
 export const EditPanel = FormDialog;
+
+// Loading rows, as tall as the rows that replace them.
+export function RowsSkeleton({ rows }: { rows: number }) {
+  return (
+    <Card>
+      {Array.from({ length: rows }, (_, i) => (
+        <Item key={i} size="row">
+          <Skeleton className="h-4 w-2/5" />
+        </Item>
+      ))}
+    </Card>
+  );
+}
 
 // Segmented single-choice control (shadcn ToggleGroup) for short option lists.
 export function Segmented<T extends string | number>(p: {
@@ -30,14 +45,10 @@ export function Segmented<T extends string | number>(p: {
       }}
       disabled={p.disabled}
       spacing={1}
-      className="flex-wrap rounded-2xl bg-surface-2 p-1"
+      className="flex w-full flex-wrap"
     >
       {p.options.map((o) => (
-        <ToggleGroupItem
-          key={o.value}
-          value={String(o.value)}
-          className="h-9 min-w-16 flex-1 rounded-full px-3 text-ink-muted hover:bg-transparent data-pressed:bg-surface data-pressed:text-ink"
-        >
+        <ToggleGroupItem key={o.value} value={String(o.value)} className="flex-1">
           {o.label}
         </ToggleGroupItem>
       ))}
@@ -55,9 +66,12 @@ export function PasswordRow(p: {
 }) {
   return (
     <Item size="row" className="justify-between gap-3">
-      <ItemTitle className="line-clamp-none text-base">Password</ItemTitle>
+      <ItemTitle className="line-clamp-none">Password</ItemTitle>
       <ItemActions className="min-w-0 gap-1">
-        <span className="min-w-0 truncate text-sm text-ink-muted tabular-nums">
+        <span
+          className="min-w-0 truncate text-[13px] text-ink-muted tabular-nums"
+          title={p.shown ? (p.value ?? undefined) : undefined}
+        >
           {!p.hasPassword
             ? "None"
             : p.shown
@@ -74,7 +88,18 @@ export function PasswordRow(p: {
             aria-label={p.shown ? "Hide password" : "Show password"}
             onClick={p.onToggle}
           >
-            {p.shown ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+            <span className="relative size-5">
+              {[Eye, EyeOff].map((Icon, i) => (
+                <Icon
+                  key={i}
+                  aria-hidden
+                  className={cn(
+                    "absolute inset-0 size-5 transition-opacity duration-(--dur-in) ease-out",
+                    p.shown !== (i === 1) && "opacity-0",
+                  )}
+                />
+              ))}
+            </span>
           </Button>
         )}
       </ItemActions>
@@ -110,8 +135,8 @@ function QrPreview(p: { ssid: string; password?: string; hidden: boolean }) {
       )}
       <p className="text-center text-[13px] text-ink-muted">
         {ready || !pw.isError
-          ? "Scan to rejoin once the change is done."
-          : "Could not read the current password for the code."}
+          ? "Scan to rejoin after the change."
+          : "Could not read the current password."}
       </p>
     </div>
   );

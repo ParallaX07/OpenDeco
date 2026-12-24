@@ -1,4 +1,4 @@
-import { MAIN_REBOOT_REASON, REBOOT_CONFIRM, type NodeDetail } from "@shared/schemas/nodes";
+import { REBOOT_CONFIRM, type NodeDetail } from "@shared/schemas/nodes";
 import { useState } from "react";
 import { TypedConfirmDialog } from "@/components/TypedConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,8 @@ import { useStatus } from "@/hooks/useStatus";
 import { useReboot } from "./useNodes";
 
 // Reboot a satellite Deco behind the typed word. Disabled while the write is not verified or its
-// area is off, and always for the main Deco or the whole network; the reason sits under it.
+// area is off, and always for the main Deco or the whole network (MAIN_REBOOT_REASON on the
+// server); the short reason sits under it.
 export function RebootButton(p: {
   label: string;
   targets: NodeDetail[];
@@ -20,7 +21,9 @@ export function RebootButton(p: {
   const areaOn = status?.writes.includes("reboot") ?? false;
   const main = p.wholeNetwork || p.targets.some((n) => n.role === "main");
   const why = main
-    ? MAIN_REBOOT_REASON
+    ? p.wholeNetwork
+      ? "Includes the main Deco. Use the Deco app."
+      : "Main Deco: reboot it in the Deco app."
     : !p.writable.ok
       ? p.writable.reason
       : !areaOn
@@ -29,18 +32,18 @@ export function RebootButton(p: {
           ? "No connected Deco to reboot."
           : null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2 pt-4">
       <Button
         type="button"
-        variant="outline"
+        variant="destructive"
         size="pill"
-        className="w-full text-danger"
+        className="w-full"
         disabled={why !== null || reboot.isPending}
         onClick={() => setOpen(true)}
       >
         {p.label}
       </Button>
-      <p className="min-h-5 px-1 text-center text-[13px] text-ink-muted">{why}</p>
+      {why && <p className="text-center text-[13px] text-ink-muted">{why}</p>}
       <TypedConfirmDialog
         open={open}
         onOpenChange={setOpen}

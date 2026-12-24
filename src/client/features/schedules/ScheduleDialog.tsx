@@ -11,6 +11,7 @@ import {
   type ScheduleView,
 } from "@shared/schemas/schedules";
 import { Controller, useForm, useWatch } from "react-hook-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormFooter } from "@/components/FormFooter";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -19,6 +20,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { FormDialog } from "@/features/clients/dialogs";
 import { toastFirstFieldError } from "@/lib/forms";
+import { Info } from "lucide-react";
 import { actionText, whenText } from "./text";
 
 export type DeviceChoice = { mac: string; name: string };
@@ -61,6 +63,14 @@ export function ScheduleForm(p: {
   const keeps = s !== null && needsClient(s.action);
   const target = p.devices.find((d) => d.mac === mac)?.name ?? (keeps ? s.targetName : null);
   const areaOn = p.areas[SCHEDULE_AREAS[action]];
+  const note =
+    action === "block"
+      ? `${MISSED_NOTE} ${blockNote((s?.action === "block" && s.creatorKnown) || p.meKnown)}`
+      : action === "unblock"
+        ? MISSED_NOTE
+        : action === "guest_on"
+          ? "Runs only while the Guest Network uses Security WPA2 with Allow Local Access off (More, Guest Network)."
+          : null;
 
   const submit = (body: ScheduleSave) => {
     if (!needsClient(body.action)) return p.onSubmit({ ...body, mac: undefined });
@@ -77,11 +87,7 @@ export function ScheduleForm(p: {
       <FieldGroup className="gap-3">
         <Field>
           <FieldLabel htmlFor="sch-action">What to do</FieldLabel>
-          <NativeSelect
-            id="sch-action"
-            className="w-full [&_select]:h-11"
-            {...f.register("action")}
-          >
+          <NativeSelect id="sch-action" className="w-full" {...f.register("action")}>
             {SCHEDULE_ACTIONS.map((a) => (
               <NativeSelectOption key={a} value={a} disabled={!p.areas[SCHEDULE_AREAS[a]]}>
                 {SCHEDULE_ACTION_LABELS[a]}
@@ -95,7 +101,7 @@ export function ScheduleForm(p: {
           <FieldLabel htmlFor="sch-device">Device</FieldLabel>
           <NativeSelect
             id="sch-device"
-            className="w-full [&_select]:h-11"
+            className="w-full"
             disabled={!needsClient(action)}
             value={needsClient(action) ? (mac ?? "") : ""}
             onChange={(e) => f.setValue("mac", e.target.value || undefined)}
@@ -127,14 +133,14 @@ export function ScheduleForm(p: {
                 value={field.value.map(String)}
                 onValueChange={(v) => field.onChange(v.map(Number).sort((a, b) => a - b))}
                 spacing={1}
-                className="w-full rounded-full bg-surface-2 p-1"
+                className="w-full"
               >
                 {WEEKDAYS.map((d, i) => (
                   <ToggleGroupItem
                     key={d}
                     value={String(i)}
                     aria-label={d}
-                    className="h-9 min-w-0 flex-1 rounded-full px-0 text-ink-muted hover:bg-transparent data-pressed:bg-brand data-pressed:text-brand-fg"
+                    className="h-11 min-w-0 flex-1 px-0 md:h-11 data-pressed:bg-brand data-pressed:text-brand-fg dark:data-pressed:bg-brand"
                   >
                     {d.slice(0, 2)}
                   </ToggleGroupItem>
@@ -152,7 +158,7 @@ export function ScheduleForm(p: {
               <Input
                 id="sch-time"
                 type="time"
-                className="h-11 tabular-nums"
+                className="tabular-nums"
                 defaultValue={minutesToTime(field.value)}
                 onChange={(e) => field.onChange(timeToMinutes(e.target.value) ?? -1)}
               />
@@ -160,31 +166,29 @@ export function ScheduleForm(p: {
           />
         </Field>
       </FieldGroup>
-      <p className="min-h-36 text-[13px] text-ink-muted" data-testid="schedule-block-note">
-        {action === "block"
-          ? `${MISSED_NOTE} ${blockNote((s?.action === "block" && s.creatorKnown) || p.meKnown)}`
-          : action === "unblock"
-            ? MISSED_NOTE
-            : action === "guest_on"
-              ? "Runs only while the Guest Network uses Security WPA2 with Allow Local Access off (More, Guest Network)."
-              : ""}
-      </p>
-      <p className="min-h-20 text-[13px] text-ink-muted" data-testid="schedule-summary">
-        {days.length > 0 && time >= 0
-          ? `The panel will send "${actionText(action, target)}": ${whenText(days, time, p.zone)}.`
-          : "Pick at least one day and a time."}
-        {areaOn ? "" : " Writes for it are off, so it cannot be saved."}
-        {s && !s.enabled
-          ? " This schedule is off and saving keeps it off; its switch in the list turns it on."
-          : ""}
-      </p>
+      {/* Holds the longest note, so changing the action does not move Save. */}
+      <div className="flex min-h-52 flex-col gap-3">
+        <p className="min-h-10 text-[13px] text-ink-muted" data-testid="schedule-summary">
+          {days.length > 0 && time >= 0
+            ? `The panel will send "${actionText(action, target)}": ${whenText(days, time, p.zone)}.`
+            : "Pick at least one day and a time."}
+          {areaOn ? "" : " Writes for it are off, so it cannot be saved."}
+          {s && !s.enabled ? " This schedule is off and saving keeps it off." : ""}
+        </p>
+        {note ? (
+          <Alert variant="warning" role="note" data-testid="schedule-block-note">
+            <Info aria-hidden />
+            <AlertDescription>{note}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
       <FormFooter>
         {p.onDelete ? (
           <Button
             type="button"
             variant="ghost"
             size="pill"
-            className="text-danger sm:mr-auto"
+            className="text-danger"
             onClick={p.onDelete}
           >
             Delete schedule
@@ -211,7 +215,6 @@ export function ScheduleDialog(
       open={schedule !== undefined}
       onOpenChange={(o) => !o && onClose()}
       title={schedule ? "Edit schedule" : "Add a schedule"}
-      description="The panel does this at the set time. Saving sends nothing."
     >
       {schedule !== undefined ? (
         // A fresh form per target, so nothing carries over.

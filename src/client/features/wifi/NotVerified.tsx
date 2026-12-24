@@ -5,7 +5,7 @@ import { NOT_VERIFIED_HINT } from "@shared/schemas/hints";
 export function NotVerified({ show, what }: { show: boolean; what?: string }) {
   if (!show) return null;
   return (
-    <p className="px-1 text-[13px] text-ink-muted">
+    <p className="text-[13px] text-ink-muted">
       {what
         ? `${what}: ${NOT_VERIFIED_HINT.charAt(0).toLowerCase()}${NOT_VERIFIED_HINT.slice(1)}`
         : NOT_VERIFIED_HINT}
