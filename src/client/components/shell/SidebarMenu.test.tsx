@@ -10,6 +10,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SidebarMenu } from "./SidebarMenu";
 
+// jsdom has no scrolling, and the router scrolls on navigation.
+window.scrollTo = () => {};
+
 afterEach(cleanup);
 
 function show(path: string, onClick = () => {}) {

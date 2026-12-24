@@ -13,6 +13,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { useJobsStore } from "@/stores/jobs";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 
+// jsdom has no scrolling, and the router scrolls on navigation.
+window.scrollTo = () => {};
+
 afterEach(() => {
   cleanup();
   useJobsStore.setState({ trackedId: null, clearedId: null });

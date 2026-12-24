@@ -76,6 +76,9 @@ describe("measure", () => {
   });
 
   it("does not count upload bytes the interface never sent", async () => {
+    // Paced well above the counter: unthrottled loopback starves the timers on a busy machine.
+    override({ speedTestDirectionMs: 1500 });
+    server.rate = () => 20_000_000;
     let tx = 0;
     // The counter moves 1 MB a second, whatever was handed to the sockets.
     const t0 = performance.now();

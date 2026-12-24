@@ -23,7 +23,7 @@ async function cycle(paths: string[], expired: Iterable<string>) {
   reads.invalidate(...expired);
   log = [];
   const t = performance.now();
-  await Promise.all(paths.map((p) => panel.get(p)));
+  await Promise.all(paths.map(async (p) => panel.get(p)));
   return {
     reads: log.length,
     wallMs: round(performance.now() - t, 0),

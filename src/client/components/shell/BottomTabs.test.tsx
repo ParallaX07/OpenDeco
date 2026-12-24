@@ -10,6 +10,9 @@ import {
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { BottomTabs } from "./BottomTabs";
 
+// jsdom has no scrolling, and the router scrolls on navigation.
+window.scrollTo = () => {};
+
 afterEach(cleanup);
 
 async function at(path: string) {

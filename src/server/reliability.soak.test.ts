@@ -53,7 +53,7 @@ let ledSends: { jobId: number | undefined; restore: boolean }[] = [];
 // Armed for the next LED_SET itself (not the reads before it).
 let onWrite: "handled" | "unhandled" | undefined;
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 const disturb = () => void disturbed.push(performance.now());
 const count = (opcode: number) => fake.stats.requests[opcode] ?? 0;
 
