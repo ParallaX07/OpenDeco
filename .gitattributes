@@ -1,0 +1,4 @@
+# LF everywhere, whatever core.autocrlf says: the formatter, shell scripts and the
+# Docker build expect it, also in a Windows checkout.
+* text=auto eol=lf
+*.bat text eol=crlf
