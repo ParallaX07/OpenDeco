@@ -142,6 +142,8 @@ Use PowerShell. You need [Node](https://nodejs.org) 22.19 or newer. If PowerShel
 
    Set `HOST` to `127.0.0.1` to use the panel on this PC only, or to the PC's LAN IP to open it from your phone too.
 
+   On Wi-Fi, use the IP of the Wi-Fi connection (`ipconfig` shows it), and reserve it for the PC in the Deco app (**Address Reservation**): if the PC gets another address, the panel does not start until you change `HOST`. Set the Wi-Fi network's profile to **Private** in Windows' settings, or your phone cannot reach the panel.
+
 5. Start it, then open `http://<HOST>:47780`:
 
    ```powershell
@@ -161,6 +163,7 @@ npm start
 
 - **Stop** it with Ctrl+C, so it lets go of the Deco's admin session.
 - **Never stop it, close its window, or let the PC sleep or restart while a change is running or waiting for Keep Changes / Revert.** The panel undoes a bad change itself, so it cannot if it is not running. If it happens, start the panel again at once **in live mode**, or put the setting back in the Deco app.
+- **On Wi-Fi** everything can be read, and simple changes such as `led` or `clients` need no cable. If the connection drops, the panel reconnects by itself. If it drops in the middle of a Deco login, the panel locks logins and asks for the Deco password again.
 - **Keep the PC awake** while the panel should run. Schedules and backups do not run while it sleeps, and the panel does not start with Windows by itself.
 - **Update:** read [Update](#update), then stop the panel. In the `opendeco` folder run `Remove-Item -Recurse dist, drizzle, node_modules`, then `cd ..` and repeat step 2. Your `.env` and the database in `data` stay.
 
