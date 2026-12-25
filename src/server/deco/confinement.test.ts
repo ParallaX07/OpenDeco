@@ -12,7 +12,7 @@ function sources(dir = SRC): { path: string; text: string }[] {
     const full = join(dir, e.name);
     if (e.isDirectory()) return e.name === "node_modules" ? [] : sources(full);
     if (!/\.tsx?$/.test(e.name) || /\.test\.tsx?$/.test(e.name)) return [];
-    return [{ path: relative(SRC, full), text: readFileSync(full, "utf8") }];
+    return [{ path: relative(SRC, full).replaceAll("\\", "/"), text: readFileSync(full, "utf8") }];
   });
 }
 
@@ -34,7 +34,7 @@ describe("scripts reach the router only through RouterPort reads", () => {
         else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
           const text = readFileSync(full, "utf8");
           if (/\bmintGateTicket\b|\bsession\.(read|write)\(/.test(text)) {
-            offenders.push(relative(scripts, full));
+            offenders.push(relative(scripts, full).replaceAll("\\", "/"));
           }
         }
       }
@@ -118,7 +118,7 @@ describe("test-only helpers stay out of production code", () => {
           /\.tsx?$/.test(e.name) &&
           /testing\/limits(\.ts)?["']/.test(readFileSync(full, "utf8"))
         ) {
-          importers.push(relative(SRC, full));
+          importers.push(relative(SRC, full).replaceAll("\\", "/"));
         }
       }
     };

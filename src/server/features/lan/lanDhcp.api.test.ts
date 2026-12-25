@@ -630,13 +630,20 @@ describe("a DHCP write the Deco applies late or never", () => {
   });
 
   it("the first change landing after the undo names itself in the stop reason; no second undo", async () => {
-    const { api, deco, gate } = await mk({ late: { hold: 14, readsFail: true } });
-    const res = await dhcp(api, { startIp: "192.168.68.90" });
-    const { jobId } = (await res.json()) as { jobId: number };
-    await until(() => row(jobId).state === "failed");
-    await until(() => /landed after its undo/.test(gate.writesStopped()?.reason ?? ""), 5_000);
-    expect(gate.writesStopped()?.reason).toMatch(/192\.168\.68\.90/);
-    expect(deco.sent).toHaveLength(2); // the write and one undo, never a second
+    // The change lands after 14 reads. The watch only runs for the window, and a
+    // 5 ms gap is ~15 ms on Windows timers, so a 300 ms window can close first.
+    const restore = overrideLimits({ lanLateApplyWaitMs: 5_000 });
+    try {
+      const { api, deco, gate } = await mk({ late: { hold: 14, readsFail: true } });
+      const res = await dhcp(api, { startIp: "192.168.68.90" });
+      const { jobId } = (await res.json()) as { jobId: number };
+      await until(() => row(jobId).state === "failed");
+      await until(() => /landed after its undo/.test(gate.writesStopped()?.reason ?? ""), 5_000);
+      expect(gate.writesStopped()?.reason).toMatch(/192\.168\.68\.90/);
+      expect(deco.sent).toHaveLength(2); // the write and one undo, never a second
+    } finally {
+      restore();
+    }
   });
 
   it("waits the whole window before calling a lan write not applied", async () => {
@@ -728,10 +735,17 @@ describe("Keep waits out the Deco's late apply", () => {
   });
 
   it("the send time is on the job row, so a new gate on the same database still refuses", async () => {
-    const m = await mk();
-    const id = await dhcpJob(m);
-    const again = await mk(); // a restarted panel: new gate, same database
-    await refused(again.gate, id, "lan_not_settled", /Keep opens in/);
+    // Building the second app (login hashing) can take longer than the 300 ms window
+    // on a busy machine; a long window keeps this about the persisted send time.
+    const restore = overrideLimits({ lanLateApplyWaitMs: 60_000 });
+    try {
+      const m = await mk();
+      const id = await dhcpJob(m);
+      const again = await mk(); // a restarted panel: new gate, same database
+      await refused(again.gate, id, "lan_not_settled", /Keep opens in/);
+    } finally {
+      restore();
+    }
   });
 
   it("DHCP_SET: refused when it reads differently, and when a reservation now falls outside the pool", async () => {

@@ -9,18 +9,25 @@ export const MIGRATIONS_DIR = join(import.meta.dirname, "../../../drizzle");
 export function makeTempDb() {
   const dir = mkdtempSync(join(tmpdir(), "deco-panel-test-"));
   const db = openDb(dir, MIGRATIONS_DIR);
+  // Every handle opened here, so cleanup() can close them all (Windows will not
+  // delete a file that is still open).
+  const opened: Db[] = [db];
   return {
     db,
     dir,
     reopen(): Db {
       closeDb(db);
-      return openDb(dir, MIGRATIONS_DIR);
+      const next = openDb(dir, MIGRATIONS_DIR);
+      opened.push(next);
+      return next;
     },
-    cleanup(open: Db = db) {
-      try {
-        closeDb(open);
-      } catch {
-        // already closed
+    cleanup(open?: Db) {
+      for (const d of open ? [...opened, open] : opened) {
+        try {
+          closeDb(d);
+        } catch {
+          // already closed
+        }
       }
       rmSync(dir, { recursive: true, force: true });
     },

@@ -235,7 +235,10 @@ describe("allowUnverified stays out of app code", () => {
       if (e.isDirectory()) {
         if (e.name !== "node_modules") walk(full);
       } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
-        files.push({ path: relative(src, full), text: readFileSync(full, "utf8") });
+        files.push({
+          path: relative(src, full).replaceAll("\\", "/"),
+          text: readFileSync(full, "utf8"),
+        });
       }
     }
   };
@@ -284,7 +287,8 @@ describe("live-only capabilities stay in scripts/live/", () => {
         if (e.isDirectory()) {
           if (e.name !== "node_modules") walk(full);
         } else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
-          if (re.test(readFileSync(full, "utf8"))) hits.push(relative(root, full));
+          if (re.test(readFileSync(full, "utf8")))
+            hits.push(relative(root, full).replaceAll("\\", "/"));
         }
       }
     };
@@ -465,7 +469,7 @@ describe("acceptUnverified is only set by the IPv6 settings path", () => {
     walk(join(root, "scripts"));
     const using = files
       .filter((f) => /acceptUnverified/.test(readFileSync(f, "utf8")))
-      .map((f) => relative(root, f));
+      .map((f) => relative(root, f).replaceAll("\\", "/"));
     expect(using.filter((f) => !allowed.has(f))).toEqual([]);
   });
 });
