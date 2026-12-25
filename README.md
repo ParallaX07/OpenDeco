@@ -35,8 +35,7 @@ The panel starts against a built-in fake Deco, so you can look around without a 
 
 ```bash
 docker run --rm -it ghcr.io/parallax07/opendeco node dist/server/hash-password.mjs
-docker run --rm -p 127.0.0.1:47780:47780 -e NODE_ENV=development \
-  -e PANEL_PASSWORD_HASH='scrypt:...' ghcr.io/parallax07/opendeco
+docker run --rm -p 127.0.0.1:47780:47780 -e NODE_ENV=development -e PANEL_PASSWORD_HASH='scrypt:...' ghcr.io/parallax07/opendeco
 ```
 
 Open `http://127.0.0.1:47780` and log in with that password. This command is for the demo only; [install it](#install-with-docker) to use it.
@@ -52,7 +51,7 @@ Open `http://127.0.0.1:47780` and log in with that password. This command is for
 
 Docker Desktop hides which device a request comes from, so the panel's checks against cutting yourself off cannot work there. 32-bit systems are not supported.
 
-The panel host must be on the same LAN as the Deco, on Ethernet to the main Deco if you can.
+The panel host must be on the same LAN as the Deco. Wi-Fi is fine for reading. For changes to the internet connection, LAN, DHCP or Wi-Fi, connect it to the main Deco with a cable and turn off any VPN: a host that loses its own connection halfway cannot undo the change.
 
 ## Install with Docker
 
@@ -61,7 +60,8 @@ This is the recommended way. You need Docker with Compose.
 1. Get the files and copy the example settings:
 
    ```bash
-   git clone https://github.com/ParallaX07/OpenDeco.git && cd OpenDeco
+   git clone https://github.com/ParallaX07/OpenDeco.git
+   cd OpenDeco
    cp .env.example .env
    ```
 
@@ -160,10 +160,11 @@ npm start
 `$env:DECO_MODE` lasts until you close that PowerShell window.
 
 - **Stop** it with Ctrl+C, so it lets go of the Deco's admin session.
+- **Never stop it, close its window, or let the PC sleep or restart while a change is running or waiting for Keep Changes / Revert.** The panel undoes a bad change itself, so it cannot if it is not running. If it happens, start the panel again at once **in live mode**, or put the setting back in the Deco app.
 - **Keep the PC awake** while the panel should run. Schedules and backups do not run while it sleeps, and the panel does not start with Windows by itself.
-- **Update:** stop the panel. In the `opendeco` folder run `Remove-Item -Recurse dist, drizzle, node_modules`, then `cd ..` and repeat step 2. Your `.env` and the database in `data` stay.
+- **Update:** read [Update](#update), then stop the panel. In the `opendeco` folder run `Remove-Item -Recurse dist, drizzle, node_modules`, then `cd ..` and repeat step 2. Your `.env` and the database in `data` stay.
 
-What differs from Linux: the Speed Test cannot compare its result with the network card's link speed, the route trace does not report the path MTU, and on a non-English Windows some ping failures show as plain packet loss. The `vp run live:*` scripts that need a wired connection refuse to run.
+What differs from Linux: the Speed Test cannot compare its result with the network card's link speed, the route trace does not report the path MTU, and on a non-English Windows some ping failures show as plain packet loss. The `vp run live:*` scripts cannot check on Windows that the PC is on a cable: some refuse to run, others trust your `--link ethernet`, so never pass it on Wi-Fi.
 
 ### Docker Desktop (demo)
 
@@ -177,13 +178,18 @@ Then open `http://127.0.0.1:47780`. `HOST` in `.env` is not used here.
 
 ### From source
 
-Instead of downloading the bundle, build it with [Vite+](https://viteplus.dev), then unpack and install it as above (on Windows, run the three commands of the last line one by one):
+Instead of downloading the bundle, build it with [Vite+](https://viteplus.dev):
 
 ```bash
-git clone https://github.com/ParallaX07/OpenDeco.git && cd OpenDeco
+git clone https://github.com/ParallaX07/OpenDeco.git
+cd OpenDeco
 vp install
-vp build && vp run build:server && vp run bundle   # dist/bundle/opendeco-server.tar.gz
+vp build
+vp run build:server
+vp run bundle
 ```
+
+Then copy `dist/bundle/opendeco-server.tar.gz` to the folder that should hold the panel and follow the steps above without the download. Don't run the panel inside `dist/bundle`: the next `vp run bundle` deletes that folder, with your settings and database.
 
 ## Settings
 
@@ -239,6 +245,7 @@ The panel is read-only until you enable areas in `DECO_WRITES`, a comma-separate
 
 - Docker: `docker compose up -d` (live: `docker compose -f compose.yaml -f compose.live.yaml up -d`)
 - systemd: `sudo systemctl restart opendeco`
+- Windows: stop the panel with Ctrl+C and start it again
 
 ## Update
 
@@ -255,7 +262,9 @@ docker compose -f compose.yaml -f compose.live.yaml up -d        # live
 
 If you build from source, skip `docker compose pull` and add `--build` to `up`.
 
-**Without Docker:** get the new bundle as above, then replace the program files (`.env` and the database stay):
+**Windows:** see the update step in [Windows](#windows).
+
+**Linux without Docker:** get the new bundle as above, then replace the program files (`.env` and the database stay):
 
 ```bash
 sudo systemctl stop opendeco
@@ -307,6 +316,13 @@ sudo cp /var/lib/opendeco/backups/deco-panel-YYYY-MM-DD.sqlite /var/lib/opendeco
 sudo rm -f /var/lib/opendeco/deco-panel.db-wal /var/lib/opendeco/deco-panel.db-shm
 sudo chown opendeco:opendeco /var/lib/opendeco/deco-panel.db
 sudo systemctl start opendeco
+```
+
+Windows (stop the panel first, then in the `opendeco` folder):
+
+```powershell
+Copy-Item data\backups\deco-panel-YYYY-MM-DD.sqlite data\deco-panel.db
+Remove-Item data\deco-panel.db-wal, data\deco-panel.db-shm -ErrorAction SilentlyContinue
 ```
 
 A restored panel starts with writes stopped, because the settings, a newer stop or a newer login lock may have changed since that night. The login lock and any unfinished write jobs of that night come back too, and newer ones are gone. Check the Deco's settings (in the panel or the Deco app) before you clear the stop. Don't use a restore to get around a lock or a stop.
