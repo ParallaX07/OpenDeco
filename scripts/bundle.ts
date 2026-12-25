@@ -98,11 +98,12 @@ const manifest = {
     launch: "node dist/server/launch.mjs",
   },
   dependencies,
-  // Neither is needed: better-sqlite3 ships its binaries, and ssh2 and
-  // cpu-features only compile optional speedups.
-  allowScripts: { ssh2: false, "cpu-features": false },
 };
 writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+// No install script is needed: better-sqlite3 ships its binaries, and ssh2 and cpu-features
+// only compile optional speedups. Without this, npm 10 (Node 22) compiles better-sqlite3
+// anyway, because the lock file drops its `gypfile: false`, and fails without a compiler.
+writeFileSync(join(stage, ".npmrc"), "ignore-scripts=true\n");
 
 execFileSync(
   "npm",
