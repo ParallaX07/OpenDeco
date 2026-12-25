@@ -3,7 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { startBackups } from "./backup.ts";
 import { claimDb, dbFileFor, openDb } from "./db/client.ts";
-import { loadDotEnv, parseEnv } from "./env.ts";
+import { demoWritesOnLive, loadDotEnv, parseEnv } from "./env.ts";
 import { limits } from "./limits.ts";
 import { log, registerSecrets } from "./log.ts";
 import { retentionRepo } from "./repos/retentionRepo.ts";
@@ -12,6 +12,11 @@ import { createWiring } from "./wiring.ts";
 loadDotEnv();
 const env = parseEnv();
 registerSecrets(env);
+if (demoWritesOnLive(env)) {
+  log.info(
+    "changes are off: DECO_WRITES was chosen for the demo. Run the setup again and choose your real Deco to allow them",
+  );
+}
 
 process.on("uncaughtException", (err) => {
   log.error("uncaught exception", err);

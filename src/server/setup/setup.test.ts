@@ -6,7 +6,7 @@ import { parseEnv as parseDotEnv } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { verifyPassword } from "../auth/password.ts";
 import type { TdpInfo } from "../deco/tdp.ts";
-import { parseEnv } from "../env.ts";
+import { envSchema, parseEnv } from "../env.ts";
 import type { HostNet } from "../gate/lanBody.ts";
 import {
   decoCandidates,
@@ -17,6 +17,8 @@ import {
 } from "./choices.ts";
 import { quoteValue, updateEnv } from "./envFile.ts";
 import { Cancelled, readHidden, type Io } from "./prompt.ts";
+import { askWrites } from "./writes.ts";
+import { SETUP_AREAS, WRITE_AREAS } from "../../shared/writeAreas.ts";
 import { runSetup, START_MODE_FILE, type SetupDeps } from "./wizard.ts";
 
 const template = join(import.meta.dirname, "..", "..", "..", ".env.example");
@@ -159,12 +161,14 @@ describe("hidden input", () => {
 
 describe("the wizard", () => {
   it("sets up the demo without sending anything", async () => {
-    const s = setup(["", "panel-pass-1", "panel-pass-1", ""]);
+    const s = setup(["", "", "panel-pass-1", "panel-pass-1", ""]);
     await expect(s.run).resolves.toBe("saved");
     expect(s.probed).toEqual([]);
     expect(startMode()).toBe("fake\n");
     const env = envFile();
-    expect(env).toMatchObject({ HOST: "127.0.0.1", DECO_MODE: "fake", DECO_WRITES: "off" });
+    expect(env).toMatchObject({ HOST: "127.0.0.1", DECO_WRITES: "off" });
+    expect(env).not.toHaveProperty("DECO_MODE");
+    expect(parseEnv(env).DECO_MODE).toBe("fake");
     expect(env.TZ).toBe("Europe/London");
     expect(env.SESSION_SECRET!.length).toBeGreaterThan(30);
     await expect(verifyPassword("panel-pass-1", env.PANEL_PASSWORD_HASH!)).resolves.toBe(true);
@@ -174,7 +178,7 @@ describe("the wizard", () => {
     expect(readdirSync(folder).toSorted()).toEqual([".env", START_MODE_FILE]);
   });
 
-  it("sets up a real Deco, re-asking what is wrong, and keeps .env on fake", async () => {
+  it("sets up a real Deco, re-asking what is wrong, and never puts live in .env", async () => {
     const password = "p$ss #w\\rd";
     const s = setup(
       [
@@ -189,6 +193,7 @@ describe("the wizard", () => {
         "typo",
         password,
         password,
+        "",
         "short",
         "panel-pass-1",
         "panel-pass-1",
@@ -205,7 +210,6 @@ describe("the wizard", () => {
       DECO_EMAIL: "me@example.org",
       DECO_PASSWORD: password,
       HOST: "192.168.68.20",
-      DECO_MODE: "fake",
     });
     expect(startMode()).toBe("live\n");
     expect(s.text()).toContain("Found M4 at 192.168.68.1.");
@@ -214,7 +218,7 @@ describe("the wizard", () => {
   });
 
   it("asks which address when several could do", async () => {
-    const s = setup(["1", "panel-pass-1", "panel-pass-1", "2", "2"], {
+    const s = setup(["1", "", "panel-pass-1", "panel-pass-1", "2", "2"], {
       nets: () => [WSL, TAILSCALE, WIFI],
     });
     await s.run;
@@ -227,10 +231,10 @@ describe("the wizard", () => {
       join(folder, ".env"),
       "\uFEFF# mine\nDECO_PASSWORD='old $secret'\nDECO_EMAIL=me@example.org\n" +
         "PANEL_PASSWORD_HASH=scrypt:1\nSESSION_SECRET=keep\nTZ=Asia/Dhaka\nPORT=5000\n" +
-        "DECO_MODE=live\nDECO_WRITES=led\n",
+        "DECO_MODE=live\nDECO_WRITES=eco\nDECO_WRITES_FOR=live\n",
     );
-    // All defaults, but keep the changes on: real Deco (there is a password and no start-mode).
-    const s = setup(["", "", "y", "", "", "", "", "1"]);
+    // All defaults. No start-mode, as in Docker: the file itself says the answer was for the real Deco.
+    const s = setup(["", "", "", "", "", "", "", "1"]);
     await expect(s.run).resolves.toBe("saved");
     expect(envFile()).toEqual({
       DECO_PASSWORD: "old $secret",
@@ -240,15 +244,17 @@ describe("the wizard", () => {
       TZ: "Asia/Dhaka",
       PORT: "5000",
       DECO_MODE: "fake",
-      DECO_WRITES: "led",
+      DECO_WRITES: "eco",
+      DECO_WRITES_FOR: "live",
       DECO_HOST: "192.168.68.1",
       HOST: "127.0.0.1",
     });
     expect(readFileSync(join(folder, ".env"), "utf8")).toMatch(/^# mine\n/);
     expect(s.text()).toContain("There is already a settings file");
     expect(s.text()).toContain(":5000");
-    expect(s.text()).toContain("stay on for: led");
-    expect(s.text()).not.toContain("are off");
+    expect(s.text()).toContain("5) Keep what is allowed now: eco");
+    expect(s.text()).toContain("Before your first change");
+    expect(s.text()).toContain("still waiting for Keep Changes or Revert");
   });
 
   it("lets a saved demo choice, not a saved password, decide the default", async () => {
@@ -257,12 +263,12 @@ describe("the wizard", () => {
       "DECO_PASSWORD=x\nPANEL_PASSWORD_HASH=h\nDECO_WRITES=wan\n",
     );
     writeFileSync(join(folder, START_MODE_FILE), "fake\n");
-    await setup(["", "", "", ""]).run;
+    await setup(["", "", "", "", ""]).run;
     expect(startMode()).toBe("fake\n");
     expect(envFile().DECO_WRITES).toBe("wan");
   });
 
-  it("turns changes off when going from the demo to the real Deco, unless told to keep them", async () => {
+  it("turns changes off when going from the demo to the real Deco, unless chosen again", async () => {
     writeFileSync(
       join(folder, ".env"),
       "DECO_EMAIL=me@example.org\nDECO_PASSWORD=x\nPANEL_PASSWORD_HASH=h\nDECO_WRITES=wan\n",
@@ -270,16 +276,16 @@ describe("the wizard", () => {
     writeFileSync(join(folder, START_MODE_FILE), "fake\n");
     const s = setup(["", "2", "", "", "", "", "", ""]);
     await s.run;
-    expect(s.asked).toContain("Allow that on your real Deco too? y or n [n]: ");
+    expect(s.asked).toContain("Choose 1 to 4 [1]: ");
     expect(startMode()).toBe("live\n");
     expect(envFile().DECO_WRITES).toBe("off");
 
-    // Already real: nothing to ask, nothing to change.
+    // Already real: Enter keeps them.
     writeFileSync(
       join(folder, ".env"),
       "DECO_EMAIL=me@example.org\nDECO_PASSWORD=x\nPANEL_PASSWORD_HASH=h\nDECO_WRITES=led\n",
     );
-    await setup(["", "", "", "", "", "", ""]).run;
+    await setup(["", "", "", "", "", "", "", ""]).run;
     expect(startMode()).toBe("live\n");
     expect(envFile().DECO_WRITES).toBe("led");
   });
@@ -287,7 +293,7 @@ describe("the wizard", () => {
   it("offers only the demo on a Mac", async () => {
     writeFileSync(join(folder, ".env"), "DECO_PASSWORD=x\nPANEL_PASSWORD_HASH=h\n");
     writeFileSync(join(folder, START_MODE_FILE), "live\n");
-    const s = setup(["", "", ""], { platform: "darwin" });
+    const s = setup(["", "", "", ""], { platform: "darwin" });
     await s.run;
     expect(s.probed).toEqual([]);
     expect(startMode()).toBe("fake\n");
@@ -307,6 +313,7 @@ describe("the wizard", () => {
       "me@example.org",
       "secret",
       "secret",
+      "",
       "panel-pass-1",
       "panel-pass-1",
       null,
@@ -323,6 +330,7 @@ describe("the wizard", () => {
       "a'$b",
       "fine",
       "fine",
+      "",
       "panel-pass-1",
       "panel-pass-1",
       "1",
@@ -333,7 +341,7 @@ describe("the wizard", () => {
   });
 
   it("with --docker prints the compose command and writes no start-mode", async () => {
-    const demo = setup(["1", "panel-pass-1", "panel-pass-1", "1"], { docker: true });
+    const demo = setup(["1", "", "panel-pass-1", "panel-pass-1", "1"], { docker: true });
     await demo.run;
     expect(demo.text()).toContain("Start the panel: docker compose up -d");
     expect(existsSync(join(folder, START_MODE_FILE))).toBe(false);
@@ -347,6 +355,7 @@ describe("the wizard", () => {
         "me@example.org",
         "s",
         "s",
+        "",
         "panel-pass-1",
         "panel-pass-1",
         "1",
@@ -357,17 +366,99 @@ describe("the wizard", () => {
     );
     await live.run;
     expect(live.text()).toContain("docker compose -f compose.yaml -f compose.live.yaml up -d");
-    expect(envFile()).toMatchObject({ TZ: "Europe/London", DECO_MODE: "fake" });
+    expect(envFile()).toMatchObject({ TZ: "Europe/London" });
+    expect(envFile()).not.toHaveProperty("DECO_MODE");
     expect(existsSync(join(folder, START_MODE_FILE))).toBe(false);
   });
 
   it("keeps UTC on Enter, and starts from nothing without a template", async () => {
-    const s = setup(["1", "panel-pass-1", "panel-pass-1", "1", ""], {
+    const s = setup(["1", "", "panel-pass-1", "panel-pass-1", "1", ""], {
       docker: true,
       timeZone: "UTC",
       templatePath: join(folder, "missing"),
     });
     await s.run;
     expect(envFile()).toMatchObject({ TZ: "UTC", DECO_WRITES: "off" });
+  });
+});
+
+describe("what the panel may change", () => {
+  const ask = async (
+    answers: string[],
+    saved: string | undefined,
+    live: boolean,
+    fresh: boolean,
+  ) => {
+    const s = scripted(answers);
+    const value = await askWrites(s.io, saved, live, fresh);
+    expect(s.left).toEqual([]);
+    return value;
+  };
+
+  it("changes nothing on Enter, and always when the real Deco is new", async () => {
+    expect(await ask([""], undefined, true, true)).toBe("off");
+    expect(await ask([""], "off", true, false)).toBe("off");
+    expect(await ask([""], SETUP_AREAS.join(","), true, true)).toBe("off");
+    expect(await ask([""], "led,wan", true, true)).toBe("off");
+  });
+
+  it("keeps the saved answer on Enter otherwise", async () => {
+    expect(await ask([""], "led, WAN", true, false)).toBe("led,wan");
+    expect(await ask([""], "led,led,clients,nodes", true, false)).toBe("led,clients,nodes");
+    // Names the server would refuse to start with are dropped.
+    expect(await ask([""], "led,typo", true, false)).toBe("led");
+  });
+
+  it("everyday has nothing that can cut Wi-Fi or the internet", async () => {
+    expect(await ask(["2"], "off", true, true)).toBe("led,clients,nodes,reservations");
+  });
+
+  it("asks once more before allowing everything on the real Deco", async () => {
+    expect(await ask(["3", "", "1"], "off", true, true)).toBe("off");
+    expect(await ask(["3", "y"], "off", true, true)).toBe(SETUP_AREAS.join(","));
+    expect(await ask(["3"], "off", false, false)).toBe(SETUP_AREAS.join(","));
+  });
+
+  it("one by one: Enter means no, or as saved", async () => {
+    const enter = SETUP_AREAS.map(() => "");
+    expect(await ask(["4", ...enter], "led", true, true)).toBe("off");
+    expect(await ask(["4", ...enter], "led,wan", true, false)).toBe("led,wan");
+    expect(await ask(["4", "y", ...enter.slice(1)], "off", true, true)).toBe("led");
+  });
+
+  it("what was allowed on the demo stays off when Compose or systemd goes live", async () => {
+    await setup(["1", "3", "panel-pass-1", "panel-pass-1", "1"], { docker: true }).run;
+    const env = envFile();
+    expect(parseEnv(env).DECO_WRITES).toEqual([...SETUP_AREAS]);
+    expect(parseEnv({ ...env, DECO_MODE: "live" }).DECO_WRITES).toEqual([]);
+    // Chosen for the real Deco, or written by hand: as listed.
+    for (const DECO_WRITES_FOR of ["live", ""]) {
+      const live = parseEnv({ DECO_WRITES: "led", DECO_WRITES_FOR, DECO_MODE: "live" });
+      expect(live.DECO_WRITES).toEqual(["led"]);
+    }
+  });
+
+  it("writes only what the server accepts", () => {
+    expect(parseEnv({ DECO_WRITES: SETUP_AREAS.join(",") }).DECO_WRITES).toEqual([...SETUP_AREAS]);
+  });
+});
+
+describe(".env.example", () => {
+  const text = readFileSync(template, "utf8");
+
+  it("names every write area", () => {
+    const listed: string[] = text.match(/[a-z][a-z0-9-]*/g) ?? [];
+    expect(WRITE_AREAS.filter((a) => !listed.includes(a))).toEqual([]);
+  });
+
+  it("names every setting the server reads", () => {
+    // DECO_MODE is left out on purpose: the server refuses `live` in this file.
+    const keys = Object.keys(envSchema.shape).filter((k) => k !== "DECO_MODE");
+    expect(keys.filter((k) => !new RegExp(`^(?:# )?${k}=`, "m").test(text))).toEqual([]);
+  });
+
+  it("is still valid with the optional lines switched on", () => {
+    const all = text.replaceAll(/^# (?=[A-Z][A-Z0-9_]+=)/gm, "");
+    expect(() => parseEnv(parseDotEnv(all))).not.toThrow();
   });
 });

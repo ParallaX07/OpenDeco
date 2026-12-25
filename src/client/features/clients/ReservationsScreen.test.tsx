@@ -60,7 +60,7 @@ describe("ReservationList", () => {
     );
     expect((screen.getByRole("button", { name: /Add/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("writes-off-note").textContent).toContain(
-      "Writes for Address Reservation are off.",
+      "Changes to Address Reservation are off.",
     );
   });
 });

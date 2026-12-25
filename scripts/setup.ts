@@ -22,8 +22,8 @@ const install = installDir(import.meta.dirname);
 const folder = resolve(folders[0] ?? ".");
 const start =
   process.platform === "win32"
-    ? 'Start the panel: double-click "Start Deco Panel" (or run: npm run launch).'
-    : "Start the panel: npm run launch";
+    ? 'Stop the panel if it is running, then double-click "Start Deco Panel" (or run: npm run launch).'
+    : "Stop the panel if it is running, then start it: npm run launch";
 
 try {
   await setupHere({

@@ -51,6 +51,8 @@ const targetList = (def: string, ok: (v: string) => boolean, what: string) =>
 export const envSchema = z.object({
   DECO_MODE: z.enum(["fake", "live"]).default("fake"),
   DECO_WRITES: writesAreas,
+  // Which Deco the setup asked about when DECO_WRITES was chosen. Unset: written by hand.
+  DECO_WRITES_FOR: optionalString.pipe(z.enum(["demo", "live"]).optional()),
   DECO_HOST: optionalString,
   DATA_DIR: z.string().trim().min(1).default("./data"),
   // Folder with the drizzle-kit migrations; copied next to the server in Docker.
@@ -86,6 +88,9 @@ export const SECRET_KEYS = [
   "SESSION_SECRET",
 ] as const satisfies readonly (keyof Env)[];
 
+export const demoWritesOnLive = (env: Pick<Env, "DECO_MODE" | "DECO_WRITES_FOR">): boolean =>
+  env.DECO_MODE === "live" && env.DECO_WRITES_FOR === "demo";
+
 export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
   const result = envSchema.safeParse(source);
   const lines = result.success
@@ -97,7 +102,11 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
       `HOST: ${result.data.HOST} listens on every interface; set HOST to the panel host's LAN IP`,
     );
   }
-  if (result.success && lines.length === 0) return result.data;
+  if (result.success && lines.length === 0) {
+    const env = result.data;
+    // What was allowed on the demo was never allowed on the real Deco.
+    return demoWritesOnLive(env) ? { ...env, DECO_WRITES: [] } : env;
+  }
   throw new Error(`Invalid environment:\n${lines.join("\n")}`);
 }
 

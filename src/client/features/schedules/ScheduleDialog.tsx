@@ -172,7 +172,7 @@ export function ScheduleForm(p: {
           {days.length > 0 && time >= 0
             ? `The panel will send "${actionText(action, target)}": ${whenText(days, time, p.zone)}.`
             : "Pick at least one day and a time."}
-          {areaOn ? "" : " Writes for it are off, so it cannot be saved."}
+          {areaOn ? "" : " Changes to it are off, so it cannot be saved."}
           {s && !s.enabled ? " This schedule is off and saving keeps it off." : ""}
         </p>
         {note ? (

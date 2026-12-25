@@ -61,3 +61,24 @@ export const WRITE_AREAS = [
   "report",
 ] as const;
 export type WriteArea = (typeof WRITE_AREAS)[number];
+
+// What the setup offers, in its order (from harmless to risky): the areas with a change the
+// gate really sends. The others are accepted by DECO_WRITES, but every real change is refused.
+export const SETUP_AREAS = [
+  "led",
+  "clients",
+  "nodes",
+  "reservations",
+  "eco",
+  "qos",
+  "optimization",
+  "wifi",
+  "ipv6-firewall",
+  "nat",
+  "routes",
+  "reboot",
+  "lan",
+  "wan",
+  "ipv6",
+] as const satisfies readonly WriteArea[];
+export type SetupArea = (typeof SETUP_AREAS)[number];

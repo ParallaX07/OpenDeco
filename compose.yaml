@@ -17,7 +17,7 @@ services:
     # cap_add: [NET_RAW]
     env_file: .env
     environment:
-      # Fixed to the image's paths so a copied .env.example (DATA_DIR=./data)
+      # Fixed to the image's paths so an .env with DATA_DIR=./data
       # cannot point the panel outside the volume.
       DATA_DIR: /data
       MIGRATIONS_DIR: /app/drizzle

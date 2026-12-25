@@ -13,6 +13,8 @@ import type { HostNet } from "../gate/lanBody.ts";
 import { decoCandidates, hostChoices, isLoopback, modeFromStartMode } from "./choices.ts";
 import { quoteValue, updateEnv } from "./envFile.ts";
 import type { Io } from "./prompt.ts";
+import { askText, askYes, choose } from "./questions.ts";
+import { askWrites } from "./writes.ts";
 
 export const START_MODE_FILE = "start-mode";
 const MIN_PANEL_PASSWORD = 8;
@@ -43,36 +45,6 @@ function writeAtomic(path: string, text: string): void {
   } finally {
     rmSync(temp, { force: true });
   }
-}
-
-async function choose(io: Io, question: string, count: number, def: number): Promise<number> {
-  for (;;) {
-    const answer = (await io.ask(`${question} [${def}]: `)).trim();
-    const n = answer === "" ? def : Number(answer);
-    if (Number.isInteger(n) && n >= 1 && n <= count) return n;
-    io.say(`Please type a number from 1 to ${count}.`);
-  }
-}
-
-async function askText(
-  io: Io,
-  question: string,
-  def: string | undefined,
-  problem: (v: string) => string | undefined,
-): Promise<string> {
-  for (;;) {
-    const answer = (await io.ask(`${question}${def ? ` [${def}]` : ""}: `)).trim() || (def ?? "");
-    const wrong = problem(answer);
-    if (wrong === undefined) return answer;
-    io.say(wrong);
-  }
-}
-
-async function askYes(io: Io, question: string, def: boolean): Promise<boolean> {
-  const answer = await askText(io, `${question} y or n`, def ? "y" : "n", (v) =>
-    /^(y|yes|n|no)$/i.test(v) ? undefined : "Please type y or n.",
-  );
-  return /^y/i.test(answer);
 }
 
 async function askLive({ io, platform }: SetupDeps, def: boolean): Promise<boolean> {
@@ -213,17 +185,17 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
   // The last answer decides the default; a saved password only when there is none.
   const startMode = read(join(folder, START_MODE_FILE));
   const wasLive = modeFromStartMode(startMode) === "live";
+  const writesFor = set("DECO_WRITES_FOR")?.trim().toLowerCase();
+  // An undo needs its setting to be allowed: changing the answer now could block it.
+  if (existing !== undefined && (wasLive || writesFor === "live")) {
+    io.say(
+      "\nIf a change is still waiting for Keep Changes or Revert, press Ctrl+C now, start the panel\n" +
+        "and answer it first.",
+    );
+  }
   const live = await askLive(deps, startMode === undefined ? !!set("DECO_PASSWORD") : wasLive);
 
   const updates: Record<string, string> = {};
-  // Changes tried out on the demo must not follow silently to the real Deco.
-  const writesOn = set("DECO_WRITES")?.trim() ?? "off";
-  if (live && !wasLive && writesOn !== "off") {
-    io.say(`\nThe panel may now change these settings: ${writesOn}.`);
-    if (!(await askYes(io, "Allow that on your real Deco too?", false))) {
-      updates.DECO_WRITES = "off";
-    }
-  }
   if (live) {
     updates.DECO_HOST = await askDecoAddress(deps, set("DECO_HOST"));
     io.say("\nThe TP-Link ID that owns your Deco network (the one the Deco app is signed in to).");
@@ -249,6 +221,12 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
     if (password !== undefined) updates.DECO_PASSWORD = password;
   }
 
+  // Changes tried out on the demo never follow to the real Deco without being chosen again:
+  // not here, and not when Compose or systemd turns the real Deco on later (env.ts).
+  const fresh = live && (writesFor === undefined ? !wasLive : writesFor !== "live");
+  updates.DECO_WRITES = await askWrites(io, set("DECO_WRITES"), live, fresh);
+  updates.DECO_WRITES_FOR = live ? "live" : "demo";
+
   io.say(
     "\nNow make up a password for the panel itself. This is not your TP-Link password.\n" +
       `At least ${MIN_PANEL_PASSWORD} characters.`,
@@ -265,8 +243,8 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
   if (panel !== undefined) updates.PANEL_PASSWORD_HASH = await hashPassword(panel);
 
   updates.HOST = await askHost(deps, updates.DECO_HOST, set("HOST"));
-  // Always: a live panel is chosen by start-mode or compose.live.yaml, never by .env.
-  updates.DECO_MODE = "fake";
+  // Never live here (the panel would refuse to start): start-mode or compose.live.yaml choose it.
+  if (saved.DECO_MODE !== undefined) updates.DECO_MODE = "fake";
   if (!set("SESSION_SECRET")) updates.SESSION_SECRET = randomBytes(32).toString("base64url");
   if (!set("TZ")) {
     // A container's clock is usually UTC, whatever the zone of the home it runs in.
@@ -304,12 +282,10 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
         "the same.",
     );
   }
-  const writes = parseEnv(env).DECO_WRITES?.trim() || "off";
-  if (live) {
+  if (live && updates.DECO_WRITES !== "off") {
     next.push(
-      writes === "off"
-        ? "Changes to the Deco are off (DECO_WRITES=off): see docs/settings.md."
-        : `Changes to the Deco stay on for: ${writes} (DECO_WRITES, see docs/settings.md).`,
+      "Before your first change, take screenshots of your settings in the Deco app and note your\n" +
+        "    internet login (PPPoE), if you have one. Then try something small, like the lights.",
     );
   }
   const port = set("PORT") ?? "47780";
