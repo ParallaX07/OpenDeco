@@ -112,34 +112,58 @@ Without systemd (or to try the demo), unpack the bundle anywhere, run `npm ci --
 
 ### Windows
 
-You need Node 22.19 or newer. The network checks use Windows' own `ping`, `tracert` and `arp`. In PowerShell, in the folder that should hold the panel (your user folder is fine; other accounts must not be able to read it, since `.env` and the database hold passwords):
+Use PowerShell. You need [Node](https://nodejs.org) 22.19 or newer. If PowerShell says that running scripts is disabled, type `npm.cmd` instead of `npm`.
+
+1. Go to the folder that should hold the panel, such as your user folder. Other accounts must not be able to read it: `.env` and the database hold passwords.
+
+2. Download, unpack and install:
+
+   ```powershell
+   curl.exe -LO https://github.com/ParallaX07/OpenDeco/releases/latest/download/opendeco-server.tar.gz
+   tar -xzf opendeco-server.tar.gz
+   cd opendeco
+   npm ci --omit=dev
+   ```
+
+   To build the bundle yourself, see [From source](#from-source).
+
+3. Make the hash of the panel's own login password (not your TP-Link password), and copy the line it prints:
+
+   ```powershell
+   npm run hash-password
+   ```
+
+4. Create the settings file and fill it in (see [Settings](#settings)):
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+   Set `HOST` to `127.0.0.1` to use the panel on this PC only, or to the PC's LAN IP to open it from your phone too.
+
+5. Start it, then open `http://<HOST>:47780`:
+
+   ```powershell
+   npm start
+   ```
+
+   This runs the fake Deco. If Windows Firewall asks, allow Node on **private** networks only.
+
+For the real Deco, read [Going live](#going-live) first, then start it like this every time:
 
 ```powershell
-curl.exe -LO https://github.com/ParallaX07/OpenDeco/releases/latest/download/opendeco-server.tar.gz
-tar -xzf opendeco-server.tar.gz
-cd opendeco
-npm.cmd ci --omit=dev
-npm.cmd run hash-password
-Copy-Item .env.example .env
-notepad .env
-npm.cmd start
+$env:DECO_MODE = "live"
+npm start
 ```
 
-(`npm.cmd` rather than `npm`, because Windows' default script policy blocks the latter in PowerShell.)
+`$env:DECO_MODE` lasts until you close that PowerShell window.
 
-Set `HOST` in `.env` to `127.0.0.1` for this PC only, or to the PC's LAN IP to open the panel from your phone too. If Windows Firewall asks, allow Node on **private** networks only. The database is in `.\data`.
-
-Stop the panel with Ctrl+C, so it lets go of the Deco's admin session. Keep the PC awake while the panel should run: schedules and backups do not run while it sleeps.
-
-To go live, read [Going live](#going-live) first, then start it with:
-
-```powershell
-$env:DECO_MODE = "live"; npm.cmd start
-```
+- **Stop** it with Ctrl+C, so it lets go of the Deco's admin session.
+- **Keep the PC awake** while the panel should run. Schedules and backups do not run while it sleeps, and the panel does not start with Windows by itself.
+- **Update:** stop the panel. In the `opendeco` folder run `Remove-Item -Recurse dist, drizzle, node_modules`, then `cd ..` and repeat step 2. Your `.env` and the database in `data` stay.
 
 What differs from Linux: the Speed Test cannot compare its result with the network card's link speed, the route trace does not report the path MTU, and on a non-English Windows some ping failures show as plain packet loss. The `vp run live:*` scripts that need a wired connection refuse to run.
-
-To update, stop the panel, delete `dist`, `drizzle` and `node_modules`, unpack the new bundle over the folder and run `npm.cmd ci --omit=dev` again.
 
 ### Docker Desktop (demo)
 
@@ -153,7 +177,7 @@ Then open `http://127.0.0.1:47780`. `HOST` in `.env` is not used here.
 
 ### From source
 
-Instead of downloading the bundle, build it with [Vite+](https://viteplus.dev), then install it as above:
+Instead of downloading the bundle, build it with [Vite+](https://viteplus.dev), then unpack and install it as above (on Windows, run the three commands of the last line one by one):
 
 ```bash
 git clone https://github.com/ParallaX07/OpenDeco.git && cd OpenDeco
