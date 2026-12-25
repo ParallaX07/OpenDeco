@@ -460,7 +460,9 @@ describe("automatic rollback", () => {
     const { jobId, finished } = s.gate.submit(spec());
     await finished;
     writeJobsRepo.update(t.db, jobId, { rollbackDeadline: Date.now() - 1_000 }, Date.now());
-    await s.make([]).resume(); // the area is off now: the undo is refused
+    // The row's area is not the write's own: the undo is refused, also with that area off.
+    t.db.$client.prepare("UPDATE write_jobs SET area = 'wifi' WHERE id = ?").run(jobId);
+    await s.make([]).resume();
     expect(row(jobId).rollbackState).toBe("revert_failed");
     expect(s.gate.writesStopped()).toMatchObject({ jobId });
     expect(s.sent).toHaveLength(1);

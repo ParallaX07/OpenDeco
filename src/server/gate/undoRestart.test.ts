@@ -15,6 +15,7 @@ import { writeJobsRepo } from "../repos/writeJobsRepo.ts";
 import { overrideLimits } from "../testing/limits.ts";
 import { createGate, type Gate, type WriteSpec } from "./jobs.ts";
 import { createLockout } from "./lockout.ts";
+import { policyRepo } from "./policy.ts";
 
 const FIXTURE = loadFixtures().reads.get(0x401a) as Record<string, unknown>;
 
@@ -111,28 +112,26 @@ async function watched(gate: Gate) {
   return jobId;
 }
 
-describe("a restart before the undo was sent", () => {
-  // The first panel's undo stops for good in its snapshot read, or right after its send.
-  async function revertStuck(at: "read" | "after send") {
-    let stuck = false;
-    const first = setup((p) => ({
-      read: (name, o) => (stuck && at === "read" ? hang() : p.read(name, o)),
-      write: async (name, body, o) => {
-        await p.write(name, body, o);
-        if (stuck) await hang();
-      },
-    }));
-    const id = await watched(first.gate);
-    stuck = true;
-    await first.gate.revertChanges(id);
-    const undo = row(id).rollbackJobId!;
-    await until(() =>
-      at === "read" ? row(undo).state === "snapshotting" : fake.stats.writes === 2,
-    );
-    first.gate.dispose();
-    return { id, undo };
-  }
+// The first panel's undo stops for good in its snapshot read, or right after its send.
+async function revertStuck(at: "read" | "after send") {
+  let stuck = false;
+  const first = setup((p) => ({
+    read: (name, o) => (stuck && at === "read" ? hang() : p.read(name, o)),
+    write: async (name, body, o) => {
+      await p.write(name, body, o);
+      if (stuck) await hang();
+    },
+  }));
+  const id = await watched(first.gate);
+  stuck = true;
+  await first.gate.revertChanges(id);
+  const undo = row(id).rollbackJobId!;
+  await until(() => (at === "read" ? row(undo).state === "snapshotting" : fake.stats.writes === 2));
+  first.gate.dispose();
+  return { id, undo };
+}
 
+describe("a restart before the undo was sent", () => {
   it.each(["queued", "snapshotting", "not even made"])(
     "%s: reverts again, sent once",
     async (where) => {
@@ -164,22 +163,80 @@ describe("a restart before the undo was sent", () => {
     expect(fake.stats.writes).toBe(2);
   });
 
-  it.each([
-    ["past the boot grace", ["led"], 120_000, /too long after/],
-    ["with the area switched off", [], 0, /not enabled/],
-  ])("%s: nothing sent, revert_failed, writes stopped", async (_what, areas, age, why) => {
+  it("past the boot grace: nothing sent, revert_failed, writes stopped", async () => {
     const { id, undo } = await revertStuck("read");
-    if (age > 0) {
-      writeJobsRepo.update(t.db, id, { rollbackDeadline: Date.now() - age }, Date.now());
-    }
-    const next = setup((p) => p, areas);
+    writeJobsRepo.update(t.db, id, { rollbackDeadline: Date.now() - 120_000 }, Date.now());
+    const next = setup();
     await next.gate.resume();
     await next.gate.settled();
     expect(fake.stats.writes).toBe(1);
     expect(row(undo).state).toBe("failed");
     expect(row(id).rollbackState).toBe("revert_failed");
-    expect(row(id).error).toMatch(why);
+    expect(row(id).error).toMatch(/too long after/);
     expect(next.gate.writesStopped()).toBeDefined();
+  });
+});
+
+describe("the area was switched off before the restart", () => {
+  const refusal = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (err) {
+      return (err as { reason?: string }).reason;
+    }
+    return "accepted";
+  };
+
+  it("an undo that had not been sent still goes out, once", async () => {
+    const { id } = await revertStuck("read");
+    const next = setup((p) => p, []);
+    await next.gate.resume();
+    await next.gate.settled();
+    expect(led()).toEqual(FIXTURE);
+    expect(fake.stats.writes).toBe(2);
+    expect(row(id).rollbackState).toBe("reverted");
+    expect(next.gate.writesStopped()).toBeUndefined();
+  });
+
+  it.each(["deadline passed while off", "Revert pressed"])("%s: undone", async (how) => {
+    const first = setup();
+    const id = await watched(first.gate);
+    first.gate.dispose();
+    if (how.startsWith("deadline")) {
+      writeJobsRepo.update(t.db, id, { rollbackDeadline: Date.now() - 10 }, Date.now());
+    }
+    const next = setup((p) => p, []);
+    await next.gate.resume();
+    if (how.startsWith("Revert")) await next.gate.revertChanges(id);
+    await next.gate.settled();
+    expect(led()).toEqual(FIXTURE);
+    expect(fake.stats.writes).toBe(2);
+    expect(row(id).rollbackState).toBe("reverted");
+    expect(next.gate.writesStopped()).toBeUndefined();
+  });
+
+  it("new changes stay refused, also one that claims to be an undo", async () => {
+    const first = setup();
+    const id = await watched(first.gate);
+    first.gate.dispose();
+    const { gate } = setup((p) => p, []);
+    await gate.resume();
+    await gate.revertChanges(id);
+    await gate.settled();
+    expect(refusal(() => gate.submit(spec()))).toBe("area_off");
+    expect(refusal(() => gate.submit({ ...spec(), rollbackOf: id }))).toBe("bad_spec");
+    expect(refusal(() => gate.check?.({ ...spec(), rollbackOf: id }))).toBe("area_off");
+    expect(fake.stats.writes).toBe(2);
+  });
+
+  it("a stop still holds the undo back", async () => {
+    const { id } = await revertStuck("read");
+    policyRepo.stop(t.db, { reason: "test", jobId: id, at: Date.now() });
+    const next = setup((p) => p, []);
+    await next.gate.resume();
+    await next.gate.settled();
+    expect(fake.stats.writes).toBe(1);
+    expect(row(id).rollbackState).toBe("revert_failed");
   });
 });
 
