@@ -41,7 +41,7 @@ COPY --from=build /app/dist/server ./dist/server
 COPY --from=build /app/dist/fixtures ./dist/fixtures
 COPY --from=build /app/dist/client ./dist/client
 COPY --from=build /app/drizzle ./drizzle
-COPY package.json LICENSE NOTICE ./
+COPY package.json .env.example LICENSE NOTICE ./
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

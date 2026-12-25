@@ -5,9 +5,12 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true});require('node:fs').cpSync('src/server/features/clients/oui.txt','dist/server/oui.txt');const a='dist/client/assets',f=require('node:fs');if(f.existsSync(a))for(const n of f.readdirSync(a))if(/\\\\.(js|css)$/.test(n))f.writeFileSync(a+'/'+n+'.gz',require('node:zlib').gzipSync(f.readFileSync(a+'/'+n),{level:9}))\" && vp pack scripts/hash-password.ts --out-dir dist/server --format esm --platform node --target node22 --no-clean",
+    "build:server": "vp pack src/server/index.ts --out-dir dist/server --format esm --platform node --target node22 --clean && node -e \"require('node:fs').cpSync('src/server/deco/fixtures','dist/fixtures',{recursive:true});require('node:fs').cpSync('src/server/features/clients/oui.txt','dist/server/oui.txt');const a='dist/client/assets',f=require('node:fs');if(f.existsSync(a))for(const n of f.readdirSync(a))if(/\\\\.(js|css)$/.test(n))f.writeFileSync(a+'/'+n+'.gz',require('node:zlib').gzipSync(f.readFileSync(a+'/'+n),{level:9}))\" && vp pack scripts/hash-password.ts --out-dir dist/server --format esm --platform node --target node22 --no-clean && vp pack scripts/setup.ts scripts/launch.ts --out-dir dist/server --format esm --platform node --target node22 --no-clean",
     "bundle": "node --experimental-strip-types scripts/bundle.ts",
+    "bundle:windows": "node --experimental-strip-types scripts/bundle-windows.ts",
     "start": "node dist/server/index.mjs",
+    "setup": "node --experimental-strip-types scripts/setup.ts",
+    "launch": "node dist/server/launch.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "mkdir -p \"${DATA_DIR:-./data}\" && drizzle-kit migrate",
     "hash-password": "node --experimental-strip-types scripts/hash-password.ts",

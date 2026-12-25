@@ -23,6 +23,8 @@ __pycache__/
 design/reference/
 research/
 deco.env
+# the launcher's demo or real Deco choice
+/start-mode
 *.jks
 *.keystore
 *.local

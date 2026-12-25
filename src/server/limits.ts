@@ -280,6 +280,19 @@ const values = {
   // ceiling: one retry only, sent this long after the first datagram.
   tdpRetryAfterMs: 3 * SECOND,
 
+  // --- Launcher (double-click start) ---
+  // One GET /api/health of this computer. A running panel answers at once.
+  launchHealthTimeoutMs: 2 * SECOND,
+  launchHealthGapMs: 500,
+  // How long a starting panel is waited for before the launcher stops waiting to
+  // open the browser. ceiling: 60 s covers a first start on a slow disk with a virus
+  // scanner; the panel keeps running after it.
+  launchStartTimeoutMs: MINUTE,
+  // How long a start waits for this computer to get its home network address (it may
+  // start with Windows, before Wi-Fi has connected), and how often it looks.
+  launchAddressWaitMs: MINUTE,
+  launchAddressGapMs: 2 * SECOND,
+
   // --- SSH / TMP transport ---
   // Connect + SSH handshake + password login. The Deco's dropbear can be slow
   // to answer a login; 15 s matches the probe and the app.
