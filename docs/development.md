@@ -20,6 +20,10 @@ vp run screenshots      # README images, after both builds; needs Chrome or Chro
 
 The `vp run live:*` scripts talk to the real Deco. They read `data/router-state.md`; copy [docs/router-state.example.md](router-state.example.md) there first. The Deco allows one admin session, and a script only sees a panel on the machine it runs on, at `HOST:PORT`, so stop a panel running anywhere else before you run one.
 
+Before the first live write from a script, run `vp run live:snapshot`: it saves the settings the panel can read (except a few slow or personal ones) to the database and to a redacted JSON file.
+
+On Windows the `vp run live:*` scripts cannot check that the PC is on a cable: some refuse to run, others trust your `--link ethernet`, so never pass it on Wi-Fi.
+
 ## Build a release bundle
 
 ```bash
@@ -30,8 +34,6 @@ vp run bundle
 ```
 
 This makes `dist/bundle/opendeco-server.tar.gz`. Unpack it somewhere else to run it: the next `vp run bundle` deletes `dist/bundle`, with any settings and database inside.
-
-On Windows the `vp run live:*` scripts cannot check that the PC is on a cable: some refuse to run, others trust your `--link ethernet`, so never pass it on Wi-Fi.
 
 ## Releasing
 

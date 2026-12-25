@@ -1,4 +1,4 @@
-# Deco Panel without Docker. Install the bundle in /opt/opendeco (see README.md),
+# Deco Panel without Docker. Install the bundle in /opt/opendeco (see docs/install-linux.md),
 # copy this file to /etc/systemd/system/, then:
 #   systemctl daemon-reload && systemctl enable --now opendeco
 # Settings come from /opt/opendeco/.env. Change this unit with

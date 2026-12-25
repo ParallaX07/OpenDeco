@@ -284,8 +284,8 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
   }
   if (live && updates.DECO_WRITES !== "off") {
     next.push(
-      "Before your first change, take screenshots of your settings in the Deco app and note your\n" +
-        "    internet login (PPPoE), if you have one. Then try something small, like the lights.",
+      "Before your first change, write down your internet login (PPPoE), if you have one, and your\n" +
+        "    Wi-Fi passwords. Then try something small, like the lights.",
     );
   }
   const port = set("PORT") ?? "47780";

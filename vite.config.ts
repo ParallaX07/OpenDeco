@@ -119,7 +119,7 @@ export default defineConfig({
     environment: "node",
     // Windows runs the suite roughly 3x slower under load (file transforms, ~15 ms
     // timer ticks, Defender scanning), so at the default one-worker-per-core
-    // setting tests time out that never do on Linux. Half the cores and longer
+    // setting tests time out that never do on Linux. A quarter of the cores and longer
     // waits keep it reliable there; Linux keeps the defaults.
     ...(process.platform === "win32" && {
       maxWorkers: "25%",

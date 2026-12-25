@@ -100,7 +100,7 @@ Without the app, a browser shortcut (Chrome menu (⋮) → **Add to Home screen*
 
 - **Login locked.** The panel never retries a Deco login that was refused. Check the password in the Deco app first. If you mistyped it in the setup, stop the panel, run the setup again (**Change settings** on Windows) and start the panel. Then wait 15 minutes from the refused login and enter the password in the panel to unlock it.
 - **The Deco app can't log in.** Press **Release for the app** in the panel.
-- **The panel asks about a new host key.** A Deco firmware update does this. Accept it only if you expected the change.
+- **The panel asks about a new host key.** A firmware update or a restart of the Deco can do this. Accept it only if one of those just happened.
 - **The panel became read-only after a firmware update.** It stays that way until a panel version that supports the new firmware is out.
 
 Anything else: the [recovery steps](docs/safety.md#recovery-runbook).

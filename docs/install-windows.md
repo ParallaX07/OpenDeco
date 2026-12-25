@@ -56,7 +56,7 @@ Stop the panel and delete the folder, and the shortcut if you made one.
 | "Unzip the whole folder first" | You opened it inside the zip. Extract it first. |
 | The panel shows devices you don't know | That is the demo. Run **Change settings** and choose your real Deco. |
 | "Already running with this data folder" | Another panel window is open. Use that one, or stop it first. |
-| The panel is locked after a wrong Deco password | Stop the panel, run **Change settings** with the right password, and start it. Wait 15 minutes, then enter it in the panel. More in [Recovery](safety.md#recovery-runbook). Don't keep trying. |
+| The panel is locked after a wrong Deco password | Stop the panel, run **Change settings** with the right password, and start it. Wait 15 minutes, then enter it in the panel. More in [Recovery](safety.md#recovery-runbook). Don't keep trying, and don't start over in a new folder: that forgets the lock and can get your TP-Link ID locked. |
 | The Deco app cannot log in | Press **Release for the app** in the panel. |
 | "Port 47780 is already in use" | Another program has it. Docker Desktop and WSL can also hold it while they run. Open `.env` in Notepad, set `PORT=8780`, and start the panel again. |
 | The phone cannot open the panel | Check the two network steps in [Use it from your phone](#use-it-from-your-phone). |

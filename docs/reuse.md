@@ -43,6 +43,12 @@ No open-source native Android Deco client. Few Stack Overflow answers beyond the
 | `src/server/deco/session.ts` | Atlantis `internal/session/session.go` | Apache-2.0 | back-off 30 s doubling to 10 min, Release for the app; the stop is persisted (`login_lock`) |
 | `src/server/features/diagnostics/speedtest.ts` | cloudflare/speedtest (`BandwidthEngine`, `defaultConfig`) | MIT, Copyright (c) 2023 Cloudflare, Inc. | endpoints and latency method only (median time to first byte less `server-timing`), rewritten for Node (undici); our own parallel fixed-time bandwidth method; never `__results` |
 
+## Bundled programs
+
+| What | From | Licence | Notes |
+|---|---|---|---|
+| `node/node.exe` in the Windows download | [nodejs/node](https://github.com/nodejs/node) | MIT, plus the licences of its components | the unmodified official file, checked by SHA-256 (`scripts/bundle-windows.ts`); its licence ships as `node/LICENSE` |
+
 ## Data
 
 | Our file | From | Licence | Notes |
