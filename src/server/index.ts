@@ -69,10 +69,18 @@ const app = createApp(env, {
   speedtest: wiring.speedtest,
 });
 
-serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
+const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT }, (info) => {
   log.info(
     `deco-panel listening on http://${info.address}:${info.port}`,
     `mode=${env.DECO_MODE}`,
     `writes=${env.DECO_WRITES.join(",") || "off"}`,
   );
+});
+server.on("error", (err: NodeJS.ErrnoException) => {
+  // Wi-Fi not connected yet, or the router gave this computer another address.
+  if (err.code !== "EADDRNOTAVAIL") throw err;
+  log.error(
+    `HOST=${env.HOST} is not an address of this computer now: check that it is connected, or set HOST to its current LAN IP`,
+  );
+  process.exit(1);
 });
