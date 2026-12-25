@@ -38,7 +38,7 @@ import {
 import { loadDotEnv, parseEnv, type Env } from "../../src/server/env.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { Redactor } from "../fixtures/redact.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { LOCK_MESSAGE, isRejection, type SnapshotOutcome } from "./snapshot.ts";
 
 export const SWEEP_READS = REGISTRY.filter(
@@ -226,6 +226,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR);
   try {
     const at = process.argv.indexOf("--only");

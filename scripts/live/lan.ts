@@ -85,7 +85,7 @@ import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
 import { readRouterState } from "./lib/routerState.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, jobDone, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 
@@ -690,6 +690,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runLan({
