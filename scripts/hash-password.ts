@@ -11,9 +11,8 @@ async function readPassword(): Promise<string> {
   if (!process.stdin.isTTY) {
     const chunks: Buffer[] = [];
     for await (const c of process.stdin) chunks.push(c as Buffer);
-    return Buffer.concat(chunks)
-      .toString("utf8")
-      .replace(/\r?\n$/, "");
+    // Windows PowerShell puts a byte order mark before piped text; TextDecoder drops it.
+    return new TextDecoder().decode(Buffer.concat(chunks)).replace(/\r?\n$/, "");
   }
   process.stderr.write("Panel password (hidden): ");
   process.stdin.setRawMode(true);
@@ -29,7 +28,8 @@ async function readPassword(): Promise<string> {
           return resolve(pw);
         }
         if (ch === "\u0003") process.exit(130);
-        if (ch === "\u007f") pw = pw.slice(0, -1);
+        // Backspace is DEL on Linux and macOS, BS on Windows.
+        if (ch === "\u007f" || ch === "\b") pw = pw.slice(0, -1);
         else pw += ch;
       }
     });
