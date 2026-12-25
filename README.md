@@ -46,9 +46,11 @@ Open `http://127.0.0.1:47780` and log in with that password. This command is for
 | Host | Real Deco | Demo |
 |---|---|---|
 | Linux, 64-bit (amd64 or arm64): PC, server, NAS, Raspberry Pi | yes | yes |
-| macOS, Windows (Docker Desktop or Node) | not supported | yes |
+| Windows 10 or 11, 64-bit, [on Node](#windows) | reading tested on Windows 11, changes not yet | yes |
+| Docker Desktop (Windows, macOS) | not supported | [yes](#docker-desktop-demo) |
+| macOS on Node | not supported | yes |
 
-Finding the Deco needs LAN broadcast, which Docker Desktop's networking does not pass through, and the network checks rely on Linux's `ping` and `tracepath`. 32-bit systems are not supported.
+Docker Desktop hides which device a request comes from, so the panel's checks against cutting yourself off cannot work there. 32-bit systems are not supported.
 
 The panel host must be on the same LAN as the Deco, on Ethernet to the main Deco if you can.
 
@@ -108,6 +110,47 @@ The log is in `journalctl -u opendeco`. The service keeps its database in `/var/
 
 Without systemd (or to try the demo), unpack the bundle anywhere, run `npm ci --omit=dev`, set up `.env` and run `npm start`. For a demo on your own computer set `HOST=127.0.0.1`. The database is then in `./data`.
 
+### Windows
+
+You need Node 22.19 or newer. The network checks use Windows' own `ping`, `tracert` and `arp`. In PowerShell, in the folder that should hold the panel (your user folder is fine; other accounts must not be able to read it, since `.env` and the database hold passwords):
+
+```powershell
+curl.exe -LO https://github.com/ParallaX07/OpenDeco/releases/latest/download/opendeco-server.tar.gz
+tar -xzf opendeco-server.tar.gz
+cd opendeco
+npm.cmd ci --omit=dev
+npm.cmd run hash-password
+Copy-Item .env.example .env
+notepad .env
+npm.cmd start
+```
+
+(`npm.cmd` rather than `npm`, because Windows' default script policy blocks the latter in PowerShell.)
+
+Set `HOST` in `.env` to `127.0.0.1` for this PC only, or to the PC's LAN IP to open the panel from your phone too. If Windows Firewall asks, allow Node on **private** networks only. The database is in `.\data`.
+
+Stop the panel with Ctrl+C, so it lets go of the Deco's admin session. Keep the PC awake while the panel should run: schedules and backups do not run while it sleeps.
+
+To go live, read [Going live](#going-live) first, then start it with:
+
+```powershell
+$env:DECO_MODE = "live"; npm.cmd start
+```
+
+What differs from Linux: the Speed Test cannot compare its result with the network card's link speed, the route trace does not report the path MTU, and on a non-English Windows some ping failures show as plain packet loss. The `vp run live:*` scripts that need a wired connection refuse to run.
+
+To update, stop the panel, delete `dist`, `drizzle` and `node_modules`, unpack the new bundle over the folder and run `npm.cmd ci --omit=dev` again.
+
+### Docker Desktop (demo)
+
+On the fake Deco only. Follow [Install with Docker](#install-with-docker), but start it with the override file for Docker Desktop:
+
+```bash
+docker compose -f compose.yaml -f compose.desktop.yaml up -d
+```
+
+Then open `http://127.0.0.1:47780`. `HOST` in `.env` is not used here.
+
 ### From source
 
 Instead of downloading the bundle, build it with [Vite+](https://viteplus.dev), then install it as above:
@@ -154,7 +197,7 @@ The container keeps that setting across restarts and reboots. Every later `up`, 
 Environment=DECO_MODE=live
 ```
 
-**By hand.** `DECO_MODE=live npm start`.
+**By hand.** `DECO_MODE=live npm start` (PowerShell: see [Windows](#windows)).
 
 `DECO_MODE=live` is refused in `.env`. The log's start line shows `mode=live` or `mode=fake`.
 
