@@ -27,7 +27,7 @@ export function RebootButton(p: {
     : !p.writable.ok
       ? p.writable.reason
       : !areaOn
-        ? "Writes for Reboot are off."
+        ? "Changes to Reboot are off."
         : p.targets.length === 0
           ? "No connected Deco to reboot."
           : null;

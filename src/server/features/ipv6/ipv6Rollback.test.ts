@@ -87,14 +87,14 @@ async function setup(
   sessions.push(session);
   const port = wrap(createLivePort(session));
   const lockout = createLockout();
-  const mkGate = () =>
+  const mkGate = (enabledAreas = ["ipv6"]) =>
     createGate({
       db: t.db,
       mode: "live",
       port,
       session,
       lockout,
-      enabledAreas: ["ipv6"],
+      enabledAreas,
       allowUnverified: !panelGate, // the pd-off shape is below m4-verified; tests only
       holdFullWhenNeverClosed: true,
       connectivityCheck: () =>
@@ -254,6 +254,25 @@ describe("IPv6 changes are watched and undone towards off", () => {
         .enable_prefix_delegation,
     ).toBe(true);
     expect(policyRepo.stopped(t.db)).toBeUndefined();
+  });
+
+  it("(c2) the two-request restore also runs when IPv6 changes were switched off before a restart", async () => {
+    const { gate, mkGate, port, change } = await setup(ON);
+    const restore = overrideLimits({ rollbackConfirmMs: 60_000, ipv6RollbackConfirmMs: 60_000 });
+    try {
+      const id = await change((s) => ({ ...s, prefixDelegation: false }));
+      await settle(gate, () => job(id).rollbackDeadline !== null);
+      gate.dispose();
+      writeJobsRepo.update(t.db, id, { rollbackDeadline: Date.now() - 1_000 }, Date.now());
+      const restarted = mkGate([]);
+      await restarted.resume();
+      await settle(restarted, () => rollbackOf(job(id))?.state === "done");
+      expect(rollbackOf(job(id))!.requestsSent).toBe(2);
+      const now = (await port.read("IPV6_GET")) as { wan: { enable_prefix_delegation: boolean } };
+      expect(now.wan.enable_prefix_delegation).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   it("(d) request 2 refused after request 1: the snapshot goes back at once", async () => {

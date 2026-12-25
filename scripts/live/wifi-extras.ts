@@ -90,7 +90,7 @@ import { redact, registerSecrets, registerSecretValue } from "../../src/server/l
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { recordedSwitch } from "./lan.ts";
 import { readRouterState } from "./lib/routerState.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { isRec, openRecord, readRecords, writeRecord, type Rec } from "./lib/records.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 import { maskBody, wiredRouteProblem } from "./wifi-verify.ts";
@@ -565,6 +565,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runWifiExtras({

@@ -116,10 +116,12 @@ describe("ClientActionsView", () => {
     expect(btn("Edit reserved IP").disabled).toBe(true);
     expect(btn("Remove reservation").disabled).toBe(true);
     expect(screen.getAllByTestId("writes-off-note").map((n) => n.textContent)).toEqual([
-      expect.stringContaining("Writes for Clients are off."),
-      expect.stringContaining("Writes for Address Reservation are off."),
+      expect.stringContaining("Changes to Clients are off."),
+      expect.stringContaining("Changes to Address Reservation are off."),
     ]);
-    expect(screen.getAllByTestId("writes-off-note")[0]!.textContent).toContain("DECO_WRITES");
+    expect(screen.getAllByTestId("writes-off-note")[0]!.textContent).toContain(
+      "run its setup again",
+    );
     expect(btn(/Name/).disabled).toBe(true);
   });
 

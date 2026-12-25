@@ -47,7 +47,7 @@ export function mountScheduleRoutes(app: Hono, deps: ScheduleRouteDeps): void {
   const areaOn = (action: ScheduleRow["action"]) =>
     deps.enabledAreas.includes(SCHEDULE_AREAS[action]);
   const areaOff = (action: ScheduleRow["action"]): Refusal => ({
-    error: `Writes for "${SCHEDULE_AREAS[action]}" are off. Add it to DECO_WRITES first.`,
+    error: `Changes to "${SCHEDULE_AREAS[action]}" are off. Run the setup again to allow them.`,
     reason: "area_off",
   });
 

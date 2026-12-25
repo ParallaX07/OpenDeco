@@ -1,0 +1,46 @@
+Deco Panel for Windows (64-bit)
+
+Unofficial. Not affiliated with, endorsed by or supported by TP-Link.
+Nothing to install: Node.js is included.
+
+START
+  1. Right-click the zip, choose "Extract All", and pick a folder only you can
+     read, such as one in your user folder. Not a OneDrive folder.
+  2. In the "Deco Panel" folder, double-click "Start Deco Panel". The first
+     start asks a few questions, then your browser opens.
+  3. Log in with the panel password you chose.
+  Keep the black window open while you use the panel. If the panel is already
+  running, "Start Deco Panel" only opens the browser.
+  To start it with Windows: press Windows+R, type shell:startup, press Enter,
+  and put a shortcut to "Start Deco Panel" in the folder that opens.
+
+"UNKNOWN PUBLISHER" WARNING
+  These files are not signed, so Windows may say it protected your PC. If you
+  downloaded the zip from the project's GitHub Releases page, choose
+  "More info", then "Run anyway".
+  If Windows Firewall asks about Node, allow it on private networks only.
+
+STOP
+  Press Ctrl+C in the black window. If it asks to terminate the batch job,
+  type Y.
+  Never stop the panel, close its window, or let the PC sleep or restart while a
+  change is running or waiting for "Keep Changes" / "Revert".
+
+CHANGE SETTINGS
+  Stop the panel, double-click "Change settings", then start it again.
+
+UPDATE
+  1. Stop the panel. Extract the new zip to a new place.
+  2. In your old "Deco Panel" folder, delete the folders dist, drizzle, node
+     and node_modules. Leave data, .env and start-mode: they are yours.
+  3. Copy everything from the new "Deco Panel" folder into the old one,
+     replacing files. Start it from there.
+
+WHERE YOUR THINGS ARE
+  .env        your settings, including your TP-Link ID password
+  data        the database (it holds Wi-Fi passwords)
+  Keep this folder private. Do not put it in a synced or shared folder, and do
+  not send it to anyone.
+
+MORE
+  The full instructions are in docs\install-windows.md.

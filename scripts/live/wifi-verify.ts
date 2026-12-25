@@ -85,7 +85,7 @@ import { limits } from "../../src/server/limits.ts";
 import { redact, registerSecrets } from "../../src/server/log.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 
 export const STEPS = [
@@ -687,6 +687,7 @@ async function main(): Promise<void> {
   }
   const pw = process.env.WIFI_TEMP_PASSWORD || undefined;
   if (pw) registerSecrets({ ...env, SESSION_SECRET: pw });
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runWifiVerify({

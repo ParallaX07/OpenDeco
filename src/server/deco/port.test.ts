@@ -152,9 +152,9 @@ describe("tickets", () => {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
         else if (name.endsWith(".ts") && readFileSync(path, "utf8").includes("mintGateTicket")) {
-          const rel = path.startsWith(scripts)
-            ? `scripts/${relative(scripts, path)}`
-            : relative(root, path);
+          const rel = (
+            path.startsWith(scripts) ? `scripts/${relative(scripts, path)}` : relative(root, path)
+          ).replaceAll("\\", "/");
           if (!rel.startsWith("gate/") && !rel.endsWith(".test.ts") && rel !== "deco/ticket.ts") {
             offenders.push(rel);
           }

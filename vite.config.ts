@@ -35,10 +35,16 @@ function honoDevServer(): Plugin {
           const { loadDotEnv, parseEnv } = await ssr.runner.import("/src/server/env.ts");
           const { registerSecrets } = await ssr.runner.import("/src/server/log.ts");
           const { createApp } = await ssr.runner.import("/src/server/app.ts");
-          const { dbFileFor, openDb } = await ssr.runner.import("/src/server/db/client.ts");
+          const { claimDb, dbFileFor, openDb } = await ssr.runner.import(
+            "/src/server/db/client.ts",
+          );
           loadDotEnv();
           const env = parseEnv();
           registerSecrets(env);
+          // The demo may run twice; the real Deco has one panel per database.
+          if (!db && env.DECO_MODE === "live" && !claimDb(env.DATA_DIR, dbFileFor("live"))) {
+            throw new Error("a panel or a live script is using the live database: stop it first");
+          }
           db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor(env.DECO_MODE));
           // Port, session and gate built as index.ts builds them, kept across requests.
           const { createWiring } = await ssr.runner.import("/src/server/wiring.ts");
@@ -111,6 +117,16 @@ export default defineConfig({
     // Server and API tests run in node; component tests (*.test.tsx) opt in to
     // jsdom with a `// @vitest-environment jsdom` docblock.
     environment: "node",
+    // Windows runs the suite roughly 3x slower under load (file transforms, ~15 ms
+    // timer ticks, Defender scanning), so at the default one-worker-per-core
+    // setting tests time out that never do on Linux. Half the cores and longer
+    // waits keep it reliable there; Linux keeps the defaults.
+    ...(process.platform === "win32" && {
+      maxWorkers: "25%",
+      testTimeout: 15_000,
+      hookTimeout: 30_000,
+      setupFiles: ["./src/client/testSetupWindows.ts"],
+    }),
   },
   fmt: {
     ignorePatterns,

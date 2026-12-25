@@ -187,6 +187,19 @@ const values = {
   diagTracepathMaxHops: 8,
   diagTracepathTimeoutMs: 25 * SECOND,
   diagDnsTimeoutMs: 3 * SECOND,
+  // Windows ping.exe has no interval option: it sends one echo a second, and a lost echo
+  // costs the whole wait. So a run of N echoes takes up to N * max(this, diagPingWaitMs).
+  // Diagnostics runs its probes in parallel with no outer deadline, so 5 echoes (~10 s
+  // worst case) add nothing the 25 s trace does not already take.
+  diagWinPingIntervalMs: SECOND,
+  // tracert.exe asks 3 probes a hop, one after another. ceiling: 8 hops * 3 * 1 s = 24 s
+  // fits diagTracepathTimeoutMs (25 s); a longer wait would need a longer trace timeout.
+  diagWinTracertWaitMs: SECOND,
+  diagWinTracertProbesPerHop: 3,
+  // arp.exe -a <ip> (Windows neighbour lookup). Measured 50-130 ms a call, on the request
+  // path of the clients guard, so answers (and misses) are cached briefly per address.
+  neighbourArpTimeoutMs: 2 * SECOND,
+  neighbourArpCacheTtlMs: 5 * SECOND,
   // Run limits: runs are serialized (a second caller joins the one in flight) and a new
   // run waits this long after the last one finished. A run asks the Deco again, past the read
   // cache, so this is never shorter than the fast poll.
@@ -266,6 +279,19 @@ const values = {
   tdpTimeoutMs: 6 * SECOND,
   // ceiling: one retry only, sent this long after the first datagram.
   tdpRetryAfterMs: 3 * SECOND,
+
+  // --- Launcher (double-click start) ---
+  // One GET /api/health of this computer. A running panel answers at once.
+  launchHealthTimeoutMs: 2 * SECOND,
+  launchHealthGapMs: 500,
+  // How long a starting panel is waited for before the launcher stops waiting to
+  // open the browser. ceiling: 60 s covers a first start on a slow disk with a virus
+  // scanner; the panel keeps running after it.
+  launchStartTimeoutMs: MINUTE,
+  // How long a start waits for this computer to get its home network address (it may
+  // start with Windows, before Wi-Fi has connected), and how often it looks.
+  launchAddressWaitMs: MINUTE,
+  launchAddressGapMs: 2 * SECOND,
 
   // --- SSH / TMP transport ---
   // Connect + SSH handshake + password login. The Deco's dropbear can be slow

@@ -36,7 +36,7 @@ export const statusSchema = z.object({
   writesStopped: z
     .object({ reason: z.string(), jobId: z.number().int(), at: z.number().int() })
     .nullable(),
-  // The in-flight write job of this DECO_MODE, if any.
+  // The write job of this DECO_MODE that is in flight, else the one waiting for Keep or Revert.
   activeJobId: z.number().int().nullable(),
   // Jobs in flight in this database that belong to the other DECO_MODE. The
   // gate leaves them alone; the UI warns.

@@ -67,7 +67,7 @@ function nextText(s: ScheduleView): string {
   if (s.pausedReason) return s.pausedReason;
   if (!s.enabled || s.nextRunAt === null) return "Off";
   if (!s.areaOn) {
-    return `Writes for ${AREA_LABEL[SCHEDULE_AREAS[s.action]]} are off: it will be skipped.`;
+    return `Changes to ${AREA_LABEL[SCHEDULE_AREAS[s.action]]} are off: it will be skipped.`;
   }
   return `Next: ${formatZoned(s.nextRunAt, s.zone)}`;
 }

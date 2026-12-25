@@ -98,7 +98,7 @@ import { writeJobsRepo } from "../../src/server/repos/writeJobsRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import { RUNBOOK } from "./ipv6-writeback.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 import { keepOrRevert, liveConnectivityCheck, type Ask } from "./lib/watch.ts";
 import { ipv4Down } from "./lib/ipv4State.ts";
@@ -682,6 +682,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runIpv6Change({

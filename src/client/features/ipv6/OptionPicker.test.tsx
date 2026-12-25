@@ -45,6 +45,10 @@ afterEach(() => {
 describe("OptionPicker", () => {
   it("drops down on a wide screen: picking closes it and focus returns to the row", async () => {
     width(true);
+    // The menu is a lazy chunk, and the picker only remembers the clicked row for
+    // 1.5 s (clicked.ts). Load the chunk first so a cold transform on a busy
+    // machine cannot eat that window.
+    await import("./OptionMenu");
     // jsdom lays nothing out, and an element without boxes counts as hidden.
     vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     const onSelect = vi.fn();
@@ -54,6 +58,10 @@ describe("OptionPicker", () => {
     const items = await screen.findAllByRole("menuitemradio");
     expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // Focus moves into the menu a moment after it opens (later when the machine is
+    // busy); it can only go back to the row if the menu had it when it closed.
+    const menu = screen.getByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
     fireEvent.click(items[2]!);
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(items[1]!);

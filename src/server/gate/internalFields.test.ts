@@ -23,7 +23,7 @@ const files = [...sources("src"), ...sources("scripts")];
 const naming = (word: RegExp) =>
   files
     .filter((f) => word.test(readFileSync(join(ROOT, f), "utf8")))
-    .map((f) => relative(".", f))
+    .map((f) => relative(".", f).replaceAll("\\", "/"))
     .sort();
 
 describe("scans", () => {

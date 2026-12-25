@@ -1,0 +1,19 @@
+# Docker Desktop override (Windows, macOS): the demo on the fake Deco. Host networking
+# there is the Docker VM's, not the computer's, so the port is published instead:
+#   docker compose -f compose.yaml -f compose.desktop.yaml up -d
+#
+# Not for a real Deco: every browser reaches the panel from Docker's own gateway address,
+# so the panel cannot tell which device you are using, or find itself on the Deco's network,
+# and the checks that stop you cutting yourself off cannot work. Run it on Node instead
+# (docs/install-windows.md).
+services:
+  deco-panel:
+    network_mode: bridge
+    # The container's own address. The panel refuses to listen on every interface.
+    hostname: deco-panel
+    ports:
+      - "${PANEL_BIND:-127.0.0.1}:${PORT:-47780}:47780"
+    environment:
+      HOST: deco-panel
+      PORT: "47780"
+      DECO_MODE: fake

@@ -59,7 +59,7 @@ import { redact, registerSecrets } from "../../src/server/log.ts";
 import { diagSamplesRepo, type DiagSample } from "../../src/server/repos/diagSamplesRepo.ts";
 import { loginLockRepo } from "../../src/server/repos/loginLockRepo.ts";
 import { Redactor } from "../fixtures/redact.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
 
 // Every router read this script (and a diagnostics run) causes. All must be registry reads.
@@ -532,6 +532,7 @@ async function main(): Promise<void> {
   const onSignal = () => abort.abort();
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runDiagnostics({

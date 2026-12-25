@@ -2311,24 +2311,26 @@ export function createGate(deps: GateDeps): Gate {
     if (!internal && deps.lineLoad?.active() && onLine) {
       throw new GateRefusedError("busy", "a speed test is running; try again when it has finished");
     }
-    return submitNow(spec);
+    return submitNow(spec, internal && spec.rollbackOf !== undefined);
   }
 
   // Every request of the job passes the same checks (shape grades per body).
-  const policyFor = (spec: WriteSpec) => {
+  // `undo`: the gate's own revert of a job it sent. Switching an area off stops new changes, never
+  // the undo of one already on the Deco; every other check (stop, grade, shape, word) still holds.
+  const policyFor = (spec: WriteSpec, undo = false) => {
     for (const lead of spec.leadRequests ?? []) {
       if (!isEnvelope(lead)) {
         throw new GateRefusedError("bad_spec", 'every request needs {"operation","params"}');
       }
-      checkPolicy({ ...policyInput(spec), params: lead.params });
+      checkPolicy({ ...policyInput(spec, undo), params: lead.params });
     }
-    return checkPolicy(policyInput(spec));
+    return checkPolicy(policyInput(spec, undo));
   };
-  const policyInput = (spec: WriteSpec) => ({
+  const policyInput = (spec: WriteSpec, undo: boolean) => ({
     area: spec.area,
     write: spec.write,
     read: spec.read,
-    enabledAreas: deps.enabledAreas,
+    enabledAreas: undo ? [...deps.enabledAreas, spec.area] : deps.enabledAreas,
     allowUnverified: deps.allowUnverified ?? false,
     acceptUnverifiedShapes: spec.acceptUnverified === true,
     confirm: spec.confirm,
@@ -2337,8 +2339,8 @@ export function createGate(deps: GateDeps): Gate {
     stopped: policyRepo.stopped(db),
   });
 
-  function submitNow(spec: WriteSpec): Submitted {
-    const entry = policyFor(spec);
+  function submitNow(spec: WriteSpec, undo: boolean): Submitted {
+    const entry = policyFor(spec, undo);
     const reboot = entry.effect === "reboot";
     // A removal has its own check after the send, and nothing that could put it back.
     const removal = entry.effect === "remove";

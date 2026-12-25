@@ -53,7 +53,7 @@ import { settingsFromRead } from "../../src/server/features/ipv6/ipv6.ts";
 import { Redactor } from "../fixtures/redact.ts";
 import type { PhaseTiming } from "./canary-led.ts";
 import { LOCK_MESSAGE } from "./snapshot.ts";
-import { liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
+import { claimLiveDb, liveDbRefusal, panelServerProbe } from "./lib/preflight.ts";
 import { forwardSigint, onInterrupt, settleRun, stopAfterSend } from "./lib/stop.ts";
 import { keepOrRevert, liveConnectivityCheck, type Ask, type WatchOutcome } from "./lib/watch.ts";
 
@@ -423,6 +423,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  claimLiveDb(env);
   const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor("live"));
   try {
     const { exitCode } = await runIpv6Writeback({

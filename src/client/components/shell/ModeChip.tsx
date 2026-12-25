@@ -22,7 +22,7 @@ export function modeSummary(status: Status) {
     : status.deco.readOnly
       ? "The panel is read-only: see the session banner."
       : readOnly
-        ? "Writes are off."
+        ? "Changes are off."
         : `Changes are on for: ${writesLabel(status.writes)}.`;
   return {
     mode: live ? "Live" : "Demo",

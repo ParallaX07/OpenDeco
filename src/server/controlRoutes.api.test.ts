@@ -74,6 +74,24 @@ describe("GET /api/status", () => {
     }
   });
 
+  it("names a change waiting for Keep or Revert, so a reloaded page can still answer it", async () => {
+    const api = await mk();
+    const active = async () =>
+      statusSchema.parse(await (await api("/api/status")).json()).activeJobId;
+    const other = newJob("live", "done");
+    const waiting = newJob("fake", "done");
+    for (const id of [other, waiting]) {
+      writeJobsRepo.update(t.db, id, { rollbackState: "pending" }, 3);
+    }
+    expect(await active()).toBe(waiting);
+    // What is being sent now comes first.
+    const sending = newJob("fake", "verifying");
+    expect(await active()).toBe(sending);
+    writeJobsRepo.update(t.db, sending, { state: "done" }, 4);
+    writeJobsRepo.update(t.db, waiting, { rollbackState: "kept" }, 5);
+    expect(await active()).toBeNull();
+  });
+
   it("surfaces in-flight jobs of the other DECO_MODE, not as the active job", async () => {
     const stale = newJob("live", "queued");
     const api = await mk();

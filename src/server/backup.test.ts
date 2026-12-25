@@ -37,6 +37,8 @@ afterEach(() => {
 
 const now = new Date(2026, 11, 7, 12, 0);
 const mode = (path: string) => statSync(path).mode & 0o777;
+// Windows has no POSIX modes (it reports 0o666 / 0o777).
+const posixModes = process.platform !== "win32";
 
 describe("runBackup", () => {
   it("writes a database copy and the newest read of each kind, private", async () => {
@@ -58,8 +60,10 @@ describe("runBackup", () => {
       "deco-panel-2026-12-07.sqlite",
       "snapshot-2026-12-07.json",
     ]);
-    expect(mode(dir)).toBe(0o700);
-    for (const name of readdirSync(dir)) expect(mode(join(dir, name))).toBe(0o600);
+    if (posixModes) {
+      expect(mode(dir)).toBe(0o700);
+      for (const name of readdirSync(dir)) expect(mode(join(dir, name))).toBe(0o600);
+    }
 
     const copy = new Database(join(dir, "deco-panel-2026-12-07.sqlite"), { readonly: true });
     expect(copy.prepare("SELECT count(*) AS n FROM snapshots").get()).toEqual({ n: 2 });

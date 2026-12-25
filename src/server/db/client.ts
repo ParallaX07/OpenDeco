@@ -26,6 +26,26 @@ export function openDb(dataDir: string, migrationsDir: string, file = DB_FILE): 
   return db;
 }
 
+// Held until the process ends. Kept here because a collected handle would let go.
+const locks: Database.Database[] = [];
+
+// Claims `$dataDir/<file>` for this process: two panels on one database would log in to the
+// Deco twice and resume each other's writes. False when another process has it. The OS
+// drops the claim when the process ends, also after a crash.
+export function claimDb(dataDir: string, file = DB_FILE): boolean {
+  mkdirSync(dataDir, { recursive: true });
+  const lock = new Database(join(dataDir, `${file}.lock`), { timeout: 0 });
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (err) {
+    lock.close();
+    if ((err as { code?: string }).code?.startsWith("SQLITE_BUSY")) return false;
+    throw err;
+  }
+  locks.push(lock);
+  return true;
+}
+
 export function closeDb(db: Db): void {
   db.$client.close();
 }

@@ -46,7 +46,7 @@ describe("SchedulesList", () => {
       />,
     );
     expect(document.body.textContent).toContain("Mon, Tue at 23:00 (Europe/London)");
-    expect(document.body.textContent).toContain("Writes for Wi-Fi are off: it will be skipped.");
+    expect(document.body.textContent).toContain("Changes to Wi-Fi are off: it will be skipped.");
     fireEvent.click(screen.getByRole("switch", { name: "Turn Guest Network off schedule" }));
     expect(onToggle.mock.calls[0]![1]).toBe(false);
   });

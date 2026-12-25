@@ -1,4 +1,4 @@
-import type { WriteArea } from "@shared/writeAreas";
+import { SETUP_AREAS, type WriteArea } from "@shared/writeAreas";
 import { Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -29,7 +29,7 @@ export const AREA_LABEL: Record<WriteArea, string> = {
   optimization: "Network Optimization",
 };
 
-export const writesOffText = (area: WriteArea): string => `Writes for ${AREA_LABEL[area]} are off.`;
+export const writesOffText = (area: WriteArea): string => `Changes to ${AREA_LABEL[area]} are off.`;
 
 // Sits right above the first control it disables, so the reason is in view.
 // Shown only while the area is off (a steady state: it does not appear and
@@ -41,8 +41,9 @@ export function WritesOffNote({ area, show }: { area: WriteArea; show: boolean }
       <Info aria-hidden />
       <AlertTitle>{writesOffText(area)}</AlertTitle>
       <AlertDescription>
-        Add <code className="rounded bg-app px-1">{area}</code> to DECO_WRITES to switch them on;
-        until then this is read-only.
+        {(SETUP_AREAS as readonly WriteArea[]).includes(area)
+          ? "To allow them, stop the panel, run its setup again (Change settings on Windows), then start it."
+          : "This kind of change has not been proven on a real Deco yet, so the panel does not make it."}
       </AlertDescription>
     </Alert>
   );

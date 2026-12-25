@@ -39,12 +39,15 @@ export async function startSpeedServer() {
     }
   });
 
-  // One shared line of `rate()` bytes per second.
+  // One shared line of `rate()` bytes per second. A timer fires late (about 15 ms on
+  // Windows); up to MAX_LAG_MS of that is caught up so the line keeps its average
+  // rate, and no more, so a long idle gap never turns into a burst.
+  const MAX_LAG_MS = 100;
   async function pace(n: number) {
     const rate = state.rate();
     if (!Number.isFinite(rate)) return;
     const now = performance.now();
-    next = Math.max(now, next) + (n / rate) * 1000;
+    next = Math.max(now - MAX_LAG_MS, next) + (n / rate) * 1000;
     if (next - now > 1) await new Promise((r) => setTimeout(r, next - now));
   }
 
