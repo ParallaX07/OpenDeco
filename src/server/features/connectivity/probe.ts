@@ -6,12 +6,20 @@
 // NET_RAW capability suffices, add `cap_add: [NET_RAW]` if a host drops it). Where
 // a tool is missing or refused the step is "unavailable" (skipped), never a failed
 // link. Output is parsed with LC_ALL=C (docs/protocol/diagnostics.md 2.3).
+// On Windows the system PING.EXE and TRACERT.EXE are used instead (winTools.ts).
 
 import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { Resolver } from "node:dns/promises";
 import { isHostname, isIpv4, isIpv6, targetKind } from "../../../shared/probeTarget.ts";
 import { limits } from "../../limits.ts";
+import {
+  parseTracert,
+  parseWinPing,
+  parseWinReplies,
+  winToolEnv,
+  winToolPath,
+} from "./winTools.ts";
 import type {
   DiagnosticsProbe,
   DnsLookup,
@@ -27,7 +35,7 @@ type ExecError = (Error & { code?: unknown }) | null;
 type Exec = (
   file: string,
   args: string[],
-  opts: { timeout: number; env?: NodeJS.ProcessEnv },
+  opts: { timeout: number; env?: NodeJS.ProcessEnv; windowsHide?: boolean },
   cb: (err: ExecError, stdout: string, stderr: string) => void,
 ) => unknown;
 
@@ -172,15 +180,48 @@ export const systemIcmp: IcmpSys = {
 export function createSystemProbe(
   exec: Exec = execFile as Exec,
   sys: IcmpSys = systemIcmp,
+  platform: NodeJS.Platform = process.platform,
 ): DiagnosticsProbe {
+  const win = platform === "win32";
   const run = (file: string, args: string[], timeout: number) =>
     new Promise<{ err: ExecError; stdout: string; stderr: string }>((resolve) => {
-      exec(file, args, { timeout, env: toolEnv() }, (err, stdout, stderr) =>
+      const opts = win
+        ? { timeout, env: winToolEnv(), windowsHide: true }
+        : { timeout, env: toolEnv() };
+      exec(file, args, opts, (err, stdout, stderr) =>
         resolve({ err, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") }),
       );
     });
 
+  // PING.EXE: -n count, -w ms, no interval (one echo a second; a lost echo costs the whole
+  // wait), -f is IPv4 only.
+  async function winPingStats(host: string, opts: PingOptions): Promise<PingStats> {
+    const kind = targetKind(host);
+    if (!kind || (kind === "ipv6" && opts.dontFragment)) return { status: "unavailable" };
+    const count = Math.max(1, opts.count ?? limits.diagPingCount);
+    const args = ["-n", String(count), "-w", String(limits.diagPingWaitMs)];
+    args.push(kind === "ipv6" ? "-6" : "-4");
+    if (opts.payload !== undefined) {
+      if (!Number.isInteger(opts.payload) || opts.payload < 0 || opts.payload > 65_507) {
+        return { status: "unavailable" };
+      }
+      args.push("-l", String(opts.payload));
+    }
+    if (opts.dontFragment) args.push("-f");
+    args.push(host);
+    const timeout =
+      count * Math.max(limits.diagWinPingIntervalMs, limits.diagPingWaitMs) +
+      limits.diagExecMarginMs;
+    const { err, stdout, stderr } = await run(winToolPath("PING.EXE"), args, timeout);
+    const parsed = parseWinPing(stdout, count);
+    if (parsed.received === 0 && !stdout.trim() && cannotRun(err, stderr)) {
+      return { status: "unavailable" };
+    }
+    return parsed;
+  }
+
   async function pingStats(host: string, opts: PingOptions = {}): Promise<PingStats> {
+    if (win) return winPingStats(host, opts);
     const kind = targetKind(host);
     if (!kind) return { status: "unavailable" };
     const count = Math.max(1, opts.count ?? limits.diagPingCount);
@@ -229,6 +270,17 @@ export function createSystemProbe(
   return {
     ping(host) {
       if (!isIpv4(host)) return Promise.resolve<PingResult>("unavailable");
+      if (win) {
+        return run(
+          winToolPath("PING.EXE"),
+          ["-n", "1", "-w", String(limits.connectivityPingTimeoutMs), "-4", host],
+          limits.connectivityPingTimeoutMs + 1_000,
+        ).then<PingResult>(({ err, stdout, stderr }) => {
+          // The exit code lies (0 on "Destination host unreachable"): decide from the replies.
+          if (parseWinReplies(stdout).length > 0) return "reply";
+          return !stdout.trim() && cannotRun(err, stderr) ? "unavailable" : "no_reply";
+        });
+      }
       const seconds = String(Math.max(1, Math.ceil(limits.connectivityPingTimeoutMs / 1_000)));
       return new Promise((resolve) => {
         exec(
@@ -255,6 +307,22 @@ export function createSystemProbe(
     async tracepath(host): Promise<TracepathResult> {
       const kind = targetKind(host);
       if (!kind) return { status: "unavailable" };
+      if (win) {
+        // 3 probes a hop, one after another: hops * 3 * wait fits diagTracepathTimeoutMs.
+        const winArgs = [
+          "-d",
+          "-h",
+          String(limits.diagTracepathMaxHops),
+          "-w",
+          String(limits.diagWinTracertWaitMs),
+          kind === "ipv6" ? "-6" : "-4",
+          host,
+        ];
+        const r = await run(winToolPath("TRACERT.EXE"), winArgs, limits.diagTracepathTimeoutMs);
+        if (!r.stdout.trim() && cannotRun(r.err, r.stderr)) return { status: "unavailable" };
+        // Measured on Windows 11: a kill on timeout keeps the hops printed so far.
+        return parseTracert(r.stdout, host);
+      }
       const args = ["-n", "-m", String(limits.diagTracepathMaxHops)];
       if (kind === "ipv6") args.push("-6");
       args.push(host);
@@ -292,6 +360,8 @@ export function createSystemProbe(
       mode ??= (async (): Promise<IcmpMode> => {
         const lo = await pingStats("127.0.0.1", { count: 1 });
         if (lo.status !== "ok" || lo.received === 0) return "unavailable";
+        // Windows has no setuid or ping_group_range: ping.exe answered, so ICMP works.
+        if (win) return "raw";
         if (sys.uid() === 0 || sys.pingSetuid()) return "raw";
         const range = sys.groupRange();
         const gid = sys.gid();

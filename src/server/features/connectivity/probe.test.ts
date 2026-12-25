@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createSystemProbe } from "./probe.ts";
 
 const probeWith = (err: (Error & { code?: unknown }) | null, stderr = "") =>
-  createSystemProbe((_f, _a, _o, cb) => cb(err, "", stderr));
+  createSystemProbe((_f, _a, _o, cb) => cb(err, "", stderr), undefined, "linux");
 
 describe("system ping probe", () => {
   it("a reply is a reply, an exit error is no reply", async () => {
@@ -26,7 +26,11 @@ describe("system ping probe", () => {
 
   it("only an IPv4 literal ever reaches the command", async () => {
     let called = false;
-    const p = createSystemProbe((_f, _a, _o, cb) => ((called = true), cb(null, "", "")));
+    const p = createSystemProbe(
+      (_f, _a, _o, cb) => ((called = true), cb(null, "", "")),
+      undefined,
+      "linux",
+    );
     expect(await p.ping("-f; rm")).toBe("unavailable");
     expect(called).toBe(false);
   });

@@ -187,6 +187,19 @@ const values = {
   diagTracepathMaxHops: 8,
   diagTracepathTimeoutMs: 25 * SECOND,
   diagDnsTimeoutMs: 3 * SECOND,
+  // Windows ping.exe has no interval option: it sends one echo a second, and a lost echo
+  // costs the whole wait. So a run of N echoes takes up to N * max(this, diagPingWaitMs).
+  // Diagnostics runs its probes in parallel with no outer deadline, so 5 echoes (~10 s
+  // worst case) add nothing the 25 s trace does not already take.
+  diagWinPingIntervalMs: SECOND,
+  // tracert.exe asks 3 probes a hop, one after another. ceiling: 8 hops * 3 * 1 s = 24 s
+  // fits diagTracepathTimeoutMs (25 s); a longer wait would need a longer trace timeout.
+  diagWinTracertWaitMs: SECOND,
+  diagWinTracertProbesPerHop: 3,
+  // arp.exe -a <ip> (Windows neighbour lookup). Measured 50-130 ms a call, on the request
+  // path of the clients guard, so answers (and misses) are cached briefly per address.
+  neighbourArpTimeoutMs: 2 * SECOND,
+  neighbourArpCacheTtlMs: 5 * SECOND,
   // Run limits: runs are serialized (a second caller joins the one in flight) and a new
   // run waits this long after the last one finished. A run asks the Deco again, past the read
   // cache, so this is never shorter than the fast poll.

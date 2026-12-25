@@ -88,12 +88,16 @@ function probeWith(
   sys?: IcmpSys,
 ) {
   const calls: Call[] = [];
-  const probe = createSystemProbe((file, args, opts, cb) => {
-    const call = { file, args, env: opts.env };
-    calls.push(call);
-    const r = reply(call);
-    cb(r.err ?? null, r.out ?? "", r.errOut ?? "");
-  }, sys);
+  const probe = createSystemProbe(
+    (file, args, opts, cb) => {
+      const call = { file, args, env: opts.env };
+      calls.push(call);
+      const r = reply(call);
+      cb(r.err ?? null, r.out ?? "", r.errOut ?? "");
+    },
+    sys,
+    "linux",
+  );
   return { probe, calls };
 }
 const codeErr = (code: unknown) => Object.assign(new Error("x"), { code });
