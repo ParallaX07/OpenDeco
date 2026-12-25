@@ -29,6 +29,12 @@ This project ports or adapts code and protocol knowledge from:
 - cn — MIT License — https://github.com/shadcn-ui/cn (class-name merging helper)
   Copyright (c) 2026 shadcn
 
+The Windows download (opendeco-windows.zip) also contains:
+
+- Node.js (the unmodified official node.exe) — MIT License — https://github.com/nodejs/node
+  Copyright Node.js contributors. node.exe includes third-party components under their own
+  licences. The full licence text for Node.js and those components ships as node/LICENSE.
+
 Ported files name their source and its licence at the top. See docs/reuse.md for what each project
 contributes.
 

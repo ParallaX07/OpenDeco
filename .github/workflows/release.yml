@@ -1,7 +1,7 @@
 name: Release
 
-# One release holds everything: the Android APK and the no-Docker server bundle as files,
-# and the Docker image of the same version on ghcr.io. A merge to main that adds or edits a
+# One release holds everything: the Android APK, the no-Docker server bundle and the Windows
+# zip as files, and the Docker image of the same version on ghcr.io. A merge to main that adds or edits a
 # notes file in releases/ publishes the highest version there; it can also be started by hand.
 on:
   push:
@@ -78,6 +78,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  windows:
+    needs: server
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
+        with:
+          node-version: "22"
+          run-install: false
+
+      # The same server build as the tar.gz, repacked with Node for Windows.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server
+          path: dist/bundle
+
+      - run: node --experimental-strip-types scripts/bundle-windows.ts
+      - run: node --experimental-strip-types scripts/smoke-windows.ts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/bundle/opendeco-windows.zip
+          if-no-files-found: error
+          retention-days: 7
+
   android:
     needs: info
     runs-on: ubuntu-latest
@@ -135,8 +165,8 @@ jobs:
           retention-days: 7
 
   image:
-    # Nothing is published until both the server and the app have built and passed.
-    needs: [info, server, android]
+    # Nothing is published until the server, the Windows zip and the app have built and passed.
+    needs: [info, server, windows, android]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -165,7 +195,7 @@ jobs:
 
   publish:
     # Last, so the release never shows up without its files or its image.
-    needs: [info, image]
+    needs: [info, windows, image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -188,7 +218,11 @@ jobs:
           NOTES: ${{ needs.info.outputs.notes }}
         run: |
           tag="v$VERSION"
-          files=("release-files/deco-panel-$VERSION.apk" release-files/opendeco-server.tar.gz)
+          files=(
+            "release-files/deco-panel-$VERSION.apk"
+            release-files/opendeco-server.tar.gz
+            release-files/opendeco-windows.zip
+          )
           body="$RUNNER_TEMP/release-notes.md"
           { cat "$NOTES"; printf '\n\nBuilt from %s.\n' "${GITHUB_SHA::7}"; } > "$body"
 

@@ -2,3 +2,4 @@
 # Docker build expect it, also in a Windows checkout.
 * text=auto eol=lf
 *.bat text eol=crlf
+*.cmd text eol=crlf
