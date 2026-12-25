@@ -186,7 +186,7 @@ export async function runSetup(deps: SetupDeps): Promise<SetupResult> {
   const startMode = read(join(folder, START_MODE_FILE));
   const wasLive = modeFromStartMode(startMode) === "live";
   const writesFor = set("DECO_WRITES_FOR")?.trim().toLowerCase();
-  // An undo needs its setting to be allowed: changing the answer now could block it.
+  // The panel cannot undo a change while it is stopped, and gives up on one left too long.
   if (existing !== undefined && (wasLive || writesFor === "live")) {
     io.say(
       "\nIf a change is still waiting for Keep Changes or Revert, press Ctrl+C now, start the panel\n" +

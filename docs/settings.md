@@ -13,7 +13,7 @@ The setup writes these for you, and running it again is the easy way to change t
 | `PORT` | default `47780` |
 | `TZ` | your time zone (IANA name). Panel schedules run on this clock |
 | `DECO_WRITES` | `off` by default, see [Turning changes on](#turning-changes-on) |
-| `DECO_WRITES_FOR` | written by the setup: whether that answer was for the `demo` or your `live` Deco. With `demo`, changes stay off on a real Deco |
+| `DECO_WRITES_FOR` | written by the setup: whether that answer was for the `demo` or your `live` Deco. With `demo`, new changes stay off on a real Deco |
 
 Rarely needed (in the file as lines starting with `#`; remove the `#` to use one):
 

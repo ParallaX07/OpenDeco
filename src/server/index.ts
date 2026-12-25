@@ -14,7 +14,7 @@ const env = parseEnv();
 registerSecrets(env);
 if (demoWritesOnLive(env)) {
   log.info(
-    "changes are off: DECO_WRITES was chosen for the demo. Run the setup again and choose your real Deco to allow them",
+    "new changes are off: DECO_WRITES was chosen for the demo. Run the setup again and choose your real Deco to allow them",
   );
 }
 
