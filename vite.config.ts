@@ -35,10 +35,16 @@ function honoDevServer(): Plugin {
           const { loadDotEnv, parseEnv } = await ssr.runner.import("/src/server/env.ts");
           const { registerSecrets } = await ssr.runner.import("/src/server/log.ts");
           const { createApp } = await ssr.runner.import("/src/server/app.ts");
-          const { dbFileFor, openDb } = await ssr.runner.import("/src/server/db/client.ts");
+          const { claimDb, dbFileFor, openDb } = await ssr.runner.import(
+            "/src/server/db/client.ts",
+          );
           loadDotEnv();
           const env = parseEnv();
           registerSecrets(env);
+          // The demo may run twice; the real Deco has one panel per database.
+          if (!db && env.DECO_MODE === "live" && !claimDb(env.DATA_DIR, dbFileFor("live"))) {
+            throw new Error("a panel or a live script is using the live database: stop it first");
+          }
           db ??= openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor(env.DECO_MODE));
           // Port, session and gate built as index.ts builds them, kept across requests.
           const { createWiring } = await ssr.runner.import("/src/server/wiring.ts");

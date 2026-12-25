@@ -11,7 +11,7 @@ import { limits } from "../../../src/server/limits.ts";
 import { IN_FLIGHT, writeJobsRepo } from "../../../src/server/repos/writeJobsRepo.ts";
 
 // Before openDb: held to the end of the run, so no panel can start on this database
-// meanwhile either (it would resume this run's jobs). Ends the script when one has it.
+// meanwhile either, nor `vp dev` in live mode (it would resume this run's jobs). Ends the script when one has it.
 export function claimLiveDb(env: Pick<Env, "DATA_DIR">): void {
   if (claimDb(env.DATA_DIR, dbFileFor("live"))) return;
   console.error("a panel or another live script is using the live database: stop it first.");
