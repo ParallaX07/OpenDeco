@@ -1,6 +1,6 @@
 # Deco Panel. Host networking is required: TDP discovery is UDP broadcast.
 # Set HOST in .env to the LAN IP (the panel refuses to start on every
-# interface), and PORT if 47780 is taken. See README.md.
+# interface), and PORT if 47780 is taken. See docs/install-docker.md.
 #
 # `docker compose up -d` pulls the published image; add --build to build from
 # this source instead.

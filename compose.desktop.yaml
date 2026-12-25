@@ -5,7 +5,7 @@
 # Not for a real Deco: every browser reaches the panel from Docker's own gateway address,
 # so the panel cannot tell which device you are using, or find itself on the Deco's network,
 # and the checks that stop you cutting yourself off cannot work. Run it on Node instead
-# (README.md, Windows).
+# (docs/install-windows.md).
 services:
   deco-panel:
     network_mode: bridge
