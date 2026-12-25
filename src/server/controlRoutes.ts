@@ -67,6 +67,8 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
 
   app.get("/api/status", (c) => {
     const inFlight = writeJobsRepo.listByStates(db, IN_FLIGHT);
+    // A change waiting for Keep or Revert counts too, so a reloaded page still offers both.
+    const active = [...inFlight, ...writeJobsRepo.listRollbackPending(db)];
     const stopped = gate.writesStopped();
     const stale = inFlight.filter((j) => j.mode !== env.DECO_MODE).map((j) => j.id);
     return c.json(
@@ -75,7 +77,7 @@ export function mountControl(app: Hono, { env, db, session, gate, now }: Control
         decoMode: env.DECO_MODE,
         writes: env.DECO_WRITES,
         writesStopped: stopped ?? null,
-        activeJobId: inFlight.find((j) => j.mode === env.DECO_MODE)?.id ?? null,
+        activeJobId: active.find((j) => j.mode === env.DECO_MODE)?.id ?? null,
         staleJobs: { count: stale.length, ids: stale },
       }),
     );
