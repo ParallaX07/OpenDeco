@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { startBackups } from "./backup.ts";
-import { dbFileFor, openDb } from "./db/client.ts";
+import { claimDb, dbFileFor, openDb } from "./db/client.ts";
 import { loadDotEnv, parseEnv } from "./env.ts";
 import { limits } from "./limits.ts";
 import { log, registerSecrets } from "./log.ts";
@@ -21,6 +21,13 @@ process.on("unhandledRejection", (reason) => {
   log.error("unhandled rejection", reason);
 });
 
+// Before anything that writes to the database or reaches the Deco.
+if (!claimDb(env.DATA_DIR, dbFileFor(env.DECO_MODE))) {
+  log.error(
+    "Deco Panel is already running with this data folder. Stop it first, then start again.",
+  );
+  process.exit(1);
+}
 const db = openDb(env.DATA_DIR, env.MIGRATIONS_DIR, dbFileFor(env.DECO_MODE));
 
 function sweep(): void {

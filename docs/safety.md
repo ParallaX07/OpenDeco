@@ -77,13 +77,13 @@ QoS bandwidth (`0x421A`, area `qos`, word `qos`) is about internet speed, not re
 
 1. In the Deco app, screenshot every settings screen (Wi-Fi, Advanced, IPv6, address reservation, port forwarding, QoS, parental controls, HomeShield). Keep them outside the repo.
 2. Note your ISP connection details (dynamic IP, or PPPoE username and password) somewhere safe. A factory reset would ask for them.
-3. Run `vp run live:snapshot` to save the full read snapshot (all `m4-read` opcodes) to SQLite and to a redacted JSON export.
+3. Only with the source code: run `vp run live:snapshot` to save the full read snapshot (all `m4-read` opcodes) to SQLite and to a redacted JSON export.
 4. Keep the official Deco app installed and logged in on your phone. It is the fallback for everything.
 5. Make sure the panel host is on **Ethernet** to the main Deco.
 
 ## One panel per database
 
-Run exactly one panel process per database (`DATA_DIR`). A second one would run the same schedules and timers, and on start closes the first one's unfinished schedule runs and resumes its write jobs. Stop the running panel before starting another on the same data.
+Run exactly one panel process per database (`DATA_DIR`). A second one would run the same schedules and timers, and on start closes the first one's unfinished schedule runs and resumes its write jobs. Stop the running panel before starting another on the same data. A started panel holds a lock file next to the database (`deco-panel.db.lock`) and a second one refuses to start; `vp dev` does not take the lock.
 
 ## Panel-side schedules in live mode
 
