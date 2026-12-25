@@ -46,8 +46,12 @@ setInterval(sweep, limits.retentionSweepMs).unref();
 const backupDir = join(env.DATA_DIR, "backups", ...(env.DECO_MODE === "fake" ? ["fake"] : []));
 const wiring = await createWiring(env, db);
 const stopBackups = startBackups(db, backupDir, () => wiring.reads.cached());
-// Let go of the Deco's one admin session on the way out.
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+// Let go of the Deco's one admin session on the way out. Windows has no SIGTERM: closing the
+// console window arrives as SIGHUP and Ctrl+Break as SIGBREAK. Not on Linux, where handling
+// SIGHUP would undo `nohup`.
+const stopSignals: NodeJS.Signals[] =
+  process.platform === "win32" ? ["SIGINT", "SIGHUP", "SIGBREAK"] : ["SIGINT", "SIGTERM"];
+for (const signal of stopSignals) {
   process.once(signal, () => {
     stopBackups();
     void wiring.close().finally(() => process.exit(0));
