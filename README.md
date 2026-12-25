@@ -81,7 +81,7 @@ To run it as a service that starts with the machine: [Install on Linux without D
 - **Log in** with the panel password you chose, not your TP-Link password.
 - **One at a time.** The Deco allows one admin session. Press **Release for the app** in the panel when you want to use the Deco app.
 - **Keep the Deco app.** You need it for first-time setup and firmware updates, and it is the fallback for everything.
-- **Changes are off at first.** You can look at everything. To change settings from the panel, see [Turning changes on](docs/settings.md#turning-changes-on).
+- **Changes are off at first.** You can look at everything. The setup asks what the panel may change; run it again to change your answer. More in [Turning changes on](docs/settings.md#turning-changes-on).
 - **Use a cable for big changes.** Wi-Fi is fine for looking around. For changes to the internet connection, LAN, DHCP or Wi-Fi, connect the panel's computer to the main Deco with a cable and turn off any VPN: a computer that loses its own connection halfway cannot undo the change.
 
 ## Android app

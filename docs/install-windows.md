@@ -16,7 +16,7 @@ Keep the black window open while you use the panel.
 
 - **Start:** double-click **Start Deco Panel**. If it is already running, this only opens the browser.
 - **Stop:** press Ctrl+C in the black window. If it asks to terminate the batch job, type `Y`.
-- **Change your answers:** stop the panel, double-click **Change settings**, then start it again.
+- **Change your answers,** such as what the panel may change: stop the panel, double-click **Change settings**, then start it again.
 - **Start with Windows:** press Windows+R, type `shell:startup` and press Enter. Put a shortcut to **Start Deco Panel** in the folder that opens.
 
 > [!WARNING]

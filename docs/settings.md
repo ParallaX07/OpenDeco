@@ -1,6 +1,6 @@
 # Settings
 
-The setup writes these for you. To change one by hand, edit `.env` in the panel's folder and start the panel again. [.env.example](../.env.example) lists the optional ones too.
+The setup writes these for you, and running it again is the easy way to change them. To change one by hand, edit `.env` in the panel's folder and start the panel again.
 
 | Variable | Value |
 |---|---|
@@ -13,11 +13,24 @@ The setup writes these for you. To change one by hand, edit `.env` in the panel'
 | `PORT` | default `47780` |
 | `TZ` | your time zone (IANA name). Panel schedules run on this clock |
 | `DECO_WRITES` | `off` by default, see [Turning changes on](#turning-changes-on) |
-| `DECO_MODE` | leave it at `fake`, see [Demo or real Deco](#demo-or-real-deco) |
+| `DECO_WRITES_FOR` | written by the setup: whether that answer was for the `demo` or your `live` Deco. With `demo`, changes stay off on a real Deco |
+
+Rarely needed (in the file as lines starting with `#`; remove the `#` to use one):
+
+| Variable | Value |
+|---|---|
+| `SPEEDTEST_PROVIDER` | `cloudflare` (default), or `off` to remove the Speed Test |
+| `DIAG_PUBLIC_V4`, `DIAG_PUBLIC_V6` | addresses Network Diagnostics pings, separated by commas. Default `1.1.1.1,8.8.8.8` and `2606:4700:4700::1111` |
+| `DIAG_DNS_NAME` | the name it looks up. Default `example.com` |
+| `DATA_DIR` | the folder of the database and backups. Default `./data`; fixed in Docker |
+| `MIGRATIONS_DIR`, `CLIENT_DIR` | where the panel finds its own files. Only for development |
+| `DECO_MODE` | not in the file: never set `live` here, see [Demo or real Deco](#demo-or-real-deco) |
 
 ## Turning changes on
 
-The panel only shows things until you list the kinds of change you want in `DECO_WRITES`, separated by commas. Start with the LED, check that it works, then add one at a time:
+At first the panel only shows things. The setup asks **What may the panel change?**: nothing, everyday things, everything, or one by one. To change your answer, stop the panel, run the setup again (**Change settings** on Windows; for Docker and Linux see your install page) and start it. Begin with something small, like the lights, and check that it works.
+
+The answer is kept in `DECO_WRITES`. By hand, list the names you want, separated by commas:
 
 ```ini
 DECO_WRITES=led,clients
@@ -36,12 +49,12 @@ DECO_WRITES=led,clients
 | `ipv6-firewall` | IPv6 firewall rules |
 | `nat`, `routes` | port forwarding, static routes |
 | `reboot`, `reboot-schedule` | restarting a satellite Deco, the restart schedule |
-| `lan` | LAN address and DHCP: **can cut your network** |
+| `lan` | the DHCP server: **can cut your network** |
 | `wan`, `ipv6` | the internet connection: **can cut your internet** |
 
-Some screens still refuse a change with its area on, because that exact change was never proven on a real Deco. The rest of the names in [.env.example](../.env.example) are refused completely for now.
+Some screens still refuse a change with its area on, because that exact change was never proven on a real Deco. `wps`, `mac-clone`, `wan-port`, `iptv`, `ddns` and `report` are also accepted names, but every change in them is refused for now. The setup does not offer those, nor `reboot-schedule`, which cannot make a real change yet.
 
-Before the first change, do the steps in [Before the first live write](safety.md#before-the-first-live-write-do-once). Then start the panel again: on Windows stop it and double-click **Start Deco Panel**; with Docker run its start command; as a service `sudo systemctl restart opendeco`.
+Before the first change, do the steps in [Before the first live write](safety.md#before-the-first-live-write-do-once).
 
 ## Demo or real Deco
 
